@@ -1,0 +1,4 @@
+packages:
+  - "desktop"
+  - "frontend"
+  - "packages/*"

@@ -1,0 +1,811 @@
+/* IPCheck 设计系统组件 · 仅使用 tokens.css 中的变量，不写死品牌色 */
+
+.ui-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: var(--control-height);
+  padding: 0 10px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-control);
+  font-family: var(--font-ui);
+  font-size: var(--text-body-sm);
+  font-weight: var(--weight-medium);
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background-color var(--motion-fast) var(--ease-standard),
+    border-color var(--motion-fast) var(--ease-standard),
+    color var(--motion-fast) var(--ease-standard),
+    box-shadow var(--motion-fast) var(--ease-standard);
+}
+
+.ui-button:focus-visible {
+  outline: none;
+  box-shadow: var(--shadow-focus);
+}
+
+.ui-button:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
+.ui-button--primary {
+  background: linear-gradient(180deg, var(--color-accent), var(--color-accent-strong));
+  color: var(--color-accent-contrast);
+  box-shadow: 0 1px 1px rgba(0, 0, 0, 0.08), inset 0 1px 0 rgba(255, 255, 255, 0.18);
+}
+
+.ui-button--primary:hover:not(:disabled) {
+  filter: brightness(1.04);
+}
+
+.ui-button--primary:active:not(:disabled) {
+  filter: brightness(0.96);
+}
+
+.ui-button--secondary {
+  background: var(--color-bg-card);
+  border-color: var(--color-border-hairline);
+  color: var(--color-text-primary);
+  box-shadow: 0 1px 1px rgba(0, 0, 0, 0.03);
+}
+
+.ui-button--secondary:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--color-bg-card) 82%, var(--color-bg-inset));
+  border-color: var(--color-border-strong);
+}
+
+.ui-button--ghost {
+  background: transparent;
+  color: var(--color-text-secondary);
+}
+
+.ui-button--ghost:hover:not(:disabled) {
+  background: var(--color-bg-hover);
+  color: var(--color-text-primary);
+}
+
+/* 【Task D / Qoder v5 阻断修复】危险按钮的底色必须是**不透明实色**。
+ *
+ * 之前两轮写成 `--status-error-soft`（浅 rgba(255,59,48,.12) / 深 rgba(255,120,117,.14)），
+ * 那是**半透明**层：最终对比度取决于它压在什么容器上，于是同一个按钮在不同位置表现不同。
+ * 逐点核对 7 处 `variant="danger"` 调用点（confirm-dialog:120、settings-panels:439 与 :455、
+ * first-run-guide:1252、subscriptions-panel:248、RunsPage:1257、ExportPage:1038）后确认
+ * 三种真实容器底：
+ *   - `.app-dialog__foot { background: var(--color-bg-inset) }`（global.css:1063）→ 三个
+ *     对话框调用点落在 inset；
+ *   - 订阅表 `.app-table__row` 默认继承 `.app-table` 的 card 底，但 `:hover` 换成
+ *     `--color-bg-hover`（点亮删除按钮的必经状态）；
+ *   - 其余（设置 ×2、Export 的 Card 容器）落在 card 上。
+ * 半透明底在这三种底上的实测（文字 = `--status-error-ink`）：
+ *   浅色 默认 card 4.88 / hover 4.51 · inset **4.33 / 4.01** · row-hover **4.48 / 4.15**；
+ *   深色 默认 card 4.72 / hover 4.78 · inset **4.32 / 4.44** · row-hover **3.94 / 4.10**。
+ * inset 与 row-hover 均低于 4.5，故改为「预合成到 card 的不透明等价值」：
+ *   浅 默认 `danger 12% + bg-card`、hover `18% + bg-card`；深 默认 `14%`、hover `18%`。
+ * 两主题都满足「hover 比默认多 4 个百分点」的同一手感规则，且**与父容器底无关**，
+ * 在任何容器下恒为：浅 **4.88 / 4.64**、深 **5.08 / 4.78**，全部 ≥4.5。
+ * 说明：浅色 hover 若取 18% 只有 4.51（几乎贴线，8bit 舍入即可能跌破），故取 16%。
+ * 另：`:disabled` 沿用全局 `.ui-button:disabled { opacity: .5 }`，非激活控件按 WCAG
+ * 1.4.3 豁免对比度要求，本轮未改动。 */
+.ui-button--danger {
+  background: color-mix(in srgb, var(--color-danger) 12%, var(--color-bg-card));
+  border-color: color-mix(in srgb, var(--color-danger) 32%, transparent);
+  color: var(--status-error-ink);
+}
+
+[data-theme='dark'] .ui-button--danger {
+  background: color-mix(in srgb, var(--color-danger) 14%, var(--color-bg-card));
+}
+
+.ui-button--danger:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--color-danger) 16%, var(--color-bg-card));
+}
+
+[data-theme='dark'] .ui-button--danger:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--color-danger) 18%, var(--color-bg-card));
+}
+
+.ui-button--sm {
+  height: 24px;
+  padding: 0 9px;
+  font-size: var(--text-caption);
+  gap: 4px;
+}
+
+.ui-button--lg {
+  height: var(--control-height-lg);
+  padding: 0 16px;
+  font-size: var(--text-body);
+  gap: 8px;
+}
+
+.ui-button--block {
+  width: 100%;
+}
+
+.ui-button__label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.ui-button__spinner {
+  width: 12px;
+  height: 12px;
+  border: 1.5px solid currentColor;
+  border-top-color: transparent;
+  border-radius: 50%;
+  animation: ui-spin 0.7s linear infinite;
+}
+
+@keyframes ui-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* Card */
+.ui-card {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  background: var(--color-bg-card);
+  border: 1px solid var(--color-border-hairline);
+  border-radius: var(--radius-card);
+  box-shadow: var(--shadow-card);
+}
+
+.ui-card__header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: 14px 16px 0;
+}
+
+.ui-card__titles {
+  min-width: 0;
+}
+
+.ui-card__title {
+  margin: 0;
+  font-family: var(--font-ui);
+  font-size: var(--text-card-title);
+  font-weight: var(--weight-semibold);
+  line-height: var(--leading-tight);
+  letter-spacing: var(--tracking-tight);
+  color: var(--color-text-primary);
+}
+
+.ui-card__subtitle {
+  margin: 4px 0 0;
+  font-size: var(--text-caption);
+  line-height: var(--leading-normal);
+  color: var(--color-text-secondary);
+}
+
+.ui-card__actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex-shrink: 0;
+}
+
+.ui-card__body {
+  min-width: 0;
+  padding: 14px 16px 16px;
+}
+
+.ui-card--dense .ui-card__header {
+  padding: 12px 14px 0;
+}
+
+.ui-card--dense .ui-card__body {
+  padding: 10px 14px 14px;
+}
+
+/* Banner */
+.ui-banner {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--color-border-hairline);
+  border-radius: var(--radius-card);
+  background: var(--color-bg-card);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.03);
+}
+
+.ui-banner--info {
+  background: color-mix(in srgb, var(--color-accent) 6%, var(--color-bg-card));
+  border-color: color-mix(in srgb, var(--color-accent) 22%, var(--color-border-hairline));
+}
+
+.ui-banner--success {
+  background: color-mix(in srgb, var(--color-success) 7%, var(--color-bg-card));
+  border-color: color-mix(in srgb, var(--color-success) 24%, var(--color-border-hairline));
+}
+
+.ui-banner--warning {
+  background: color-mix(in srgb, var(--color-warning) 9%, var(--color-bg-card));
+  border-color: color-mix(in srgb, var(--color-warning) 28%, var(--color-border-hairline));
+}
+
+.ui-banner--danger {
+  background: color-mix(in srgb, var(--color-danger) 7%, var(--color-bg-card));
+  border-color: color-mix(in srgb, var(--color-danger) 26%, var(--color-border-hairline));
+}
+
+.ui-banner__icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  flex-shrink: 0;
+  border-radius: 6px;
+  color: var(--color-accent);
+  background: var(--color-accent-soft);
+}
+
+.ui-banner--success .ui-banner__icon {
+  color: var(--status-ok-ink);
+  background: var(--status-ok-soft);
+}
+
+.ui-banner--warning .ui-banner__icon {
+  color: var(--status-warn-ink);
+  background: var(--status-warn-soft);
+}
+
+.ui-banner--danger .ui-banner__icon {
+  color: var(--status-error-ink);
+  background: var(--status-error-soft);
+}
+
+.ui-banner__content {
+  min-width: 0;
+  flex: 1;
+}
+
+.ui-banner__title {
+  margin: 0;
+  font-size: var(--text-body-sm);
+  font-weight: var(--weight-semibold);
+  line-height: var(--leading-tight);
+  color: var(--color-text-primary);
+}
+
+.ui-banner__description {
+  margin: 3px 0 0;
+  font-size: var(--text-caption);
+  line-height: var(--leading-normal);
+  color: var(--color-text-secondary);
+}
+
+.ui-banner__actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.ui-banner__dismiss {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--color-text-tertiary);
+  cursor: pointer;
+}
+
+.ui-banner__dismiss:hover {
+  background: var(--color-bg-hover);
+  color: var(--color-text-primary);
+}
+
+.ui-banner__dismiss:focus-visible {
+  outline: none;
+  box-shadow: var(--shadow-focus);
+}
+
+.ui-inline-note {
+  margin: 0;
+  font-size: var(--text-caption);
+  line-height: var(--leading-normal);
+  color: var(--color-text-secondary);
+}
+
+.ui-inline-note--warning {
+  color: var(--status-warn-ink);
+}
+
+/* Empty state */
+.ui-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 40px 24px;
+  text-align: center;
+}
+
+.ui-empty--compact {
+  padding: 22px 16px;
+}
+
+.ui-empty__icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 42px;
+  height: 42px;
+  margin-bottom: 4px;
+  border-radius: 12px;
+  color: var(--color-text-secondary);
+  background: var(--color-bg-inset);
+  border: 1px solid var(--color-border-hairline);
+}
+
+.ui-empty__title {
+  margin: 0;
+  font-size: var(--text-card-title);
+  font-weight: var(--weight-semibold);
+  color: var(--color-text-primary);
+}
+
+.ui-empty__description {
+  max-width: 460px;
+  margin: 0;
+  font-size: var(--text-body-sm);
+  line-height: var(--leading-relaxed);
+  color: var(--color-text-secondary);
+}
+
+.ui-empty__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.ui-empty__hint {
+  margin: 6px 0 0;
+  font-size: var(--text-caption);
+  color: var(--color-text-tertiary);
+}
+
+/* Metric */
+.ui-metric {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  padding: 14px 16px;
+  text-align: left;
+  background: var(--color-bg-card);
+  border: 1px solid var(--color-border-hairline);
+  border-radius: var(--radius-card);
+  box-shadow: var(--shadow-card);
+  font-family: var(--font-ui);
+}
+
+button.ui-metric {
+  cursor: pointer;
+  transition:
+    border-color var(--motion-fast) var(--ease-standard),
+    box-shadow var(--motion-fast) var(--ease-standard),
+    transform var(--motion-fast) var(--ease-standard);
+}
+
+button.ui-metric:hover {
+  border-color: color-mix(in srgb, var(--color-accent) 34%, var(--color-border-hairline));
+  box-shadow: var(--shadow-card), 0 0 0 1px var(--color-accent-soft);
+}
+
+button.ui-metric:active {
+  transform: translateY(0.5px);
+}
+
+button.ui-metric:focus-visible {
+  outline: none;
+  box-shadow: var(--shadow-focus);
+}
+
+.ui-metric__label {
+  font-size: var(--text-caption);
+  font-weight: var(--weight-medium);
+  color: var(--color-text-secondary);
+}
+
+.ui-metric__value {
+  display: flex;
+  align-items: baseline;
+  gap: 5px;
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: var(--text-metric);
+  font-weight: var(--weight-semibold);
+  line-height: 1.15;
+  letter-spacing: -0.02em;
+  color: var(--color-text-primary);
+}
+
+.ui-metric__value.is-empty {
+  color: var(--color-text-tertiary);
+  font-weight: var(--weight-regular);
+}
+
+.ui-metric__unit {
+  font-family: var(--font-ui);
+  font-size: var(--text-caption);
+  font-weight: var(--weight-regular);
+  color: var(--color-text-secondary);
+}
+
+.ui-metric__footnote {
+  font-size: var(--text-micro);
+  line-height: var(--leading-normal);
+  color: var(--color-text-secondary);
+}
+
+.ui-metric--positive .ui-metric__footnote {
+  color: var(--status-ok-ink);
+}
+
+.ui-metric--warning .ui-metric__footnote {
+  color: var(--status-warn-ink);
+}
+
+.ui-metric--accent .ui-metric__footnote {
+  color: var(--color-accent);
+}
+
+/* Segmented control / tabs */
+.ui-segmented {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 9px;
+  background: var(--color-bg-inset);
+  border: 1px solid var(--color-border-hairline);
+}
+
+.ui-segmented__item {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 24px;
+  padding: 0 10px;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--color-text-secondary);
+  font-family: var(--font-ui);
+  font-size: var(--text-caption);
+  font-weight: var(--weight-medium);
+  cursor: pointer;
+  white-space: nowrap;
+  transition:
+    background-color var(--motion-fast) var(--ease-standard),
+    color var(--motion-fast) var(--ease-standard),
+    box-shadow var(--motion-fast) var(--ease-standard);
+}
+
+.ui-segmented__item:hover:not(:disabled):not(.is-selected) {
+  color: var(--color-text-primary);
+  background: var(--color-bg-hover);
+}
+
+.ui-segmented__item.is-selected {
+  background: var(--color-bg-card);
+  color: var(--color-text-primary);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12);
+}
+
+.ui-segmented__item:focus-visible {
+  outline: none;
+  box-shadow: var(--shadow-focus);
+}
+
+.ui-segmented__item:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.ui-segmented--sm .ui-segmented__item {
+  height: 20px;
+  padding: 0 8px;
+  font-size: var(--text-micro);
+}
+
+/* DESIGN.md §4：分页切换必须是 NSSegmentedControl 式滑轨 + 白色胶囊，
+   禁止 Web 式下划线 Tab。这里给 `tabs` 变体同样的材质，只是更宽一点。 */
+.ui-segmented--tabs {
+  display: flex;
+  width: fit-content;
+  max-width: 100%;
+  gap: 2px;
+  padding: 2px;
+  background: var(--color-bg-inset);
+  border: 1px solid var(--color-border-hairline);
+  border-radius: 9px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.ui-segmented--tabs::-webkit-scrollbar {
+  display: none;
+}
+
+.ui-segmented--tabs .ui-segmented__item {
+  height: 26px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 7px;
+  flex: 0 0 auto;
+}
+
+.ui-segmented--tabs .ui-segmented__item.is-selected {
+  background: var(--color-bg-card);
+  border: 0;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12);
+  margin-bottom: 0;
+}
+
+/* Status badge */
+.ui-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 20px;
+  padding: 0 7px;
+  border-radius: 6px;
+  font-family: var(--font-ui);
+  font-size: var(--text-caption);
+  font-weight: var(--weight-medium);
+  line-height: 1;
+  white-space: nowrap;
+  color: var(--status-skip-ink);
+  background: var(--status-skip-soft);
+}
+
+.ui-status--sm {
+  height: 18px;
+  padding: 0 6px;
+  font-size: var(--text-micro);
+}
+
+.ui-status__glyph {
+  font-size: 8px;
+  line-height: 1;
+}
+
+.ui-status--ok {
+  color: var(--status-ok-ink);
+  background: var(--status-ok-soft);
+}
+
+.ui-status--region_blocked,
+.ui-status--risk_blocked {
+  color: var(--status-warn-ink);
+  background: var(--status-warn-soft);
+}
+
+.ui-status--timeout {
+  color: var(--status-error-ink);
+  background: var(--status-error-soft);
+}
+
+.ui-status--tls_failed {
+  color: var(--status-tls-ink);
+  background: var(--status-tls-soft);
+}
+
+.ui-status--dns_failed {
+  color: var(--status-dns-ink);
+  background: var(--status-dns-soft);
+}
+
+.ui-status--skipped {
+  color: var(--status-skip-ink);
+  background: var(--status-skip-soft);
+}
+
+/* Engine pill */
+.ui-engine-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 24px;
+  padding: 0 9px;
+  border: 1px solid var(--color-border-hairline);
+  border-radius: var(--radius-pill);
+  background: var(--color-bg-card);
+  font-size: var(--text-caption);
+  color: var(--color-text-secondary);
+  white-space: nowrap;
+}
+
+.ui-engine-pill__dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--status-skip-ink);
+}
+
+.ui-engine-pill--ready .ui-engine-pill__dot {
+  background: var(--color-success);
+  box-shadow: 0 0 0 2px var(--status-ok-soft);
+}
+
+.ui-engine-pill--ready {
+  color: var(--status-ok-ink);
+}
+
+.ui-engine-pill--starting .ui-engine-pill__dot,
+.ui-engine-pill--restarting .ui-engine-pill__dot {
+  background: var(--color-warning);
+  animation: ui-pulse 1.2s ease-in-out infinite;
+}
+
+.ui-engine-pill--starting,
+.ui-engine-pill--restarting {
+  color: var(--status-warn-ink);
+}
+
+.ui-engine-pill--unavailable .ui-engine-pill__dot {
+  background: var(--color-danger);
+}
+
+.ui-engine-pill--unavailable {
+  color: var(--status-error-ink);
+}
+
+.ui-engine-pill__version {
+  font-family: var(--font-mono);
+  font-size: var(--text-micro);
+  padding-left: 4px;
+  border-left: 1px solid var(--color-border-hairline);
+  color: var(--color-text-tertiary);
+}
+
+@keyframes ui-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.35;
+  }
+}
+
+/* Page header */
+.ui-page-header {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: var(--space-4);
+  margin-bottom: var(--space-4);
+}
+
+/* 画布内的页面操作行：标题交给工具栏，这里留说明（左）与操作（右）同排。 */
+.ui-page-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  min-height: 28px;
+}
+
+/* 有说明文字时：说明在左、操作在右，同排显示。 */
+.ui-page-actions--with-description {
+  justify-content: space-between;
+  gap: var(--space-4);
+}
+
+.ui-page-actions--with-description .ui-page-header__description {
+  margin: 0;
+}
+
+.ui-page-actions__row {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.ui-page-header__text {
+  min-width: 0;
+}
+
+.ui-page-header__title-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.ui-page-header__title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: var(--text-section);
+  font-weight: var(--weight-semibold);
+  letter-spacing: var(--tracking-tight);
+  color: var(--color-text-primary);
+}
+
+.ui-page-header__meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--text-caption);
+  color: var(--color-text-secondary);
+}
+
+.ui-page-header__description {
+  margin: 4px 0 0;
+  font-size: var(--text-caption);
+  line-height: var(--leading-normal);
+  color: var(--color-text-secondary);
+}
+
+.ui-page-header__actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+/* Skeleton */
+.ui-skeleton {
+  display: inline-block;
+  background: linear-gradient(
+    90deg,
+    var(--color-bg-inset) 25%,
+    var(--color-bg-inset-strong) 37%,
+    var(--color-bg-inset) 63%
+  );
+  background-size: 400% 100%;
+  animation: ui-shimmer 1.4s ease infinite;
+}
+
+.ui-skeleton-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px 16px;
+  border: 1px solid var(--color-border-hairline);
+  border-radius: var(--radius-card);
+  background: var(--color-bg-card);
+}
+
+@keyframes ui-shimmer {
+  0% {
+    background-position: 100% 50%;
+  }
+  100% {
+    background-position: 0 50%;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ui-skeleton,
+  .ui-engine-pill__dot,
+  .ui-button__spinner {
+    animation: none;
+  }
+}

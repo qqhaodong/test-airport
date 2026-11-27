@@ -1,0 +1,253 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { AppConfig, RunEvent, RunJob } from '@ipcheck/contracts'
+import { ApiRequestError, resetRuntimeConfig } from './client'
+import { createSseDecoder, createRun, streamRunEvents } from './runs'
+import type { IpCheckBridge } from '../types/bridge'
+
+/**
+ * 进度流的真实链路测试。
+ *
+ * fetch 被替换成「按帧吐字节」的 Response，但解码、重连、`Last-Event-ID` 补发、
+ * 空闲超时全部走产品自己的实现——否则测到的只是 mock 的分支。
+ */
+
+const config: AppConfig = {
+  apiBase: 'http://127.0.0.1:8787',
+  token: 'token-m2',
+  platform: 'darwin',
+  appVersion: '0.1.0',
+  logsDir: '/tmp/ipcheck/logs',
+  engineMode: 'managed',
+}
+
+function stubBridge(): void {
+  window.ipcheck = {
+    getConfig: vi.fn(async () => config),
+    getEngineState: vi.fn(async () => ({ status: 'ready' as const, restarts: 0 })),
+    onEngineState: vi.fn(() => () => undefined),
+  } as unknown as IpCheckBridge
+}
+
+function job(overrides: Partial<RunJob> = {}): RunJob {
+  return {
+    id: 'run_1',
+    status: 'running',
+    createdAt: '2026-11-05T07:00:00+08:00',
+    startedAt: '2026-11-05T07:00:00+08:00',
+    total: 2,
+    completed: 0,
+    results: [],
+    speedTest: false,
+    ...overrides,
+  }
+}
+
+function frame(event: RunEvent): string {
+  return `id: ${event.id}\nevent: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`
+}
+
+/** 把若干段文本包成一个可读流；`hang` 为真时流保持打开（用来触发空闲超时）。 */
+function sseResponse(chunks: string[], options: { hang?: boolean } = {}): Response {
+  const encoder = new TextEncoder()
+  const stream = new ReadableStream<Uint8Array>({
+    start(controller) {
+      for (const chunk of chunks) controller.enqueue(encoder.encode(chunk))
+      if (!options.hang) controller.close()
+    },
+  })
+  return new Response(stream, {
+    status: 200,
+    headers: { 'Content-Type': 'text/event-stream' },
+  })
+}
+
+beforeEach(() => {
+  resetRuntimeConfig()
+  stubBridge()
+})
+
+afterEach(() => {
+  vi.unstubAllGlobals()
+  resetRuntimeConfig()
+})
+
+describe('SSE 解码', () => {
+  it('按规范解析多行 data、注释心跳、retry 与 CRLF 分隔', () => {
+    const decoder = createSseDecoder()
+    const frames = decoder.push('retry: 1500\n\n: ping\n\nid: 7\r\nevent: progress\r\ndata: {"a":1}\r\ndata: {"b":2}\r\n\r\n')
+    expect(frames).toEqual([
+      { retry: 1500 },
+      { comment: 'ping' },
+      { id: '7', event: 'progress', data: '{"a":1}\n{"b":2}' },
+    ])
+  })
+
+  it('把分片的帧拼接完整，不会丢弃半截事件', () => {
+    const decoder = createSseDecoder()
+    expect(decoder.push('id: 1\nevent: star')).toEqual([])
+    expect(decoder.push('ted\ndata: {"id":1}\n\n')).toEqual([
+      { id: '1', event: 'started', data: '{"id":1}' },
+    ])
+  })
+})
+
+describe('检查任务请求', () => {
+  it('发起检查只提交节点与测速开关，不夹带凭据', async () => {
+    const fetchMock = vi.fn<(input: string, init?: RequestInit) => Promise<Response>>(
+      async () =>
+        new Response(JSON.stringify(job()), {
+          status: 202,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+    )
+    vi.stubGlobal('fetch', fetchMock)
+
+    const created = await createRun({ nodeIds: ['n1', 'n2'], speedTest: true })
+    expect(created.id).toBe('run_1')
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit | undefined]
+    expect(url).toBe('http://127.0.0.1:8787/api/v1/runs')
+    expect(init?.method).toBe('POST')
+    expect(JSON.parse(init?.body as string)).toEqual({ nodeIds: ['n1', 'n2'], speedTest: true })
+    expect((init?.headers as Headers).get('Authorization')).toBe('Bearer token-m2')
+  })
+
+  it('已有任务在跑时把 409 如实上抛为 CHECKS_BUSY', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () =>
+        new Response(JSON.stringify({ error: { code: 'CHECKS_BUSY', message: '已有检查任务在运行' } }), {
+          status: 409,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+      ),
+    )
+    await expect(createRun({ nodeIds: ['n1'] })).rejects.toMatchObject({
+      code: 'CHECKS_BUSY',
+      status: 409,
+    })
+  })
+})
+
+describe('进度事件流', () => {
+  it('依次收到 started/progress/finished，并在 finished 后结束', async () => {
+    const events: RunEvent[] = []
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () =>
+        sseResponse([
+          'retry: 1000\n\n',
+          frame({ id: 1, type: 'started', job: job() }),
+          frame({ id: 2, type: 'progress', job: job({ completed: 1 }) }),
+          frame({
+            id: 3,
+            type: 'finished',
+            job: job({ status: 'done', completed: 2, finishedAt: '2026-11-05T07:00:09+08:00' }),
+          }),
+        ]),
+      ),
+    )
+    const controller = new AbortController()
+    await streamRunEvents('run_1', { onEvent: (event) => events.push(event) }, {
+      signal: controller.signal,
+      retryDelayMs: 1,
+    })
+
+    expect(events.map((event) => event.type)).toEqual(['started', 'progress', 'finished'])
+    expect(events[events.length - 1]?.job.status).toBe('done')
+  })
+
+  it('断线后带 Last-Event-ID 重连，并补齐错过的事件', async () => {
+    const seen: string[] = []
+    const headers: (string | null)[] = []
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (_url: string, init?: RequestInit) => {
+        const head = init?.headers as Headers
+        headers.push(head.get('Last-Event-ID'))
+        if (headers.length === 1) {
+          // 第一次：只发出 started 就断线，没有 finished
+          return sseResponse([frame({ id: 1, type: 'started', job: job() })])
+        }
+        return sseResponse([
+          frame({ id: 2, type: 'progress', job: job({ completed: 1 }) }),
+          frame({ id: 3, type: 'finished', job: job({ status: 'done', completed: 2 }) }),
+        ])
+      }),
+    )
+
+    const controller = new AbortController()
+    const reconnects: number[] = []
+    await streamRunEvents(
+      'run_1',
+      {
+        onEvent: (event) => seen.push(`${event.id}:${event.type}`),
+        onReconnect: (attempt) => reconnects.push(attempt),
+      },
+      { signal: controller.signal, retryDelayMs: 1 },
+    )
+
+    expect(seen).toEqual(['1:started', '2:progress', '3:finished'])
+    expect(headers).toEqual([null, '1'])
+    expect(reconnects).toEqual([1])
+  })
+
+  it('服务端长时间没有数据时按空闲超时判死并重连', async () => {
+    let calls = 0
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => {
+        calls += 1
+        if (calls === 1) return sseResponse(['retry: 5\n\n'], { hang: true })
+        return sseResponse([frame({ id: 5, type: 'finished', job: job({ status: 'done' }) })])
+      }),
+    )
+
+    const events: RunEvent[] = []
+    const controller = new AbortController()
+    await streamRunEvents('run_1', { onEvent: (event) => events.push(event) }, {
+      signal: controller.signal,
+      idleTimeoutMs: 30,
+      retryDelayMs: 1,
+    })
+
+    expect(calls).toBe(2)
+    expect(events.map((event) => event.id)).toEqual([5])
+  })
+
+  it('调用方取消后立即停止，不把取消当成超时错误', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => sseResponse([frame({ id: 1, type: 'started', job: job() })], { hang: true })),
+    )
+    const controller = new AbortController()
+    const events: RunEvent[] = []
+    const running = streamRunEvents('run_1', { onEvent: (event) => events.push(event) }, {
+      signal: controller.signal,
+      idleTimeoutMs: 5_000,
+      retryDelayMs: 1,
+    })
+    // 等第一帧真的被消费后再取消
+    await vi.waitFor(() => expect(events.length).toBe(1))
+    controller.abort()
+    await expect(running).resolves.toBeUndefined()
+  })
+
+  it('任务不存在时直接失败，不做无意义的重连', async () => {
+    const fetchMock = vi.fn(
+      async () =>
+        new Response(JSON.stringify({ error: { code: 'NOT_FOUND', message: '任务不存在' } }), {
+          status: 404,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+    )
+    vi.stubGlobal('fetch', fetchMock)
+    const controller = new AbortController()
+    await expect(
+      streamRunEvents('run_missing', { onEvent: () => undefined }, {
+        signal: controller.signal,
+        retryDelayMs: 1,
+      }),
+    ).rejects.toBeInstanceOf(ApiRequestError)
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
+})

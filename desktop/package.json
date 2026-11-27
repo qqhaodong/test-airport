@@ -1,0 +1,21 @@
+{
+  "name": "@ipcheck/desktop",
+  "version": "0.1.0",
+  "private": true,
+  "description": "IPCheck Electron 壳",
+  "main": "dist/main/index.cjs",
+  "scripts": {
+    "build": "node ../scripts/build_desktop.mjs",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "start": "electron ."
+  },
+  "dependencies": {
+    "@ipcheck/contracts": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "^22.18.0",
+    "electron": "^45.2.2",
+    "esbuild": "^0.28.2",
+    "typescript": "^5.9.3"
+  }
+}

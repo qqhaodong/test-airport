@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#221E4E"/>
+      <stop offset="55%" stop-color="#111634"/>
+      <stop offset="100%" stop-color="#070B18"/>
+    </linearGradient>
+    <linearGradient id="spark" x1="0" y1="0" x2="0.4" y2="1">
+      <stop offset="0%" stop-color="#CFFAFE"/>
+      <stop offset="45%" stop-color="#22D3EE"/>
+      <stop offset="100%" stop-color="#8B5CF6"/>
+    </linearGradient>
+    <linearGradient id="arc" x1="0" y1="1" x2="1" y2="0">
+      <stop offset="0%" stop-color="#8B5CF6"/>
+      <stop offset="100%" stop-color="#22D3EE"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0%" stop-color="#22D3EE" stop-opacity="0.26"/>
+      <stop offset="100%" stop-color="#22D3EE" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+
+  <!-- 满版方形底：iOS 会自动圆角，Android 可作背景层 -->
+  <rect width="512" height="512" fill="url(#bg)"/>
+  <circle cx="256" cy="244" r="168" fill="url(#glow)"/>
+
+  <!-- 节点轨道弧：加粗，保证 32px 下可辨 -->
+  <path d="M218.5,378 A145,145 0 1 1 358.5,340.5"
+        fill="none" stroke="url(#arc)" stroke-width="20"
+        stroke-linecap="round" opacity="0.9"/>
+
+  <!-- 轨道节点 -->
+  <circle cx="218.5" cy="378" r="17" fill="#22D3EE"/>
+  <circle cx="358.5" cy="340.5" r="17" fill="#8B5CF6"/>
+
+  <!-- AI 四角星芒 -->
+  <path d="M256,166 L282,212 L328,238 L282,264
+           L256,310 L230,264 L184,238 L230,212 Z"
+        fill="url(#spark)"/>
+
+  <!-- 检测通过对勾：加粗至小尺寸可读 -->
+  <path d="M270,378 L288,398 L318,362" fill="none"
+        stroke="#34D399" stroke-width="30"
+        stroke-linecap="round" stroke-linejoin="round"/>
+</svg>
