@@ -1,0 +1,560 @@
+{
+  "skill": "sitemap",
+  "generated_at": "2026-10-30T21:40:52+08:00",
+  "project_name": "IPCheck 节点体检台",
+  "platform": "web",
+  "platform_note": "macOS 桌面应用内嵌面板（Electron + React/AntD），非浏览器站点；支持范围 768–1440（Q-33），低于 768 不做自适应、只出现整页横向滚动",
+  "scope_decision": "纳入全部 13 个故事（含 P1）——原型已有 7 页，只取 P0 会让骨架与现状脱节",
+  "primary_navigation": [
+    {
+      "id": "overview",
+      "label": "概览",
+      "route": "/",
+      "icon_hint": "dashboard",
+      "purpose": "直接服务\"不再手试\"：首检引导遮罩（首次启动 0 订阅时整窗接管）+ 四张服务卡 + 最近运行",
+      "children": []
+    },
+    {
+      "id": "nodes",
+      "label": "节点管理",
+      "route": "/nodes",
+      "icon_hint": "list-checks",
+      "purpose": "49 个节点的唯一总账，出口 IP / 漂移 / 三家 AI 徽标",
+      "children": [
+        "page-node-detail"
+      ]
+    },
+    {
+      "id": "runs",
+      "label": "检查任务",
+      "route": "/runs",
+      "icon_hint": "play-circle",
+      "purpose": "发起与盯进度，报告从这里进",
+      "children": [
+        "page-run-new",
+        "page-run-report"
+      ]
+    },
+    {
+      "id": "trends",
+      "label": "趋势分析",
+      "route": "/trends",
+      "icon_hint": "line-chart",
+      "purpose": "看一个节点这几周稳不稳",
+      "children": []
+    },
+    {
+      "id": "recommend",
+      "label": "节点推荐",
+      "route": "/recommend",
+      "icon_hint": "trophy",
+      "purpose": "结论兑现页，Top 3 + 评分拆解",
+      "children": []
+    },
+    {
+      "id": "export",
+      "label": "配置导出",
+      "route": "/export",
+      "icon_hint": "export",
+      "purpose": "三 Tab：快速导出 / 导出服务 / 导出历史",
+      "children": [
+        "page-export-service",
+        "page-export-history"
+      ]
+    },
+    {
+      "id": "settings",
+      "label": "设置",
+      "route": "/settings",
+      "icon_hint": "setting",
+      "purpose": "七 Tab，含订阅管理与定时任务",
+      "children": [
+        "page-settings-subscriptions",
+        "page-settings-schedules",
+        "page-settings-runtime",
+        "page-settings-endpoints",
+        "page-settings-scoring",
+        "page-settings-data",
+        "page-settings-security",
+        "page-known-issues"
+      ]
+    }
+  ],
+  "pages": [
+    {
+      "id": "page-home",
+      "route": "/",
+      "label": "概览",
+      "purpose": "打开就看到现在什么状况；全新安装时先被首检遮罩接管，这里是跳过后的入口落点",
+      "parent": null,
+      "access": "authenticated",
+      "surface": "page",
+      "related_stories": [
+        "story-5",
+        "story-6",
+        "story-8"
+      ],
+      "related_features": [
+        "REQ-006",
+        "REQ-018",
+        "REQ-023"
+      ]
+    },
+    {
+      "id": "page-nodes",
+      "route": "/nodes",
+      "label": "节点管理",
+      "purpose": "按订阅分组看全部节点，筛出想处理的并批量发起检查或导出",
+      "parent": null,
+      "access": "authenticated",
+      "surface": "page",
+      "related_stories": [
+        "story-6"
+      ],
+      "related_features": [
+        "REQ-004",
+        "REQ-011",
+        "REQ-013"
+      ]
+    },
+    {
+      "id": "page-runs",
+      "route": "/runs",
+      "label": "检查任务",
+      "purpose": "发起检查、看实时进度与日志、进历史与报告",
+      "parent": null,
+      "access": "authenticated",
+      "surface": "page",
+      "related_stories": [
+        "story-6",
+        "story-7",
+        "story-8",
+        "story-9"
+      ],
+      "related_features": [
+        "REQ-009",
+        "REQ-010"
+      ]
+    },
+    {
+      "id": "page-trends",
+      "route": "/trends",
+      "label": "趋势分析",
+      "purpose": "多节点延迟 / 纯净分曲线与可用性热力图",
+      "parent": null,
+      "access": "authenticated",
+      "surface": "page",
+      "related_stories": [],
+      "related_features": [
+        "REQ-012"
+      ]
+    },
+    {
+      "id": "page-recommend",
+      "route": "/recommend",
+      "label": "节点推荐",
+      "purpose": "门槛筛选后的候选排序与评分拆解，单节点可直达导出",
+      "parent": null,
+      "access": "authenticated",
+      "surface": "page",
+      "related_stories": [],
+      "related_features": [
+        "REQ-013"
+      ]
+    },
+    {
+      "id": "page-export",
+      "route": "/export",
+      "label": "配置导出",
+      "purpose": "快速导出：模板、双栏节点选择、预览与校验下载",
+      "parent": null,
+      "access": "authenticated",
+      "surface": "page",
+      "related_stories": [
+        "story-10",
+        "story-12",
+        "story-13"
+      ],
+      "related_features": [
+        "REQ-014"
+      ]
+    },
+    {
+      "id": "page-settings",
+      "route": "/settings",
+      "label": "设置",
+      "purpose": "七个 Tab 集中所有可改的东西",
+      "parent": null,
+      "access": "authenticated",
+      "surface": "page",
+      "related_stories": [
+        "story-13"
+      ],
+      "related_features": [
+        "REQ-017"
+      ]
+    },
+    {
+      "id": "page-node-detail",
+      "route": "/nodes/[id]",
+      "label": "节点详情抽屉",
+      "purpose": "看单个节点的服务状态、纯净度拆解、延迟趋势与原始定义",
+      "parent": "page-nodes",
+      "access": "authenticated",
+      "surface": "drawer",
+      "related_stories": [
+        "story-13"
+      ],
+      "related_features": [
+        "REQ-004",
+        "REQ-005",
+        "REQ-011"
+      ]
+    },
+    {
+      "id": "page-run-new",
+      "route": "/runs/new",
+      "label": "新建检查弹窗",
+      "purpose": "选范围、选检查项、看耗时与流量预估，然后开跑",
+      "parent": "page-runs",
+      "access": "authenticated",
+      "surface": "modal",
+      "related_stories": [
+        "story-5",
+        "story-8"
+      ],
+      "related_features": [
+        "REQ-008",
+        "REQ-009",
+        "REQ-023"
+      ]
+    },
+    {
+      "id": "page-run-report",
+      "route": "/runs/[id]",
+      "label": "单次检查报告",
+      "purpose": "八维度看这一轮结果，可下钻到节点明细",
+      "parent": "page-runs",
+      "access": "authenticated",
+      "surface": "page",
+      "related_stories": [
+        "story-9"
+      ],
+      "related_features": [
+        "REQ-010"
+      ]
+    },
+    {
+      "id": "page-export-service",
+      "route": "/export/service",
+      "label": "导出服务",
+      "purpose": "启停本地分发服务、订阅地址、令牌、客户端接入与拉取记录",
+      "parent": "page-export",
+      "access": "authenticated",
+      "surface": "page",
+      "related_stories": [
+        "story-11"
+      ],
+      "related_features": [
+        "REQ-015"
+      ]
+    },
+    {
+      "id": "page-export-history",
+      "route": "/export/history",
+      "label": "导出历史",
+      "purpose": "回看每次导出的元信息与配置内容，可重新生成",
+      "parent": "page-export",
+      "access": "authenticated",
+      "surface": "page",
+      "related_stories": [],
+      "related_features": [
+        "REQ-014"
+      ]
+    },
+    {
+      "id": "page-settings-subscriptions",
+      "route": "/settings/subscriptions",
+      "label": "订阅管理",
+      "purpose": "维护订阅地址、启停、更新频率与最近拉取",
+      "parent": "page-settings",
+      "access": "authenticated",
+      "surface": "tab",
+      "related_stories": [],
+      "related_features": [
+        "REQ-001",
+        "REQ-002",
+        "REQ-011"
+      ]
+    },
+    {
+      "id": "page-settings-schedules",
+      "route": "/settings/schedules",
+      "label": "定时任务",
+      "purpose": "检查任务与订阅更新两个子列表、cron 与下次运行时间",
+      "parent": "page-settings",
+      "access": "authenticated",
+      "surface": "tab",
+      "related_stories": [
+        "story-8"
+      ],
+      "related_features": [
+        "REQ-016"
+      ]
+    },
+    {
+      "id": "page-settings-runtime",
+      "route": "/settings/runtime",
+      "label": "运行参数",
+      "purpose": "内核路径、测试实例端口、监听端口起始、并发与超时",
+      "parent": "page-settings",
+      "access": "authenticated",
+      "surface": "tab",
+      "related_stories": [
+        "story-3"
+      ],
+      "related_features": [
+        "REQ-003",
+        "REQ-019"
+      ]
+    },
+    {
+      "id": "page-settings-endpoints",
+      "route": "/settings/endpoints",
+      "label": "检查端点",
+      "purpose": "五个检测服务端点与恢复默认",
+      "parent": "page-settings",
+      "access": "authenticated",
+      "surface": "tab",
+      "related_stories": [],
+      "related_features": [
+        "REQ-006",
+        "REQ-007"
+      ]
+    },
+    {
+      "id": "page-settings-scoring",
+      "route": "/settings/scoring",
+      "label": "评分与推荐",
+      "purpose": "全局唯一的门槛与权重，四处消费方联动",
+      "parent": "page-settings",
+      "access": "authenticated",
+      "surface": "tab",
+      "related_stories": [],
+      "related_features": [
+        "REQ-013"
+      ]
+    },
+    {
+      "id": "page-settings-data",
+      "route": "/settings/data",
+      "label": "缓存与数据",
+      "purpose": "占用统计、画像有效期、按范围清理",
+      "parent": "page-settings",
+      "access": "authenticated",
+      "surface": "tab",
+      "related_stories": [],
+      "related_features": [
+        "REQ-005",
+        "REQ-020",
+        "REQ-023"
+      ]
+    },
+    {
+      "id": "page-settings-security",
+      "route": "/settings/security",
+      "label": "安全",
+      "purpose": "监听地址、局域网开关、访问令牌、凭据策略",
+      "parent": "page-settings",
+      "access": "authenticated",
+      "surface": "tab",
+      "related_stories": [
+        "story-13"
+      ],
+      "related_features": [
+        "REQ-015",
+        "REQ-022"
+      ]
+    },
+    {
+      "id": "page-known-issues",
+      "route": "/help/known-issues",
+      "label": "已知问题",
+      "purpose": "装不上 / 起不来时给可执行的下一步与手动导入指引，错误页与拦截提示都链到这里",
+      "parent": "page-settings",
+      "access": "authenticated",
+      "surface": "page",
+      "related_stories": [
+        "story-1",
+        "story-3"
+      ],
+      "related_features": [
+        "REQ-019"
+      ]
+    },
+    {
+      "id": "page-sub-endpoint",
+      "route": "/sub/[token].yaml",
+      "label": "分发订阅端点",
+      "purpose": "把当前导出草稿以带令牌地址对外提供，供 mihomo / Clash Verge / Stash / Shadowrocket 拉取",
+      "parent": "page-export-service",
+      "access": "public",
+      "surface": "endpoint",
+      "related_stories": [],
+      "related_features": [
+        "REQ-015"
+      ]
+    }
+  ],
+  "shell_surfaces": [
+    {
+      "id": "shell-launch",
+      "label": "启动加载页",
+      "purpose": "本地服务 → 代理内核 → 面板就绪 三段进度，超时给重试",
+      "related_stories": [
+        "story-2"
+      ],
+      "kind": "原生壳"
+    },
+    {
+      "id": "shell-backend-error",
+      "label": "后端不可用错误页",
+      "purpose": "连续 3 次起不来时的四段式说明 + 重试 + 打开日志目录",
+      "related_stories": [
+        "story-3"
+      ],
+      "kind": "原生壳"
+    },
+    {
+      "id": "shell-kernel-error",
+      "label": "内核校验失败页",
+      "purpose": "sha256 不匹配时说明坏的是内核不是数据",
+      "related_stories": [
+        "story-3"
+      ],
+      "kind": "原生壳"
+    },
+    {
+      "id": "shell-tray",
+      "label": "菜单栏 / 托盘菜单",
+      "purpose": "引擎状态行 + 打开面板 + 新建检查 + 服务状态 + 检查更新 + 退出",
+      "related_stories": [
+        "story-4",
+        "story-6"
+      ],
+      "kind": "原生壳"
+    },
+    {
+      "id": "shell-update-nag",
+      "label": "更新提示条",
+      "purpose": "不弹窗的提示，点进设置 · 运行参数完成更新",
+      "related_stories": [
+        "story-4"
+      ],
+      "kind": "原生壳"
+    },
+    {
+      "id": "shell-gatekeeper",
+      "label": "macOS 拦截提示",
+      "purpose": "系统弹窗文案 + 指向已知问题的说明",
+      "related_stories": [
+        "story-1"
+      ],
+      "kind": "系统弹窗"
+    },
+    {
+      "id": "global-banner",
+      "label": "全站顶部提示条",
+      "purpose": "断线重连 / 地址变更 / 任务已中止三类全局提示",
+      "related_stories": [
+        "story-7",
+        "story-11"
+      ],
+      "kind": "跨页组件"
+    },
+    {
+      "id": "first-run-overlay",
+      "label": "首检引导遮罩",
+      "purpose": "首次启动且 0 订阅时整窗遮罩，三步在遮罩内做完（Q-30）；跳过后概览顶部留一条入口",
+      "related_stories": [
+        "story-5",
+        "story-8"
+      ],
+      "kind": "整窗遮罩 + 概览入口条"
+    },
+    {
+      "id": "topbar-engine",
+      "label": "顶栏引擎状态",
+      "purpose": "空闲 / 正在检查 N%，全站一致",
+      "related_stories": [
+        "story-6"
+      ],
+      "kind": "跨页组件"
+    }
+  ],
+  "key_flows": [
+    {
+      "name": "首检：从装好到拿到推荐（P0，落实 REQ-023）",
+      "page_sequence": [
+        "shell-gatekeeper",
+        "shell-launch",
+        "page-home",
+        "page-run-new",
+        "page-runs",
+        "page-recommend"
+      ]
+    },
+    {
+      "name": "排查一个用不了的节点",
+      "page_sequence": [
+        "page-nodes",
+        "page-node-detail",
+        "page-run-new",
+        "page-run-report"
+      ]
+    },
+    {
+      "name": "把结论变成能用的配置",
+      "page_sequence": [
+        "page-recommend",
+        "page-export",
+        "page-export-history"
+      ]
+    },
+    {
+      "name": "发给同事并在地址变更时接住",
+      "page_sequence": [
+        "page-export-service",
+        "global-banner",
+        "page-sub-endpoint"
+      ]
+    },
+    {
+      "name": "装不上 / 起不来时的自救",
+      "page_sequence": [
+        "shell-launch",
+        "shell-backend-error",
+        "shell-kernel-error",
+        "page-known-issues"
+      ]
+    },
+    {
+      "name": "长期不用管",
+      "page_sequence": [
+        "page-settings-schedules",
+        "page-runs",
+        "page-run-report",
+        "page-nodes"
+      ]
+    }
+  ],
+  "access_note": "单机单用户，无登录体系；面板全部页面按 authenticated 处理（本机会话即可），唯一 public 是分发订阅端点，靠路径令牌把关",
+  "metadata": {
+    "depth_max": 2,
+    "page_count": 21,
+    "shell_surface_count": 9,
+    "flow_count": 6,
+    "nav_count": 7,
+    "platform_notes": "本轮只出 macOS 一支（Q-17）。壳层界面（启动 / 错误 / 菜单栏 / 更新提示 / 系统拦截）不占路由，单列 shell_surfaces，由 Flow Web 与壳层设计分别消费。 支持范围 768–1440（Q-33）：低于 768 不重排、不降级为卡片。"
+  }
+}

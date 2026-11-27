@@ -1,0 +1,264 @@
+{
+  "$schema_note": "从 03-原型开发/ipcheck-panel.html 的 :root 与常量真实抽取，不是手抄副本；范本改了就要重新生成（脚本 00-项目管理/工具/gen_tokens.py）",
+  "generated_at": "2026-11-01T10:11:01+08:00",
+  "source": "03-原型开发/ipcheck-panel.html",
+  "color": {
+    "primitives": {
+      "c-bg": "#f5f7fa",
+      "c-surface": "#ffffff",
+      "c-text": "rgba(0,0,0,.88)",
+      "c-text-2": "rgba(0,0,0,.65)",
+      "c-text-3": "rgba(0,0,0,.55)",
+      "c-border": "#eef0f4",
+      "c-primary": "#1677ff",
+      "c-success": "#52c41a",
+      "c-warning": "#faad14",
+      "c-error": "#ff4d4f",
+      "c-purple": "#722ed1",
+      "c-cyan": "#13c2c2",
+      "c-primary-strong": "#0958d9",
+      "c-primary-ink": "#0958d9",
+      "c-success-ink": "#237804",
+      "c-warning-ink": "#9a5b00",
+      "c-error-ink": "#cf1322",
+      "c-cyan-ink": "#0d7377",
+      "c-purple-ink": "#5317ab",
+      "c-focus-ring": "#0958d9",
+      "c-input-fill": "#fafafa",
+      "c-input-border": "#8c8c8c",
+      "c-input-border-hover": "#595959",
+      "c-sider": "#071527"
+    },
+    "semantic_tier": {
+      "good": "#52c41a",
+      "mid": "#95de64",
+      "warn": "#faad14",
+      "bad": "#ff4d4f",
+      "worst": "#cf1322",
+      "none": "#bfbfbf",
+      "unknown": "#f5f5f5"
+    },
+    "rule": "质量分档跨图必须取同值（TIER 一处定义）；填充按钮走 --c-primary-strong，品牌蓝只用于强调与图表。语义色分两档：文字与单色图标一律用 -ink 墨值档（WCAG 1.4.3 需 4.5:1），图形填充（进度条、图表色块、状态点）保留亮档（1.4.11 需 3:1 且必须伴随同值文字）。",
+    "measured_contrast": {
+      "body_text": "16.1:1",
+      "muted_text": "4.76:1 达 AA",
+      "white_on_filled_button": "6.16:1 达 AA",
+      "ink_on_white": {
+        "primary": "6.16:1",
+        "success": "5.59:1",
+        "warning": "5.43:1",
+        "error": "5.57:1",
+        "cyan": "5.62:1",
+        "purple": "10.10:1"
+      },
+      "bright_on_white_as_text": {
+        "success": "2.27:1 不达标",
+        "warning": "1.90:1 不达标",
+        "cyan": "2.21:1 不达标",
+        "error": "3.27:1 不达标",
+        "primary": "4.10:1 不达标"
+      },
+      "focus_ring": "墨值蓝 6.16:1 达 AA（AntD 默认 #91caff 仅 1.74:1，不达标）",
+      "input_border_resolved": "2026-11-01 拍板（review P5，access-2 清账）：填充底 #fafafa + 描边 #8c8c8c（3.36:1，达 1.4.11 的 3:1），hover #595959；纯填充底差（#f5f5f5 vs 白 1.08:1）无法独立达标，仅作辅助。焦点辨识由 c-focus-ring 承担"
+    }
+  },
+  "typography": {
+    "font_family": {
+      "font-sans": "-apple-system,BlinkMacSystemFont,\"SF Pro Text\",\"Segoe UI\",\"PingFang SC\",\"Hiragino Sans GB\",\"Microsoft YaHei\",sans-serif",
+      "font-mono": "ui-monospace,SFMono-Regular,Menlo,Consolas,monospace"
+    },
+    "size_px": [
+      11,
+      12,
+      13,
+      14,
+      15,
+      16,
+      18,
+      20,
+      21,
+      22,
+      24,
+      26,
+      28,
+      30
+    ],
+    "role_map": {
+      "正文": 13,
+      "辅助说明与表格次要列": 12,
+      "标签单位脚注": 11,
+      "卡片标题": 15,
+      "指标数值": 28
+    },
+    "line_height": {
+      "lh-tight": "1.2",
+      "lh-snug": "1.4",
+      "lh-body": "1.6",
+      "lh-loose": "1.75"
+    },
+    "minimum_px": 11,
+    "not_tokenized": "JSX 内联 fontSize（含 ECharts 轴与标签）仍有约 68 处字面值，实现时按 size_px 取最近档"
+  },
+  "spacing_px": [
+    2,
+    4,
+    6,
+    8,
+    10,
+    12,
+    14,
+    16,
+    18,
+    24
+  ],
+  "layout_semantic": {
+    "space-fab-clearance": "88px"
+  },
+  "radius_px": [
+    6,
+    8,
+    10,
+    11,
+    12,
+    999
+  ],
+  "elevation": {
+    "shadow-card": "0 1px 2px rgba(16,24,40,.03),0 8px 24px rgba(16,24,40,.05)"
+  },
+  "motion": {
+    "dur-fast": "120ms",
+    "dur-base": "200ms",
+    "dur-slow": "320ms",
+    "ease": "cubic-bezier(.34,.69,.1,1)"
+  },
+  "status_encoding": {
+    "rule": "七态一律「形状 + 文字 + 颜色」三重编码，颜色不得是唯一手段（Q-18）",
+    "map": {
+      "OK": {
+        "text": "可用",
+        "antd_color": "success",
+        "icon": "check"
+      },
+      "REGION_BLOCKED": {
+        "text": "区域受限",
+        "antd_color": "warning",
+        "icon": "globe"
+      },
+      "BLOCKED": {
+        "text": "风控",
+        "antd_color": "volcano",
+        "icon": "shield"
+      },
+      "TIMEOUT": {
+        "text": "超时",
+        "antd_color": "error",
+        "icon": "clock"
+      },
+      "TLS_FAIL": {
+        "text": "TLS 失败",
+        "antd_color": "magenta",
+        "icon": "link"
+      },
+      "DNS_FAIL": {
+        "text": "DNS 失败",
+        "antd_color": "geekblue",
+        "icon": "search"
+      },
+      "SKIPPED": {
+        "text": "已跳过",
+        "antd_color": "default",
+        "icon": "dot"
+      },
+      "UNCHECKED": {
+        "text": "本次未检查",
+        "antd_color": "default",
+        "icon": "back"
+      }
+    }
+  },
+  "series_encoding": {
+    "symbol_order": [
+      "circle",
+      "diamond",
+      "triangle",
+      "rect"
+    ],
+    "rule": "多系列必须有形状差异 + 末端直标，图例关闭"
+  },
+  "banner_variants": {
+    "network": {
+      "icon": "refresh",
+      "copy": "连接中断，正在重连"
+    },
+    "address": {
+      "icon": "link",
+      "copy": "订阅地址已变更，请重新分发给客户端"
+    },
+    "canceled": {
+      "icon": "power",
+      "copy": "任务已中止，结果不完整"
+    },
+    "readonly": {
+      "icon": "shield",
+      "copy": "内核未通过校验，检测暂不可用（仍可浏览数据）"
+    }
+  },
+  "empty_kinds": {
+    "first": {
+      "icon": "plus",
+      "title": "还没有导入订阅"
+    },
+    "collection": {
+      "icon": "search",
+      "title": "没有符合条件的节点"
+    },
+    "searched": {
+      "icon": "search",
+      "title": "没找到含「{kw}」的节点"
+    },
+    "unchecked": {
+      "icon": "play",
+      "title": "这些节点还没检查过"
+    },
+    "nocandidate": {
+      "icon": "star",
+      "title": "当前门槛下没有可用节点"
+    },
+    "noseries": {
+      "icon": "trend",
+      "title": "还没有选择节点"
+    }
+  },
+  "loading_tiers": {
+    "lt_1s": "不提示",
+    "1_3s": "Skeleton 保结构",
+    "3_10s": "Skeleton + 进度与预估剩余",
+    "gt_10s": "转错误呈现，给重试与取消"
+  },
+  "components_in_specimen": [
+    "SkeletonBlock",
+    "LoadingProgress",
+    "GlobalBanner",
+    "BannerStack",
+    "ErrorPage",
+    "EmptyShell",
+    "FirstRunOverlay",
+    "FRPanel",
+    "FirstRunEntry",
+    "IMPORT_FAILS",
+    "frEstimate",
+    "UpdateBar",
+    "ScreenLab"
+  ],
+  "not_decided": [
+    "暗色模式",
+    "信息密度档位",
+    "品牌强调色是否偏离 AntD 蓝",
+    "是否引入 Web Font"
+  ],
+  "decided_2026_11_01": {
+    "input_border": "填充底 #fafafa + 描边 #8c8c8c（3.36:1 达 1.4.11），见 review/界面评审与优化方案-2026-11-01.md P5",
+    "wcag_1_4_4": "文本放大 200% 改判「有意不达」：768 下限（Q-33）使 zoom 200% 等效视口减半后必然触发整页横向滚动（1440@200%→720px 内容锁 768，实测横向 48px）。与 1.4.10 同源，理由并入 Q-33 决策记录",
+    "global_fab": "用户拍板保留 FAB（B 案避让契约，2026-11-01）：--space-fab-clearance:88px（内容末端留白 + scroll-padding-block-end 同值）；滚动中 FAB 退场（下滑+淡出，reduced-motion 只淡出），停止约 650ms 归位；归位后压内容时 opacity .35 弱化、hover/focus 恢复；z-index 60 低于 AntD 浮层。同屏 primary 由卡片/Tab 级按钮降 default 收敛"
+  }
+}

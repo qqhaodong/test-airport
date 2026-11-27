@@ -1,0 +1,173 @@
+{
+  "skill": "flow-web",
+  "generated_at": "2026-10-30T22:18:20+08:00",
+  "project_name": "IPCheck 节点体检台",
+  "scenario": "SaaS Management + Data Analytics 混合（本地桌面管理面板，非浏览器站点）",
+  "component_library": "Ant Design 5",
+  "tech_stack": "React 18 + AntD 5 + ECharts 5，单文件 HTML 原型（Babel 内联 JSX，CDN + SRI，无构建）",
+  "delivery_deviation": {
+    "what": "未走本 Skill 标准的 Vite + React-TS 工程路径，改为把三个新界面加进现有单文件原型（用户拍板）",
+    "why": "原型是唯一真源且可双击即看；新建工程会在仓库里形成第二套代码且与已有 7 页不连通",
+    "consequence": "没有 .tsx 文件。下游 Check / QA / Access 的走查锚点是 03-原型开发/ipcheck-panel.html 的行号区间，不是组件文件路径",
+    "tsx_paths": []
+  },
+  "prototype_file": "03-原型开发/ipcheck-panel.html",
+  "prototype_lines": 5616,
+  "added_this_run": {
+    "css": "03-原型开发/ipcheck-panel.html:346-393（壳层样张样式；原 768 媒体查询已随 Q-33 删除）",
+    "components": "03-原型开发/ipcheck-panel.html:4110-4271（WinFrame 4110 / LaunchStage 4124 / ErrorSheet 4197 / MacBar 4218 / TrayMenu 4232 / ExitAsk 4257 / ShellPage 4271）",
+    "nav": "03-原型开发/ipcheck-panel.html:4982-4995（MENU_ITEMS 末尾新增 divider + 「原型演示」分组）",
+    "page_switch": "renderPage 新增 case 'shell'",
+    "icons": "ICONS 新增 alert / shield / power / folder / dot 五项"
+  },
+  "flows": [
+    {
+      "name": "启动与系统拦截",
+      "screens": [
+        {
+          "n": 1,
+          "name": "被系统拦住（仅首次且未公证）",
+          "entry": "双击 .app",
+          "exit": "→ 屏 2 或退出",
+          "states": [
+            "系统弹窗 + 四段说明卡"
+          ],
+          "story": "story-1",
+          "req": "REQ-019"
+        },
+        {
+          "n": 2,
+          "name": "启动中（三段进度）",
+          "entry": "系统放行",
+          "exit": "→ 概览 或 失败页",
+          "states": [
+            "正常推进",
+            "卡住 >10 秒给重试",
+            "第一段失败",
+            "内核校验失败"
+          ],
+          "story": "story-2",
+          "req": "REQ-019"
+        },
+        {
+          "n": 3,
+          "name": "面板就绪",
+          "entry": "三段全绿",
+          "exit": "退出 flow",
+          "states": [
+            "概览首屏"
+          ],
+          "story": "story-2",
+          "req": "REQ-019"
+        }
+      ],
+      "terminal_states": {
+        "success": "三段完成进概览，二次启动停留 <1 秒",
+        "error": "任一段失败 → 转失败页并说明坏在哪",
+        "abandon": "启动期关窗即退出（服务未起，不做常驻）"
+      }
+    },
+    {
+      "name": "起不来时说什么人话",
+      "screens": [
+        {
+          "n": 1,
+          "name": "后端服务不可用",
+          "entry": "第一段失败或连续 3 次重启失败",
+          "exit": "重试 → 回启动",
+          "states": [
+            "四段结构：标题 / 原因 / 下一步 / 辅助入口"
+          ],
+          "story": "story-3",
+          "req": "REQ-019"
+        },
+        {
+          "n": 2,
+          "name": "内核校验不通过",
+          "entry": "第二段失败",
+          "exit": "重新检查 / 仍然浏览数据",
+          "states": [
+            "四段结构",
+            "降级可浏览提示"
+          ],
+          "story": "story-3",
+          "req": "REQ-019"
+        }
+      ],
+      "terminal_states": {
+        "success": "重试成功自动回面板，无需重启应用",
+        "error": "三次仍失败留在本页，重试与日志入口常驻",
+        "abandon": "退出（无静默降级）"
+      }
+    },
+    {
+      "name": "菜单栏菜单",
+      "screens": [
+        {
+          "n": 1,
+          "name": "菜单展开",
+          "entry": "点菜单栏图标",
+          "exit": "直达对应动作",
+          "states": [
+            "空闲",
+            "正在检查 37% · 第 18/49 个节点"
+          ],
+          "story": "story-4 / story-6",
+          "req": "REQ-019 / REQ-009"
+        },
+        {
+          "n": 2,
+          "name": "退出二次确认",
+          "entry": "有任务时点退出",
+          "exit": "保留在托盘 / 退出并中止 / 取消",
+          "states": [
+            "含已完成结果会保留的说明"
+          ],
+          "story": "story-4",
+          "req": "REQ-019"
+        }
+      ],
+      "terminal_states": {
+        "success": "回到面板或按选择执行",
+        "error": "n/a（菜单无失败态）",
+        "abandon": "取消关闭菜单，状态不变"
+      }
+    }
+  ],
+  "navigation": {
+    "mode": "Sidebar（沿用原型）",
+    "product_items": 7,
+    "demo_group": "原型演示（divider 分隔，组内仅「壳层界面」一项）",
+    "note": "样张页不是产品页面，不进需求文档的页面清单"
+  },
+  "responsive": {
+    "breakpoints_tested": [
+      "1440（实测无页面级横向溢出）",
+      "1145（实测无）",
+      "768（实测无；遮罩卡 680 宽、端点输入框 422px）",
+      "600（实测：内容锁 768 + 整页横向滚动，符合 Q-33）"
+    ],
+    "breakpoints_by_css": [
+      "1200",
+      "1199",
+      "991"
+    ],
+    "untested_note": "1440 / 1145 / 768 三档已在浏览器内实测（scrollWidth ≤ clientWidth）；768 档**未逐屏人眼核对**。390 与 ≤576 档已随 Q-33 出支持范围，不再验证；文本放大 200% 与行距调整未试。",
+    "support_range": "768–1440（Q-33）；body{min-width:768px}，低于 768 只出现整页横向滚动"
+  },
+  "interaction_verification": {
+    "state_switches": "10 个 Segmented 选项全部实测生效（启动 5 态 / 错误 2 态 / 菜单 3 态）",
+    "ten_second_rule": "实测 4 秒不显示重试、11 秒显示「仍在尝试，已等 11 秒 · 重试」",
+    "overlay": "全屏预览 3 个入口均可打开，Esc / 关闭按钮 / 点遮罩三种关闭方式均生效",
+    "regression": "概览与设置 7 Tab 正常，控制台除 Babel 提示外无报错",
+    "self_check": "Step 3 自检：无元素 min-width 越界；锚点位移表分段核实",
+    "shell_readout": "壳层样张 7 个面真键盘 + 无障碍树实测：启动活区只播阶段 / 失败行是可按按钮 / 错误页 alert + 二级标题 / 托盘 Esc 收起并归位 / 退出确认 alertdialog / 全屏预览 focus trap 与关闭归位 / 菜单栏不伪装成菜单；两轮脚本控制台 0 报错"
+  },
+  "open_items": [
+    "更新提示条已关闭（2026-10-30：UpdateBar :4844 挂 App 顶栏 :5033，状态样张页另有两处演示）",
+    "全站顶部提示条已关闭（2026-10-30：GlobalBanner :4461 + BannerStack :4473，App 顶栏挂载、样张页可切三类）",
+    "首检引导已关闭（2026-10-31：按 Q-30 改为整窗遮罩 FirstRunOverlay :4761 + FRPanel :4596，含 10 态样张与跳过后的概览入口条 FirstRunEntry :4830）",
+    "单实例唤起与「仍然浏览数据」的降级态在原型无法真实演示，已在需求文档以条款固定"
+  ],
+  "report_file": "02-设计/信息架构/信息架构与路由.md"
+}

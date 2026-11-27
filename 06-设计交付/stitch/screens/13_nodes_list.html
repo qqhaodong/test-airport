@@ -1,0 +1,314 @@
+<!DOCTYPE html>
+<html class="h-full" lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta content="width=device-width, initial-scale=1.0" name="viewport">
+  <title>IPCheck - 节点管理</title>
+  <link href="https://fonts.googleapis.com" rel="preconnect">
+  <link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            surface: "#f5f5f7",
+            "surface-container-lowest": "#ffffff",
+            "surface-container-low": "#f0f0f4",
+            "surface-container": "#e8e8ed",
+            "surface-container-high": "#e1e1e6",
+            "surface-container-highest": "#d8d8de",
+            "on-surface": "#1d1d1f",
+            "on-surface-variant": "#6e6e73",
+            "outline-variant": "rgba(60, 60, 67, 0.14)",
+            primary: "#0071e3",
+            "primary-container": "#e1f0ff",
+            "on-primary": "#ffffff",
+            success: "#28cd41",
+            warning: "#ff9500",
+            danger: "#ff3b30",
+          },
+          fontFamily: {
+            sans: ["Inter", "-apple-system", "BlinkMacSystemFont", "PingFang SC", "sans-serif"],
+            mono: ["JetBrains Mono", "SF Mono", "monospace"],
+          }
+        }
+      }
+    };
+  </script>
+  <style>
+    body { font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", "PingFang SC", sans-serif; }
+    .mono { font-family: "JetBrains Mono", "SF Mono", monospace; }
+    .squircle { border-radius: 12px; }
+  </style>
+</head>
+<body class="bg-surface text-on-surface h-full flex flex-col overflow-hidden select-none antialiased">
+  <!-- Standard macOS 46px Clean Titlebar -->
+  <header class="h-[46px] bg-white/80 backdrop-blur-md border-b border-outline-variant flex items-center justify-between px-4 shrink-0 z-30">
+    <div class="flex items-center gap-3">
+      <div class="flex items-center gap-2 pr-1">
+        <span class="w-3 h-3 rounded-full bg-[#ff5f56] border border-[#e0443e] inline-block"></span>
+        <span class="w-3 h-3 rounded-full bg-[#ffbd2e] border border-[#dea123] inline-block"></span>
+        <span class="w-3 h-3 rounded-full bg-[#27c93f] border border-[#1aab29] inline-block"></span>
+      </div>
+      <div class="h-4 w-[1px] bg-outline-variant"></div>
+      <h1 class="text-[13px] font-semibold text-on-surface tracking-tight">节点管理</h1>
+    </div>
+    
+    <div class="flex items-center gap-2">
+      
+
+    </div>
+  </header>
+
+  <div class="flex flex-1 overflow-hidden">
+    <!-- Sidebar -->
+    <aside class="flex flex-col justify-between w-60 h-full p-3 bg-surface-container-low/70 border-r border-outline-variant shrink-0">
+      <div class="flex flex-col gap-3">
+        <div class="flex items-center gap-2.5 px-2 py-1">
+          <div class="w-7 h-7 rounded-lg bg-primary flex items-center justify-center text-white shadow-xs">
+            <span class="material-symbols-outlined text-[17px]">hub</span>
+          </div>
+          <div class="flex flex-col">
+            <span class="text-xs font-bold text-on-surface tracking-tight">IPCheck</span>
+            <span class="text-[10px] text-on-surface-variant font-mono">Version 1.0.0</span>
+          </div>
+        </div>
+        
+        <nav class="flex flex-col gap-1">
+          
+            <a class="text-on-surface-variant font-body-default hover:bg-surface-container-high hover:text-on-surface rounded-lg flex items-center gap-2.5 px-3 py-1.5 transition-colors" href="#">
+              <span class="material-symbols-outlined text-[18px]">dashboard</span>
+              <span class="text-body-medium font-body-medium">概览</span>
+            </a>
+
+            <a class="bg-surface-container-highest text-primary font-headline-sm rounded-lg flex items-center justify-between px-3 py-1.5 transition-all shadow-xs" href="#">
+              <div class="flex items-center gap-2.5">
+                <span class="material-symbols-outlined text-[18px]" style="font-variation-settings: 'FILL' 1;">lan</span>
+                <span class="text-body-medium font-body-medium font-medium">节点管理</span>
+              </div>
+              <span class="w-1.5 h-1.5 rounded-full bg-primary"></span>
+            </a>
+
+            <a class="text-on-surface-variant font-body-default hover:bg-surface-container-high hover:text-on-surface rounded-lg flex items-center gap-2.5 px-3 py-1.5 transition-colors" href="#">
+              <span class="material-symbols-outlined text-[18px]">history</span>
+              <span class="text-body-medium font-body-medium">检查任务</span>
+            </a>
+
+            <a class="text-on-surface-variant font-body-default hover:bg-surface-container-high hover:text-on-surface rounded-lg flex items-center gap-2.5 px-3 py-1.5 transition-colors" href="#">
+              <span class="material-symbols-outlined text-[18px]">trending_up</span>
+              <span class="text-body-medium font-body-medium">趋势分析</span>
+            </a>
+
+            <a class="text-on-surface-variant font-body-default hover:bg-surface-container-high hover:text-on-surface rounded-lg flex items-center gap-2.5 px-3 py-1.5 transition-colors" href="#">
+              <span class="material-symbols-outlined text-[18px]">stars</span>
+              <span class="text-body-medium font-body-medium">节点推荐</span>
+            </a>
+
+            <a class="text-on-surface-variant font-body-default hover:bg-surface-container-high hover:text-on-surface rounded-lg flex items-center gap-2.5 px-3 py-1.5 transition-colors" href="#">
+              <span class="material-symbols-outlined text-[18px]">ios_share</span>
+              <span class="text-body-medium font-body-medium">配置导出</span>
+            </a>
+
+            <a class="text-on-surface-variant font-body-default hover:bg-surface-container-high hover:text-on-surface rounded-lg flex items-center gap-2.5 px-3 py-1.5 transition-colors" href="#">
+              <span class="material-symbols-outlined text-[18px]">settings</span>
+              <span class="text-body-medium font-body-medium">设置</span>
+            </a>
+        </nav>
+      </div>
+      
+      <!-- Footer Kernel Status -->
+      <div class="p-2 rounded-lg bg-white/60 border border-outline-variant/60 flex items-center justify-between text-xs">
+        <div class="flex items-center gap-2">
+          <span class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
+          <div class="flex flex-col">
+            <span class="text-[11px] font-medium text-on-surface">mihomo v1.19.2</span>
+            <span class="text-[9px] text-on-surface-variant mono">127.0.0.1:19090</span>
+          </div>
+        </div>
+        <span class="text-emerald-600 font-bold text-xs">✓</span>
+      </div>
+    </aside>
+
+    <!-- Main Workspace -->
+            <main class="flex-1 bg-surface overflow-y-auto p-6 relative">
+      <div class="flex flex-col gap-3 max-w-[1180px] mx-auto">
+
+        <div class="flex items-end justify-between">
+          <div class="flex flex-col gap-1">
+            <h2 class="text-[15px] font-bold tracking-tight text-on-surface">节点管理</h2>
+            <p class="text-[11px] text-on-surface-variant leading-relaxed">全部节点的唯一总账 · 按订阅分组 · 点击行打开详情，右键打开操作菜单。</p>
+          </div>
+          <div class="flex items-center gap-2">
+            <div class="px-3 py-1.5 rounded-lg text-[11px] border border-outline-variant text-on-surface">订阅管理</div>
+            <div class="px-3 py-1.5 rounded-lg text-[11px] border border-outline-variant text-on-surface">＋ 导入订阅</div>
+            <div class="px-3 py-1.5 rounded-lg text-[11px] bg-primary text-white font-semibold">检查所选 · 6</div>
+          </div>
+        </div>
+
+        <div class="flex items-center gap-2">
+          <div class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-white border border-outline-variant w-[240px]">
+            <span class="material-symbols-outlined text-[14px] text-on-surface-variant">search</span>
+            <span class="text-[11px] text-on-surface-variant/50">搜索节点名称 / 地区 / IP</span>
+          </div>
+          <div class="px-2.5 py-1.5 rounded-lg bg-white border border-outline-variant text-[11px] text-on-surface-variant inline-flex items-center gap-1">地区<span class="material-symbols-outlined text-[13px]">expand_more</span></div>
+          <div class="px-2.5 py-1.5 rounded-lg bg-white border border-outline-variant text-[11px] text-on-surface-variant inline-flex items-center gap-1">协议<span class="material-symbols-outlined text-[13px]">expand_more</span></div>
+          <div class="px-2.5 py-1.5 rounded-lg bg-white border border-outline-variant text-[11px] text-on-surface-variant inline-flex items-center gap-1">AI 状态<span class="material-symbols-outlined text-[13px]">expand_more</span></div>
+          <div class="px-2.5 py-1.5 rounded-lg bg-white border border-outline-variant text-[11px] text-on-surface-variant inline-flex items-center gap-1">排序：综合分<span class="material-symbols-outlined text-[13px]">expand_more</span></div>
+          <span class="ml-auto text-[10px] text-on-surface-variant">已选 6 个 · 共 62 个</span>
+        </div>
+
+        <div class="bg-white rounded-xl border border-outline-variant overflow-hidden flex flex-col">
+          <div class="px-4 h-9 flex items-center justify-between bg-surface-container-low/50 border-b border-outline-variant">
+            <div class="flex items-center gap-2 min-w-0">
+              <span class="material-symbols-outlined text-[14px] text-on-surface-variant">expand_more</span>
+              <span class="text-[11px] font-semibold text-on-surface">CatNet 主订阅</span>
+              <span class="text-[10px] text-on-surface-variant">62 个节点 · 最近拉取 今天 08:42</span>
+            </div>
+            <div class="flex items-center gap-2">
+              <span class="text-[10px] text-primary font-semibold">拉取</span>
+              <span class="text-[10px] text-primary font-semibold">检查本组</span>
+            </div>
+          </div>
+          <div class="grid grid-cols-12 gap-2 items-center px-4 h-8 border-b border-outline-variant bg-surface-container-low/60 text-[9px] font-semibold text-on-surface-variant">
+            <span class="col-span-1"></span><span class="col-span-3">节点名称</span><span class="col-span-1">协议</span>
+            <span class="col-span-2">出口 IP</span><span class="col-span-1">Google 延迟</span><span class="col-span-1">AI 三项</span>
+            <span class="col-span-1">纯净分</span><span class="col-span-1">速度</span><span class="col-span-1">状态</span>
+          </div>
+      <div class="grid grid-cols-12 gap-2 items-center px-4 h-10 border-b border-outline-variant/60 text-[11px] hover:bg-surface-container-low/40">
+        <span class="col-span-1"><span class="inline-block w-3 h-3 rounded border bg-primary border-primary"></span></span>
+        <div class="col-span-3 flex flex-col leading-tight">
+          <span class="font-medium text-on-surface">日本 01 专线</span>
+          <span class="text-[9px] text-on-surface-variant">东京 · VMess</span>
+        </div>
+        <span class="col-span-1 text-on-surface-variant">VMess</span>
+        <div class="col-span-2 flex items-center gap-1 min-w-0">
+          <span class="mono text-on-surface-variant truncate">103.4.16.88</span>
+        </div>
+        <span class="col-span-1 mono text-on-surface">62 ms</span>
+        <div class="col-span-1 flex items-center gap-1"><span class="w-3.5 h-3.5 rounded-[3px] bg-emerald-500 text-white text-[7px] font-bold flex items-center justify-center">G</span><span class="w-3.5 h-3.5 rounded-[3px] bg-emerald-500 text-white text-[7px] font-bold flex items-center justify-center">C</span><span class="w-3.5 h-3.5 rounded-[3px] bg-emerald-500 text-white text-[7px] font-bold flex items-center justify-center">M</span></div>
+        <span class="col-span-1 mono font-semibold text-on-surface">94</span>
+        <span class="col-span-1 mono text-on-surface-variant">—</span>
+        <div class="col-span-1 flex items-center gap-1"><span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span><span class="text-[10px] text-on-surface-variant">可用</span></div>
+      </div>
+      <div class="grid grid-cols-12 gap-2 items-center px-4 h-10 border-b border-outline-variant/60 text-[11px] hover:bg-surface-container-low/40">
+        <span class="col-span-1"><span class="inline-block w-3 h-3 rounded border bg-primary border-primary"></span></span>
+        <div class="col-span-3 flex flex-col leading-tight">
+          <span class="font-medium text-on-surface">新加坡 02 专线</span>
+          <span class="text-[9px] text-on-surface-variant">新加坡 · Trojan</span>
+        </div>
+        <span class="col-span-1 text-on-surface-variant">Trojan</span>
+        <div class="col-span-2 flex items-center gap-1 min-w-0">
+          <span class="mono text-on-surface-variant truncate">128.199.204.31</span>
+        </div>
+        <span class="col-span-1 mono text-on-surface">78 ms</span>
+        <div class="col-span-1 flex items-center gap-1"><span class="w-3.5 h-3.5 rounded-[3px] bg-emerald-500 text-white text-[7px] font-bold flex items-center justify-center">G</span><span class="w-3.5 h-3.5 rounded-[3px] bg-emerald-500 text-white text-[7px] font-bold flex items-center justify-center">C</span><span class="w-3.5 h-3.5 rounded-[3px] bg-emerald-500 text-white text-[7px] font-bold flex items-center justify-center">M</span></div>
+        <span class="col-span-1 mono font-semibold text-on-surface">93</span>
+        <span class="col-span-1 mono text-on-surface-variant">220 Mbps</span>
+        <div class="col-span-1 flex items-center gap-1"><span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span><span class="text-[10px] text-on-surface-variant">可用</span></div>
+      </div>
+      <div class="grid grid-cols-12 gap-2 items-center px-4 h-10 border-b border-outline-variant/60 text-[11px] hover:bg-surface-container-low/40">
+        <span class="col-span-1"><span class="inline-block w-3 h-3 rounded border bg-primary border-primary"></span></span>
+        <div class="col-span-3 flex flex-col leading-tight">
+          <span class="font-medium text-on-surface">香港 04 专线</span>
+          <span class="text-[9px] text-on-surface-variant">中国香港 · VMess</span>
+        </div>
+        <span class="col-span-1 text-on-surface-variant">VMess</span>
+        <div class="col-span-2 flex items-center gap-1 min-w-0">
+          <span class="mono text-on-surface-variant truncate">203.198.72.145</span><span class="shrink-0 whitespace-nowrap px-1 py-0.5 rounded bg-amber-50 text-amber-700 text-[9px] font-semibold">IP 已变更</span>
+        </div>
+        <span class="col-span-1 mono text-on-surface">38 ms</span>
+        <div class="col-span-1 flex items-center gap-1"><span class="w-3.5 h-3.5 rounded-[3px] bg-emerald-500 text-white text-[7px] font-bold flex items-center justify-center">G</span><span class="w-3.5 h-3.5 rounded-[3px] bg-emerald-500 text-white text-[7px] font-bold flex items-center justify-center">C</span><span class="w-3.5 h-3.5 rounded-[3px] bg-emerald-500 text-white text-[7px] font-bold flex items-center justify-center">M</span></div>
+        <span class="col-span-1 mono font-semibold text-on-surface">88</span>
+        <span class="col-span-1 mono text-on-surface-variant">—</span>
+        <div class="col-span-1 flex items-center gap-1"><span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span><span class="text-[10px] text-on-surface-variant">可用</span></div>
+      </div>
+      <div class="grid grid-cols-12 gap-2 items-center px-4 h-10 border-b border-outline-variant/60 text-[11px] hover:bg-surface-container-low/40">
+        <span class="col-span-1"><span class="inline-block w-3 h-3 rounded border bg-primary border-primary"></span></span>
+        <div class="col-span-3 flex flex-col leading-tight">
+          <span class="font-medium text-on-surface">香港 01 专线</span>
+          <span class="text-[9px] text-on-surface-variant">中国香港 · Shadowsocks</span>
+        </div>
+        <span class="col-span-1 text-on-surface-variant">SS</span>
+        <div class="col-span-2 flex items-center gap-1 min-w-0">
+          <span class="mono text-on-surface-variant truncate">203.198.70.12</span>
+        </div>
+        <span class="col-span-1 mono text-on-surface">42 ms</span>
+        <div class="col-span-1 flex items-center gap-1"><span class="w-3.5 h-3.5 rounded-[3px] bg-emerald-500 text-white text-[7px] font-bold flex items-center justify-center">G</span><span class="w-3.5 h-3.5 rounded-[3px] bg-emerald-500 text-white text-[7px] font-bold flex items-center justify-center">C</span><span class="w-3.5 h-3.5 rounded-[3px] bg-emerald-500 text-white text-[7px] font-bold flex items-center justify-center">M</span></div>
+        <span class="col-span-1 mono font-semibold text-on-surface">92</span>
+        <span class="col-span-1 mono text-on-surface-variant">180 Mbps</span>
+        <div class="col-span-1 flex items-center gap-1"><span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span><span class="text-[10px] text-on-surface-variant">可用</span></div>
+      </div>
+      <div class="grid grid-cols-12 gap-2 items-center px-4 h-10 border-b border-outline-variant/60 text-[11px] hover:bg-surface-container-low/40">
+        <span class="col-span-1"><span class="inline-block w-3 h-3 rounded border bg-primary border-primary"></span></span>
+        <div class="col-span-3 flex flex-col leading-tight">
+          <span class="font-medium text-on-surface">日本 04 专线</span>
+          <span class="text-[9px] text-on-surface-variant">大阪 · Trojan</span>
+        </div>
+        <span class="col-span-1 text-on-surface-variant">Trojan</span>
+        <div class="col-span-2 flex items-center gap-1 min-w-0">
+          <span class="mono text-on-surface-variant truncate">103.5.140.7</span>
+        </div>
+        <span class="col-span-1 mono text-on-surface">58 ms</span>
+        <div class="col-span-1 flex items-center gap-1"><span class="w-3.5 h-3.5 rounded-[3px] bg-emerald-500 text-white text-[7px] font-bold flex items-center justify-center">G</span><span class="w-3.5 h-3.5 rounded-[3px] bg-emerald-500 text-white text-[7px] font-bold flex items-center justify-center">C</span><span class="w-3.5 h-3.5 rounded-[3px] bg-emerald-500 text-white text-[7px] font-bold flex items-center justify-center">M</span></div>
+        <span class="col-span-1 mono font-semibold text-on-surface">93</span>
+        <span class="col-span-1 mono text-on-surface-variant">150 Mbps</span>
+        <div class="col-span-1 flex items-center gap-1"><span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span><span class="text-[10px] text-on-surface-variant">可用</span></div>
+      </div>
+      <div class="grid grid-cols-12 gap-2 items-center px-4 h-10 border-b border-outline-variant/60 text-[11px] hover:bg-surface-container-low/40">
+        <span class="col-span-1"><span class="inline-block w-3 h-3 rounded border bg-primary border-primary"></span></span>
+        <div class="col-span-3 flex flex-col leading-tight">
+          <span class="font-medium text-on-surface">美国 02 专线</span>
+          <span class="text-[9px] text-on-surface-variant">洛杉矶 · VMess</span>
+        </div>
+        <span class="col-span-1 text-on-surface-variant">VMess</span>
+        <div class="col-span-2 flex items-center gap-1 min-w-0">
+          <span class="mono text-on-surface-variant truncate">104.243.18.66</span>
+        </div>
+        <span class="col-span-1 mono text-on-surface">138 ms</span>
+        <div class="col-span-1 flex items-center gap-1"><span class="w-3.5 h-3.5 rounded-[3px] bg-emerald-500 text-white text-[7px] font-bold flex items-center justify-center">G</span><span class="w-3.5 h-3.5 rounded-[3px] bg-emerald-500 text-white text-[7px] font-bold flex items-center justify-center">C</span><span class="w-3.5 h-3.5 rounded-[3px] bg-amber-400 text-white text-[7px] font-bold flex items-center justify-center">M</span></div>
+        <span class="col-span-1 mono font-semibold text-on-surface">88</span>
+        <span class="col-span-1 mono text-on-surface-variant">260 Mbps</span>
+        <div class="col-span-1 flex items-center gap-1"><span class="w-1.5 h-1.5 rounded-full bg-amber-500"></span><span class="text-[10px] text-on-surface-variant">部分可用</span></div>
+      </div>
+      <div class="grid grid-cols-12 gap-2 items-center px-4 h-10 border-b border-outline-variant/60 text-[11px] hover:bg-surface-container-low/40">
+        <span class="col-span-1"><span class="inline-block w-3 h-3 rounded border border-outline-variant"></span></span>
+        <div class="col-span-3 flex flex-col leading-tight">
+          <span class="font-medium text-on-surface">中国台湾 03 专线</span>
+          <span class="text-[9px] text-on-surface-variant">台北 · Shadowsocks</span>
+        </div>
+        <span class="col-span-1 text-on-surface-variant">SS</span>
+        <div class="col-span-2 flex items-center gap-1 min-w-0">
+          <span class="mono text-on-surface-variant truncate">61.216.4.90</span>
+        </div>
+        <span class="col-span-1 mono text-on-surface">62 ms</span>
+        <div class="col-span-1 flex items-center gap-1"><span class="w-3.5 h-3.5 rounded-[3px] bg-emerald-500 text-white text-[7px] font-bold flex items-center justify-center">G</span><span class="w-3.5 h-3.5 rounded-[3px] bg-emerald-500 text-white text-[7px] font-bold flex items-center justify-center">C</span><span class="w-3.5 h-3.5 rounded-[3px] bg-emerald-500 text-white text-[7px] font-bold flex items-center justify-center">M</span></div>
+        <span class="col-span-1 mono font-semibold text-on-surface">86</span>
+        <span class="col-span-1 mono text-on-surface-variant">120 Mbps</span>
+        <div class="col-span-1 flex items-center gap-1"><span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span><span class="text-[10px] text-on-surface-variant">可用</span></div>
+      </div>
+      <div class="grid grid-cols-12 gap-2 items-center px-4 h-10 border-b border-outline-variant/60 text-[11px] hover:bg-surface-container-low/40">
+        <span class="col-span-1"><span class="inline-block w-3 h-3 rounded border border-outline-variant"></span></span>
+        <div class="col-span-3 flex flex-col leading-tight">
+          <span class="font-medium text-on-surface">德国 01 专线</span>
+          <span class="text-[9px] text-on-surface-variant">法兰克福 · Trojan</span>
+        </div>
+        <span class="col-span-1 text-on-surface-variant">Trojan</span>
+        <div class="col-span-2 flex items-center gap-1 min-w-0">
+          <span class="mono text-on-surface-variant truncate">85.10.201.33</span>
+        </div>
+        <span class="col-span-1 mono text-on-surface">196 ms</span>
+        <div class="col-span-1 flex items-center gap-1"><span class="w-3.5 h-3.5 rounded-[3px] bg-emerald-500 text-white text-[7px] font-bold flex items-center justify-center">G</span><span class="w-3.5 h-3.5 rounded-[3px] bg-emerald-500 text-white text-[7px] font-bold flex items-center justify-center">C</span><span class="w-3.5 h-3.5 rounded-[3px] bg-emerald-500 text-white text-[7px] font-bold flex items-center justify-center">M</span></div>
+        <span class="col-span-1 mono font-semibold text-on-surface">80</span>
+        <span class="col-span-1 mono text-on-surface-variant">—</span>
+        <div class="col-span-1 flex items-center gap-1"><span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span><span class="text-[10px] text-on-surface-variant">可用</span></div>
+      </div>
+        </div>
+
+      </div>
+    </main>
+  </div>
+</body>
+</html>

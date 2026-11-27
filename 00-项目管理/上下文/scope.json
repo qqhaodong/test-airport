@@ -1,0 +1,380 @@
+{
+  "skill": "scope",
+  "generated_at": "2026-10-30T20:00:30+08:00",
+  "project_name": "IPCheck 节点体检台",
+  "direction": "macOS 桌面应用（Windows 未列入任何版本，Q-23）",
+  "prd_source": {
+    "type": "file",
+    "reference": "01-需求分析/需求文档/ipcheck-desktop.md"
+  },
+  "aux_sources": [
+    "01-需求分析/IP节点批量检测方案.md (v4, 技术规格)",
+    "03-原型开发/ipcheck-panel.html (4211 行可点击原型, 界面文案与交互唯一真源)"
+  ],
+  "upstream_context_read": [
+    "check.json",
+    "qa.json",
+    "retro.json",
+    "prd.json"
+  ],
+  "upstream_context_absent": [
+    "audit",
+    "probe",
+    "bench",
+    "signal",
+    "brief",
+    "frame",
+    "stories",
+    "sitemap",
+    "flow-web"
+  ],
+  "product_summary": "装在用户自己电脑上的节点体检台桌面应用，交付 macOS 一支（arm64 + x86_64）标准安装包；Windows 未列入任何版本（Q-23 取代 Q-17）；导入订阅后为每个节点起独立测试端口，探测出口 IP 与漂移、判定 AI 服务是可用还是区域受限、给 IP 打纯净分、按需测速，按全局门槛筛出推荐节点，再一键生成精简配置或对外提供带令牌的订阅地址；面向自己管代理配置的进阶用户，次要用户是替小团队维护出口的人。",
+  "goals": {
+    "business": [
+      "推荐采纳率 ≥ 70%（导出与分发所用节点来自通过门槛候选的占比，60 天）",
+      "分发服务使用率 ≥ 25%（启动过分发服务的设备占比，90 天）",
+      "缓存命中下降 ≥ 80%（第二次运行外部画像 API 调用相对首次的下降，方案 §10 M2 验收）",
+      "周活跃检查 ≥ 1.5 次 / 周 / 安装设备（60 天）",
+      "注意：PRD 未声明任何商业目标（无定价、无收入、无市场规模），以上为 PRD §4.2 中与业务同义的采纳类指标，不包装为商业 KPI；缺口见 gaps G-5"
+    ],
+    "product": [
+      "让只有订阅 URL 的人在本机得到可验证、可复用、可持续更新的「哪个节点真的能用」结论，并直接交给代理客户端使用（PRD §4.1）",
+      "首检完成率 ≥ 60% 的安装设备（安装后 24 小时内完成导入订阅 → 跑完一次检查 → 打开节点推荐，30 天）",
+      "首次可用时间 ≤ 10 分钟（从启动到节点推荐出现至少 1 个候选的耗时中位数，30 天）",
+      "反指标（明确不优化）：检查次数与检查项最大化、远端埋点与行为上报、节点数与订阅数增长（PRD §4.4）",
+      "关键假设：用户相信面板给出的「可用 / 区域受限」判定，并愿意据此固定主力节点（PRD §4.3）"
+    ]
+  },
+  "design_goals": [
+    {
+      "id": "DG-1",
+      "goal": "让「可用 / 区域受限」判定可信到用户愿意据此换主力",
+      "business_value": "直接决定 PRD §4.3 关键假设是否成立；不成立则整套检测引擎退化为又一个测速工具",
+      "user_value": "老周不必再逐个手动切换、开网页试",
+      "measurable_signal": "推荐采纳率 ≥70%（§4.2）；REGION_BLOCKED 判定与用户自测一致率、人工抽查 10 个节点（§8.4）"
+    },
+    {
+      "id": "DG-2",
+      "goal": "让「装好到跑完一次检查」成为不需要帮助文档的路径",
+      "business_value": "决定首检完成率 ≥60% 与安装成功率；跨平台首次交付的最大流失点在安装与首启",
+      "user_value": "小林不会写 YAML 也能拿到能用的结论",
+      "measurable_signal": "首次可用时间中位数 ≤10 分钟（§4.2）；安装成功率含 Gatekeeper / SmartScreen 拦截反馈（§8.4）"
+    },
+    {
+      "id": "DG-3",
+      "goal": "让凭据与流量代价在动作发生前可见",
+      "business_value": "泄露与账单投诉是本品类口碑风险，也是「数据不出本机」卖点的兑现处",
+      "user_value": "用户敢点导出、敢开分发服务，而不是因怕出错而不用",
+      "measurable_signal": "关闭占位开关时二次警告的触达；勾选测速前看到按范围估算的流量提示（无遥测，仅内测人工观察，Q-03）"
+    }
+  ],
+  "target_users": [
+    "Primary 老周（PRD 标注为推断）：35 岁后端工程师，自购机场订阅跑 mihomo / Clash Verge，主力机 MacBook Pro Apple Silicon，手上 49 节点，常在 ChatGPT / Claude 开发时被区域受限挡住",
+    "Secondary 小林（PRD 标注为推断）：5 人工作室的网络负责人，Windows 11 台式 + 一台公司 Mac，不是开发者，要保证团队几人稳定访问 AI 服务；该画像决定 REQ-015 配置分发服务的价值权重",
+    "不为谁做：只想装个客户端翻墙、不关心节点质量的普通用户；需要多租户或计费的机场运营方"
+  ],
+  "current_workarounds": [
+    "在 Clash 客户端把选择组切成手动切换，逐个节点打开 ChatGPT 网页试，报错就换下一个",
+    "把节点名当线索，名字带「专线」的当成能用，靠猜选",
+    "复制出口 IP 到第三方查询网站看是不是机房、有没有黑名单记录，再人工比对",
+    "想给别人用只能把整个 YAML 发出去，包含全部节点和真实密码"
+  ],
+  "features": [
+    {
+      "name": "REQ-001 订阅导入与多协议解析",
+      "description": "本地 YAML / 订阅 URL / 粘贴三来源，解析 ss·vmess·trojan·hysteria2，按 type|server|port 生成稳定指纹并做更新 diff",
+      "priority": "p0",
+      "explicit_in_prd": true
+    },
+    {
+      "name": "REQ-002 订阅地址管理",
+      "description": "订阅为一等公民：名称、URL 脱敏、启停、更新频率、上次与下次拉取，节点按订阅分组",
+      "priority": "p0",
+      "explicit_in_prd": true
+    },
+    {
+      "name": "REQ-003 测试代理工厂",
+      "description": "独立 mihomo 实例与 mixed 监听端口池 20001+，全程不触碰用户正在使用的 7890 / 9090",
+      "priority": "p0",
+      "explicit_in_prd": true
+    },
+    {
+      "name": "REQ-004 出口 IP 探测与漂移记录",
+      "description": "三级探测链取出口 IP、国家、ASN 与标记，写历史，与上次不同即记漂移并高亮",
+      "priority": "p0",
+      "explicit_in_prd": true
+    },
+    {
+      "name": "REQ-005 IP 画像与纯净度评分",
+      "description": "五源汇聚画像，基线 100 的扣分模型出 0–100 分与四档等级，按 IP 缓存 7 天跨节点共享",
+      "priority": "p0",
+      "explicit_in_prd": true
+    },
+    {
+      "name": "REQ-006 AI 服务矩阵检测",
+      "description": "Google / ChatGPT / Claude / Gemini 各 3 次采样取中位数，六态判定，把能连上与能用拆成两件事；关键假设载体",
+      "priority": "p0",
+      "explicit_in_prd": true,
+      "critical_assumption": true
+    },
+    {
+      "name": "REQ-007 流媒体地区级可用性检测",
+      "description": "Netflix / Disney+ / YouTube Premium 不带 Cookie，结果一律标地区级，规则失效降级 UNKNOWN",
+      "priority": "p1",
+      "explicit_in_prd": true
+    },
+    {
+      "name": "REQ-008 下载测速",
+      "description": "预热加 10 / 25 / 50MB 下载输出 Mbps 与 MB/s，与延迟检查串行，勾选时按范围实时提示流量",
+      "priority": "p1",
+      "explicit_in_prd": true
+    },
+    {
+      "name": "REQ-009 任务队列、SSE 进度与中止",
+      "description": "全局单 worker 串行，五态状态机，进度与日志 SSE 推送，支持排队位置、取消与中止回收",
+      "priority": "p0",
+      "explicit_in_prd": true
+    },
+    {
+      "name": "REQ-010 单次检查多维报告",
+      "description": "八维度可下钻报告，同范围对比作为报告内维度而非独立按钮",
+      "priority": "p0",
+      "explicit_in_prd": true
+    },
+    {
+      "name": "REQ-011 节点管理与详情",
+      "description": "按订阅分组加地区 / 协议 / AI 状态 / 关键词筛选，表格列按断点裁剪，四 Tab 详情抽屉，批量检查与导出",
+      "priority": "p0",
+      "explicit_in_prd": true
+    },
+    {
+      "name": "REQ-012 趋势分析",
+      "description": "多节点延迟与纯净分曲线、可用性热力图、速度对比，多选上限 4，7 / 14 / 30 天窗口",
+      "priority": "p1",
+      "explicit_in_prd": true
+    },
+    {
+      "name": "REQ-013 推荐评分与全局门槛",
+      "description": "硬门槛筛选加四维加权（AI 40 / 延迟 25 / 纯净 25 / 速度 10）排序，门槛为全局唯一配置，四处消费方联动",
+      "priority": "p0",
+      "explicit_in_prd": true
+    },
+    {
+      "name": "REQ-014 配置导出（三 Tab 与双栏节点选择）",
+      "description": "快速导出 / 导出服务 / 导出历史；快速导出三段式，节点选择为候选加已选双栏含快选预设，全页仅一组动作按钮",
+      "priority": "p0",
+      "explicit_in_prd": true
+    },
+    {
+      "name": "REQ-015 配置分发服务",
+      "description": "本地 HTTP 服务把当前导出草稿暴露为带令牌订阅地址，供 mihomo / Clash Verge / Stash / Shadowrocket 直接拉取",
+      "priority": "p1",
+      "explicit_in_prd": true
+    },
+    {
+      "name": "REQ-016 定时任务",
+      "description": "设置内一个 Tab、两个子列表（检查任务与订阅更新），cron 加预置模板，错过合并，与手动任务共用队列",
+      "priority": "p1",
+      "explicit_in_prd": true
+    },
+    {
+      "name": "REQ-017 设置中心",
+      "description": "7 个 Tab：订阅管理、定时任务、运行参数、检查端点、评分与推荐、缓存与数据、安全，含 4 个跨页跳转",
+      "priority": "p0",
+      "explicit_in_prd": true
+    },
+    {
+      "name": "REQ-018 全局导航与悬浮新建检查",
+      "description": "侧栏 7 项主导航，新建检查为全局唯一悬浮按钮，顶栏只留引擎状态，<992 侧栏收抽屉",
+      "priority": "p0",
+      "explicit_in_prd": true
+    },
+    {
+      "name": "REQ-019 跨平台桌面应用打包与安装",
+      "description": "壳加 FastAPI sidecar 加 mihomo 三件套统一启停；macOS .dmg 签名公证 staple；端口探测 + 自动顺延；进程组信号清理（Q-23：Windows NSIS 与 Job Object 段移出，架构需留统一接口）",
+      "priority": "p0",
+      "explicit_in_prd": true
+    },
+    {
+      "name": "REQ-020 数据目录、备份与迁移",
+      "description": "平台数据目录与 600 权限或 ACL、CLI 旧目录迁移留 bak、备份 zip 默认排除 exports、按范围清理",
+      "priority": "p1",
+      "explicit_in_prd": true
+    },
+    {
+      "name": "REQ-021 自动更新",
+      "description": "静态更新清单，签名与 sha256 双校验，macOS 替换 app；失败保留原版本（Q-23：Windows NSIS 静默移出）",
+      "priority": "p1",
+      "explicit_in_prd": true
+    },
+    {
+      "name": "REQ-022 安全与凭据处理",
+      "description": "默认只绑 127.0.0.1、局域网强制令牌，脱敏矩阵覆盖列表 / 详情 / 报告 / 日志，导出默认占位，壳层 contextIsolation 与 CSP",
+      "priority": "p0",
+      "explicit_in_prd": true
+    }
+  ],
+  "feature_stats": {
+    "total": 22,
+    "p0": 15,
+    "p1": 7,
+    "p2": 0,
+    "phase2_candidates": 9
+  },
+  "acceptance_criteria_note": "PRD 共 113 条验收标准（每条 REQ ≥4 条），每条均含 Given/When/Then 加边缘情况与空状态；设计侧必须接住的三类硬约束为：状态穷举五类呈现、文案口径（地区级限定 / 本次未检查）、中文 locale（禁止英文 No data）",
+  "constraints": [
+    "交付形态：必须是 macOS（arm64 + x86_64）标准安装包，双击安装、图形界面、不需命令行与 Python 环境；Windows / Linux / 移动端均未列入任何版本（Q-23 取代 Q-17）",
+    "架构：桌面壳 + FastAPI sidecar + mihomo 二进制三件套，由壳统一启停，用户看不到终端窗口；面板静态资源全部内置，安装后离线可打开",
+    "内核分发：mihomo 按平台架构随包分发并校验 sha256，首启不下载",
+    "既有技术栈：后端 Python 3.11 + FastAPI + APScheduler + httpx[socks] + PyYAML + dnspython + sqlite3；前端 React 18 + AntD 5 + ECharts 5",
+    "外部接口配额：ip-api 批量 ≤100 IP/次且 1 次/4s、ipapi.is 1 次/秒、DNSBL ≤20 次/秒；全局单 worker 串行",
+    "流量成本：48 节点全量测速约 540MB/次，默认不勾选且必须按范围实时提示",
+    "资源回收：mihomo 空闲 10 分钟退出、退出钩子、启动时清理孤儿进程与端口",
+    "不改动用户环境：不修改 CatNet.yaml、不接管系统代理、不重启或占用用户正在使用的 7890 / 9090 实例、不做 TUN",
+    "视觉与自适应（DS-1）：AntD 5 默认语言与组件语义、主色 #1677ff、白卡 10px 圆角与极轻投影、图表蓝绿橙红语义色；支持范围 768–1440（Q-33 取代 390–1440 六档）：1440/1145/768 实测无页面级横向溢出，低于 768 只出现整页横向滚动，表格始终保持表格，侧栏 <992 收抽屉",
+    "无障碍：WCAG 2.1 AA，正文对比度 ≥4.5:1，可点击元素键盘可达且有可见焦点，图标按钮需 aria-label",
+    "状态穷举：每个数据视图必须有 加载 / 空 / 部分失败 / 全部失败 / 未检查 五类呈现，不允许只有正常态",
+    "隐私与合规：数据全部只存本机、无任何遥测与埋点、更新检查只请求静态清单；脱敏矩阵加导出默认占位加文件 600 权限加备份默认排除 exports",
+    "平台签名：macOS 需 Developer ID 签名 + notarytool 公证 + staple，否则 Gatekeeper 直接拒开；Windows 推荐 OV 代码签名，未签名触发 SmartScreen；per-user 安装不写 HKLM 与 Program Files",
+    "端口现实：启动前需探测实际占用并自动顺延，命中即顺延并在设置中显示实际值（原「读取 Windows 系统保留端口段」一条随 Q-23 移出，存档于 PRD REQ-019）",
+    "裁决规则：DS-1（方案文档）与 DS-2（原型）冲突时以原型为准（原型为本）",
+    "历史包袱：原型为单文件 HTML 加 Babel 内联 JSX，无任何 .tsx 组件文件，工程需按方案 §9 目录重建组件树；既有 CLI 与 ~/.ipcheck 数据目录需自动迁移并留 bak；编号体系五套并存（REQ- / Q- / DS- / check-N / qa-N）",
+    "技术债：PRD §7.4 台账中 23 条走查与验收问题复核为「仍存在」，实现阶段必须收口（6 条已修复、4 条未复核）",
+    "时间约束：N/A —— PRD 未给任何日期、排期或人天估算，只有 §8.1 八步先后顺序与 §8.2 MVP 集合（见 gaps G-4）"
+  ],
+  "out_of_scope": [
+    "账号级解锁判定：不带登录 Cookie，只判 IP 所在地区可用性，结果一律标「地区级」",
+    "带宽质量分析：抖动、丢包率、多线路质量对比、上传带宽、多时段带宽曲线；测速只给 Mbps 与 MB/s",
+    "多用户与权限体系：单机单用户，局域网共享只靠一个访问令牌",
+    "接管用户环境：不修改原订阅文件、不接管系统代理、不做 TUN、不把导出写回用户主配置",
+    "新协议：vless / anyTLS / SS2022 / Reality 本版不扩展；单节点手动录入表单不做（Q-04）；机场私有 API 对接不做",
+    "平台外溢：Linux 包、iOS / Android、Microsoft Store 与 Mac App Store 分发（沙盒阻断子进程与本地端口，Q-12）",
+    "遥测与云端能力：无埋点、无云同步、无多设备合并、无灰度分桶、无强制更新、无差分更新包",
+    "延后项（Phase 2 候选 9 条）：桌面通知、报告导出 PDF 与 Markdown、多套门槛预设、命令面板与全局搜索、分发服务 HTTPS 与多令牌、节点备注与标签体系、配置写回主配置、设置备份导入导出、自定义时间窗跨次对比"
+  ],
+  "design_implications": [
+    "桌面壳有 4 个原型完全不存在的新屏是本次最大新增设计量：启动加载页（等 sidecar 健康检查）、后端不可用错误页（连续 3 次失败转错误页并给「打开日志目录」）、托盘与菜单栏菜单、更新提示条；需先定设计语言归属（macOS HIG vs Windows Fluent），不能一套稿两边套",
+    "「实际生效值」要取代写死值：端口顺延、监听地址、内核版本、时区四处需统一的「本机运行态」展示规格，含来源、命名、长地址截断与复制规则；当前原型这些位置全是静态字符串",
+    "状态穷举欠债是面不是点：全站无 Spin / Skeleton / Result 与 SSE 断线态（check-6 / qa-6）、趋势页空态缺失（check-5）、多选超限静默丢弃（check-18）、表格空态英文（qa-7）、纯净度拆解缺三项（check-12）、权重回填文案与实现不一致（check-13）；第一步应产出跨页共用的五类状态规格与组件契约，而非逐页补",
+    "节点详情抽屉是价值兑现点，界面对象是「可自证的结论」而非色块：每个判定需承载原始状态码、采样次数、检查时间与「重新检查该节点」入口；BLOCKED 带不确定标记必须在视觉上与「不可用」区分，且受 AA 约束不得以颜色作为唯一编码",
+    "可访问性债务已被量化且排在工程第 8 步，设计需提前给规格避免返工：主按钮白字 4.1:1 未达标（qa-2）、次要文字 45% 黑（check-11 / qa-1）、概览指标卡是 DIV 加 onClick 键盘与读屏不可达（check-29 / qa-3，REQ-018 已要求可聚焦可回车）"
+  ],
+  "gaps": [
+    {
+      "field": "design_criteria",
+      "status": "partial",
+      "why_needed": "PRD 只给了标准来源（DS-1 / DS-2）与不可妥协约束（§7.2），没有「这一屏算设计好了」的可观察判据；现在只能验收有没有横向溢出，无法验收报告能否 30 秒内支撑换节点决策",
+      "suggested_next_step": "进 /brief 时补设计标准：至少 3 条体验判据加 3 条量化口径，与 PRD §4.2 指标对齐"
+    },
+    {
+      "field": "strategy_dimensions",
+      "status": "missing",
+      "why_needed": "PRD 视角天然不含设计策略；无策略锚点则 22 条 REQ 会平均用力，§8.1 给的是工程顺序而非设计主线",
+      "suggested_next_step": "由 /brief 承担；候选维度可直接从 design_implications 与 DG-1/2/3 取：判定可信度 / 首检路径 / 状态穷举 / 代价前置 / 平台一致性"
+    },
+    {
+      "field": "tone",
+      "status": "missing",
+      "why_needed": "本品满屏是不确定性措辞（疑似、地区级、查询不可用、结果不完整），文案风格不统一会直接削弱 DG-1 的可信度",
+      "suggested_next_step": "先冻结术语表（六态中文文案 PRD 已给：可用 / 区域受限 / 风控 / 超时 / TLS 失败 / DNS 失败），再由 Brief 补语调（专业但不端、允许说不知道）"
+    },
+    {
+      "field": "timeline",
+      "status": "missing",
+      "why_needed": "决定 22 条 REQ 的设计深度分配与 4 个新壳屏是否来得及做精；MVP 在 4 周与 12 周下是两套设计",
+      "suggested_next_step": "项目发起人给一个交付窗口；否则设计范围锁 PRD §8.2 MVP 的 10 条 REQ 出稿"
+    },
+    {
+      "field": "business_goal",
+      "status": "partial",
+      "why_needed": "有采纳类指标但没有「这件事算赢的是什么」的一句话，Brief 的 business_context 只能沿用解决自己的痛点，下游 Pitch 会没有落点",
+      "suggested_next_step": "项目发起人补一句话即可，不需要论证"
+    },
+    {
+      "field": "onboarding_flow",
+      "status": "missing",
+      "why_needed": "PRD §4.2 有主指标「首次可用时间 ≤10 分钟」，但承载它的只有 REQ-019 的一句空状态描述（概览显示导入引导）——指标存在而需求条目不存在，属 PRD 内部缺口",
+      "suggested_next_step": "裁定是否新增 REQ-023 首检引导（导入订阅 → 选范围 → 看推荐三步）并插入 §8.1 第 2 步；不新增则下调该指标目标值"
+    },
+    {
+      "field": "desktop_surface_spec",
+      "status": "missing",
+      "why_needed": "PRD 列出托盘、菜单栏、更新提示、窗口关闭行为这些屏的存在，未列菜单项内容、层级与打断程度；Q-06 与 Q-15 未拍板则连「常驻」都不确定",
+      "suggested_next_step": "只出 macOS 一支的托盘菜单与提示规格；Windows 分支已随 Q-23 移出（原「按 macOS 与 Windows 各出一份」作废，保留记录）",
+      "closed_by": "Q-23"
+    },
+    {
+      "field": "platform_branching_rules",
+      "status": "missing",
+      "why_needed": "同一套 UI 要在两平台各符合系统习惯，否则在 Windows 上像别人的应用；PRD 只写了交付差异没写界面差异",
+      "suggested_next_step": "设计侧主动收敛分支范围：建议只分支 托盘与菜单、路径展示、快捷键、防火墙与杀软提示四处，其余保持 AntD 一致"
+    },
+    {
+      "field": "edge_cases",
+      "status": "partial",
+      "why_needed": "REQ 层的边缘与空态覆盖很好，但桌面侧新情形（Gatekeeper 与 SmartScreen 拦截文案、磁盘写满、更新失败回退、内核 sha256 校验不通过）只有要求没有文案，而这些正是新手流失点",
+      "suggested_next_step": "文案可后置到 /flow-web，但需在 Brief 登记为交付项，避免只有正常态"
+    },
+    {
+      "field": "accessibility_requirements",
+      "status": "partial",
+      "why_needed": "AA 对比度与键盘可达已写，但读屏播报与「颜色不是唯一编码」未写；REQ-006 的六态最依赖颜色语义，色盲与读屏用户会拿不到结论",
+      "suggested_next_step": "定义徽标加文字加形状三重编码；/access 可直接按此清单跑审计"
+    },
+    {
+      "field": "persona_validation",
+      "status": "partial",
+      "why_needed": "persona、JTBD、current_workaround 三字段 PRD 都写了（不缺），但老周与小林在 PRD 内明确标注为推断、未经真实用户验证；若不验证，所有「为老周设计」的判断都只是作者画像",
+      "suggested_next_step": "按 PRD §4.3 自用两周并记录是否真的按推荐结果换主力节点；或走 /probe 做 5 人小样本访谈后再刷新 §3"
+    }
+  ],
+  "clarification_questions": [
+    {
+      "id": "C-1",
+      "maps_to": "Q-13 / Q-12",
+      "question": "桌面壳选型与分发渠道：是否按 Electron 出 4 个新壳屏的设计规范？不上架商店是否已定？",
+      "recommended_default": "Electron、不上架；据此为启动页 / 错误页 / 托盘菜单 / 更新提示条各出 macOS HIG 与 Windows Fluent 两支"
+    },
+    {
+      "id": "C-2",
+      "maps_to": "Q-06 / Q-15",
+      "question": "关窗后任务是否后台继续、更新默认是提示后手动装还是自动下载？",
+      "recommended_default": "任务继续（默认保留在托盘）加更新提示不弹窗；据此定托盘菜单内容、顶栏引擎状态常驻形态与提示条位置"
+    },
+    {
+      "id": "C-3",
+      "maps_to": "新发现 G-6",
+      "question": "首次可用时间 ≤10 分钟需要一条独立的首检引导需求吗？",
+      "recommended_default": "新增 REQ-023 首检引导（导入订阅 → 选范围 → 看推荐），插入 PRD §8.1 第 2 步"
+    },
+    {
+      "id": "C-4",
+      "maps_to": "新发现 G-1 / G-3",
+      "question": "体验完成标准与产品语调由谁定（PRD 无 design_criteria 与 tone）？",
+      "recommended_default": "由 /brief 承担：3 条体验判据加术语表冻结（六态中文文案按 PRD 原文），不回头改 PRD"
+    },
+    {
+      "id": "C-5",
+      "maps_to": "Q-10 / G-4",
+      "question": "390 宽度悬浮按钮滚动中途遮挡是否接受？交付窗口多长？（遮挡部分已由 Q-33 收敛：390 不再支持）",
+      "recommended_default": "接受遮挡、仅保证滚到底不挡；交付按 §8.1 八步顺序，设计范围锁 §8.2 MVP 的 10 条 REQ"
+    }
+  ],
+  "stats": {
+    "feature_count": 22,
+    "constraint_count": 18,
+    "out_of_scope_groups": 8,
+    "design_goal_count": 3,
+    "implication_count": 5,
+    "gap_count": 11,
+    "gap_missing": 6,
+    "gap_partial": 5,
+    "clarification_count": 5,
+    "report_file": "01-需求分析/需求解读/ipcheck-desktop.md"
+  },
+  "superseded_by": {
+    "Q-23": "Windows 一支从「后置」改为「未列入任何版本」；本 context 中所有 Windows 交付要求均标注移出并存档，不删记录"
+  },
+  "updated_at": "2026-10-30T23:34:11+08:00",
+  "q33_note": "2026-10-31 Q-33：支持范围 768–1440。原「390–1440 六档」「表格按阈值切卡片」与 C-5 的 390 遮挡议题作废，保留原文并标注。"
+}

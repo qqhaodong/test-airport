@@ -1,0 +1,593 @@
+{
+  "skill": "brief",
+  "generated_at": "2026-10-30T20:52:31+08:00",
+  "project_name": "IPCheck 节点体检台",
+  "project_type": "产品设计",
+  "project_subtype": "全新产品",
+  "business_context": "用户有一份机场订阅，客户端只给延迟数字——谁能过 AI、IP 是否被风控、换 IP 后是否同一出口，今天没有任何客户端回答。触发点是把它做成 macOS 可安装的应用，CLI 形态对目标用户不可用。",
+  "business_goal": [
+    "自用两周后不再手动切换试节点（首要，不度量）",
+    "首次可用时间中位 ≤ 10 分钟（设计参考值）",
+    "导出节点来自推荐候选 ≥70%（设计参考值）",
+    "判定与用户自测一致 9/10（设计参考值）"
+  ],
+  "user": [
+    "35 岁后端工程师，自管 mihomo 订阅",
+    "主力机 macOS，手上 49 个节点",
+    "次用：5 人工作室的出口负责人",
+    "不会写 YAML，要推给同事而非发文件"
+  ],
+  "strategy_dimensions": [
+    {
+      "dimension": "数据可视化",
+      "thesis": "状态由符号承载，颜色只做加强。",
+      "tactics": [
+        "六态各配图标与文字",
+        "报告八维按结论排序",
+        "未检查与不可用分色"
+      ],
+      "rationale": "对应 B4 判定一致率；DG-1 可信"
+    },
+    {
+      "dimension": "用户引导",
+      "thesis": "装好到拿到推荐，只需 3 步。",
+      "tactics": [
+        "首启引导导入→范围→结果",
+        "空态一律给下一步 CTA",
+        "启动态显示第 N / 共 M"
+      ],
+      "rationale": "对应 B2 首次可用 ≤10 分钟"
+    },
+    {
+      "dimension": "交互设计",
+      "thesis": "代价前置，状态穷举不留白。",
+      "tactics": [
+        "流量与凭据警告放在动作前",
+        "加载·空·失败·断线统一定义",
+        "中止与重试就近提供"
+      ],
+      "rationale": "对应 B1 B3；怕出错就不点"
+    }
+  ],
+  "design_criteria": {
+    "quantitative": [
+      "首检引导 ≤ 3 步到推荐",
+      "每屏五类状态齐全（含断线）"
+    ],
+    "qualitative": [
+      "结论可下钻自证（状态码 + 次数）",
+      "不靠颜色单独传达状态"
+    ]
+  },
+  "constraints": [
+    "本轮只交付 macOS 一支安装包",
+    "数据与凭据不出本机，零遥测",
+    "不接管用户现有 7890 / 9090 实例",
+    "遵守 AntD 5，支持范围 768–1440（Q-33）；低于 768 不做自适应，只出现整页横向滚动",
+    "不设交付窗口，范围锁 MVP 10 条"
+  ],
+  "out_of_scope": [
+    "不做账号级解锁，只判地区级",
+    "不做抖动 / 丢包等带宽质量分析",
+    "不做多用户、权限与云端同步",
+    "不上架应用商店，不做 Linux / Windows / 移动端",
+    "不做埋点，也不做指标验证"
+  ],
+  "style": "script",
+  "ratio": "16-9",
+  "scale": "md",
+  "brief_file": "02-设计/简报/设计简报.html",
+  "source_chain": [
+    "scope",
+    "prd",
+    "check",
+    "qa",
+    "retro"
+  ],
+  "project_extras": {
+    "tech_stack": "Electron 壳 + PyInstaller 冻结 FastAPI sidecar + mihomo 二进制；前端 React 18 + AntD 5 + ECharts 5（静态资源内置，离线可开）",
+    "context_inputs": "scope.json（22 features / 11 gaps）· prd.json（8 段 / 113 验收）· check.json 30 条走查（23 仍存在）· qa.json 12 条验收 · retro.json 6 条 lessons · 03-原型开发/ipcheck-panel.html 4211 行",
+    "affected_modules": "全部 7 页 + 设置 7 Tab；新增 4 个壳层屏（启动 / 错误 / 托盘 / 更新提示）",
+    "reference_direction": "系统监控类工具的状态常驻与图标语义（活动监视器 / Task Manager 式），结论可自证",
+    "aversion_direction": "拒绝营销式仪表盘（大数字 + 装饰图表但不可决策）；拒绝把判定简化成红绿色块"
+  },
+  "assumption_flags": [
+    "关键假设（PRD §4.3）：用户相信面板给出的可用 / 区域受限判定，并愿意据此固定主力节点——B4 与 DG-1 押在这条上",
+    "personas 老周 / 小林在 PRD 内标注为推断，未经真实用户验证（scope G-11）",
+    "首检引导需求在 PRD 中不存在，本 Brief 按 scope C-3 推荐默认（新增 REQ-023）作为策略维度 2 的前提"
+  ],
+  "open_decisions": [
+    {
+      "id": "C-1",
+      "question": "壳选型与分发渠道",
+      "applied_default": "Electron、不上架商店；4 个壳屏按 HIG 与 Fluent 各出一支",
+      "status": "按推荐执行，待用户否决"
+    },
+    {
+      "id": "C-2",
+      "question": "关窗后任务与更新策略",
+      "applied_default": "任务后台继续（默认留托盘）+ 更新提示不弹窗",
+      "status": "按推荐执行"
+    },
+    {
+      "id": "C-3",
+      "question": "是否新增首检引导需求",
+      "applied_default": "新增 REQ-023，插入 PRD §8.1 第 2 步",
+      "status": "按推荐执行，PRD 文件未改动"
+    },
+    {
+      "id": "C-4",
+      "question": "体验标准与语调由谁定",
+      "applied_default": "由本 Brief 的 design_criteria 承担 4 条；语调与术语表仍未冻结",
+      "status": "部分完成，tone 待补"
+    },
+    {
+      "id": "C-5",
+      "question": "390 遮挡与交付窗口（遮挡部分已由 Q-33 收敛）",
+      "applied_default": "接受滚动中途遮挡；窗口未定，范围锁 MVP 10 条",
+      "status": "已收敛：Q-10 拍下的窄屏形态与 Q-27 的窄屏验证，2026-10-31 由 Q-33 统一为「768 起支持」；交付窗口仍开放（Q-04 不设）"
+    }
+  ],
+  "gaps_carried": [
+    "tone（语调与术语表未冻结） → 已关闭（Q-14 冻结于 tone 字段）",
+    "timeline（交付窗口未定） → 已关闭（Q-04 明确不设）",
+    "business_goal（无商业目标一句话） → 已关闭（自用收敛已定（见 business_goal_note））",
+    "desktop_surface_spec（托盘 / 菜单项内容未定） → 已关闭（D-02 / Q-06 已定（见 tray_menu 字段））",
+    "platform_branching_rules（双平台 UI 分支范围未定） → 已关闭（Q-23 关闭：Windows 未列入任何版本，只剩 macOS 一支）",
+    "edge_cases（安装拦截 / 磁盘满 / 更新回退文案未写） → 已关闭（Q-19 已写 5 条桌面失败态文案（见 error_copy 字段））",
+    "accessibility（颜色非唯一编码的判定手段未写） → 已关闭（Q-18 已定：形状 + 文字 + 颜色三重编码（见 status_icon_encoding 字段））"
+  ],
+  "stats": {
+    "strategy_dimensions": 3,
+    "design_criteria": 4,
+    "constraints": 5,
+    "out_of_scope": 5,
+    "user": 4,
+    "business_goal": 4,
+    "html_lines": 1560,
+    "template_lines": 518,
+    "browser_checks": "9 主题 x 3 布局 x 3 字号 全部无卡片溢出",
+    "decisions_resolved": 33,
+    "decisions_off_default": 15,
+    "resolved_decisions": 24
+  },
+  "tone": {
+    "status": "本 Brief 定稿，供下游内容设计与文案走查直接引用（scope G-3 的补齐项）",
+    "voice": [
+      "专业但不端着：像工具在报告事实，不像产品在推销",
+      "允许说不知道：未检查 / 未知 / 查询不可用 是合法结论，不得改写成不可用",
+      "结论带证据：判定必须同时给出状态码、采样次数与检查时间",
+      "代价说在动作前：流量、凭据、令牌外发的提示出现在点击之前"
+    ],
+    "copy_rules": [
+      "称呼用「你」，不用「您」，也不出现「亲」",
+      "禁用修饰词：智能、极致、一键搞定、完美、强大",
+      "禁用账号级表述：解锁成功 → 全解锁（疑似）+ 地区级说明",
+      "状态一律给下一步动作：失败不能只说失败",
+      "不确定项保留括号标记：BLOCKED(?) 显示为 风控（待确认）"
+    ],
+    "glossary": {
+      "OK": "可用",
+      "REGION_BLOCKED": "区域受限",
+      "BLOCKED": "风控",
+      "TIMEOUT": "超时",
+      "TLS_FAIL": "TLS 失败",
+      "DNS_FAIL": "DNS 失败",
+      "IP_UNKNOWN": "未知（未取到出口 IP）",
+      "skipped": "已跳过",
+      "not_checked": "本次未检查",
+      "drifted": "已漂移",
+      "gate_pass": "通过门槛",
+      "region_level": "地区级（非账号级）",
+      "netflix_full": "全解锁（疑似）",
+      "dnsbl_refused": "查询不可用",
+      "canceled": "任务已中止，结果不完整"
+    }
+  },
+  "business_goal_note": "第 5 条拍板：赢 = 自用收敛；Q-03 拍板：不设度量。因此 B2–B4 从「要验证的指标」降级为「设计参考值」——它们仍然约束设计（首检必须够快才成立），但不再有人去测。PRD §4.2 的六项指标同步降级，见 prd_conflicts。",
+  "resolved_decisions": [
+    {
+      "id": "D-01",
+      "topic": "壳选型与分发",
+      "decision": "Electron，不上架商店",
+      "was_default": true,
+      "consequence": "4 个壳屏按 macOS HIG 出稿；包体约 180MB"
+    },
+    {
+      "id": "D-02",
+      "topic": "常驻与更新",
+      "decision": "关窗默认保留在托盘，任务继续；更新提示不弹窗，用户确认后装",
+      "was_default": true,
+      "consequence": "托盘菜单项清单已锁定（见 tray_menu）；退出时若有任务需二次确认"
+    },
+    {
+      "id": "D-03",
+      "topic": "首检引导",
+      "decision": "新增 REQ-023，面板内三步引导（不新建屏）",
+      "was_default": true,
+      "consequence": "只管 ③④⑥ 三断点；本地存 first_run_done；0 候选给放宽门槛入口"
+    },
+    {
+      "id": "D-04",
+      "topic": "交付窗口",
+      "decision": "不设窗口，按 PRD §8.1 八步顺序推进",
+      "was_default": false,
+      "consequence": "MVP 10 条 REQ 仍是范围锚点；设计深度靠顺序而非日期控制，前期易超时"
+    },
+    {
+      "id": "D-05",
+      "topic": "算赢的标准",
+      "decision": "自用收敛：我自己不再手试",
+      "was_default": null,
+      "consequence": "B1–B4 降为参考值；不排 Pitch、不排用研"
+    },
+    {
+      "id": "D-06",
+      "topic": "平台分支范围",
+      "decision": "先出 macOS 一支，Windows 后置",
+      "was_default": false,
+      "consequence": "分支 4 处（托盘/路径/快捷键/系统拦截提示）仍为范围定义，只是 Windows 那一支延后；REQ-019 的保留端口风险延到实现阶段暴露"
+    },
+    {
+      "id": "D-07",
+      "topic": "失败态文案",
+      "decision": "本轮写完 5 条",
+      "was_default": true,
+      "consequence": "见 error_copy；Gatekeeper 一条因 D-19 不签名而改写为「未公证」场景"
+    },
+    {
+      "id": "D-08",
+      "topic": "无障碍",
+      "decision": "六态 + 未检查共 7 个专属图标；两处对比度与键盘可达为必修",
+      "was_default": true,
+      "consequence": "不做读屏全站精细化；见 status_icon_encoding"
+    },
+    {
+      "id": "D-09",
+      "topic": "编号体系",
+      "decision": "保持 REQ-xxx / Q-xx",
+      "was_default": true,
+      "consequence": "F1–F12 与 REQ 分层并存，不重编号"
+    },
+    {
+      "id": "D-10",
+      "topic": "CLI 去留",
+      "decision": "保留作排障工具，不作交付物",
+      "was_default": true,
+      "consequence": "不写文档、不承诺兼容"
+    },
+    {
+      "id": "D-11",
+      "topic": "指标验证",
+      "decision": "不设度量",
+      "was_default": false,
+      "consequence": "关键假设（用户相信面板判定）不会被证实也不会被推翻；PRD §4.2/§4.3/§8.4 需同步降级"
+    },
+    {
+      "id": "D-12",
+      "topic": "单节点录入",
+      "decision": "不做",
+      "was_default": true,
+      "consequence": "粘贴内容入口覆盖临时添加"
+    },
+    {
+      "id": "D-13",
+      "topic": "内核分发",
+      "decision": "随包 + sha256",
+      "was_default": true,
+      "consequence": "离线可用；包体 +25MB"
+    },
+    {
+      "id": "D-14",
+      "topic": "导出落地",
+      "decision": "应用内 exports/ + 另存为",
+      "was_default": true,
+      "consequence": "导出历史可回看该次 YAML"
+    },
+    {
+      "id": "D-15",
+      "topic": "分发服务端口冲突",
+      "decision": "自动顺延",
+      "was_default": false,
+      "consequence": "必须新增「订阅地址已变更」告警 + 一键复制新地址，否则旧地址静默失效无人知（REQ-015 现写的是禁止顺延）"
+    },
+    {
+      "id": "D-16",
+      "topic": "定时任务时区",
+      "decision": "本机时区，面板显示实际时区",
+      "was_default": true,
+      "consequence": "方案 §3.10 的 Asia/Shanghai 固定口径作废"
+    },
+    {
+      "id": "D-17",
+      "topic": "390 悬浮按钮遮挡",
+      "decision": "窄屏缩为右边缘贴边胶囊，轻拉展开",
+      "was_default": false,
+      "consequence": "首检引导期（REQ-023 未完成时）例外不折叠，否则主入口可发现性与 D-03 冲突。Q-33 把支持范围收敛为 768–1440 后，该形态失去对象（从未在范本实现）；旧结论保留，不删行。",
+      "superseded_by": "Q-33（2026-10-31）"
+    },
+    {
+      "id": "D-18",
+      "topic": "Windows 代码签名",
+      "decision": "不签名，文档写明「仍要运行」路径",
+      "was_default": false,
+      "consequence": "SmartScreen 蓝屏每次更新重现；企业组策略可能直接拦死；REQ-019「首版必须签名」需改写"
+    },
+    {
+      "id": "D-19",
+      "topic": "备份凭据",
+      "decision": "默认不含，可显勾选 + 二次确认",
+      "was_default": true,
+      "consequence": "与 REQ-020 现口径一致"
+    },
+    {
+      "id": "D-20",
+      "topic": "41 个缺失状态里的 15 条 blocker 进不进 MVP",
+      "decision": "四件全站性基线全写 + 15 条 blocker 全列必做，其余 26 条留 v1.1",
+      "was_default": false,
+      "consequence": "新增 PRD REQ-024 与方案 F14/§3.13；REQ-024 进 §8.1 第 1 步与 MVP 并集；check-6 第四次进台账的风险被规格堵住，但四个新组件原型无样张"
+    },
+    {
+      "id": "D-21",
+      "topic": "5 处已画错的图：实现时顺手修还是现在改",
+      "decision": "现在直接改原型，5 处全部改完并以 getOption() 复核",
+      "was_default": false,
+      "consequence": "原型当时由 4545 → 4578 行，当轮按 133 处锚点重算；截至 2026-10-31（Q-33 后）范本为 5549 行、R5 壳层读屏补验后 5616 行，203 处锚点 / 126 组全部重算；图表末端标注在 768 档仍未逐图目测"
+    },
+    {
+      "id": "D-22",
+      "topic": "关键假设的验证钩子（自用两周三行记录）",
+      "decision": "删除，PRD 直写「本假设不验证」",
+      "was_default": false,
+      "consequence": "产品未开发，钩子当下无人执行；替代缓解改为「结论可自证」（原始状态码 + 采样次数 + 重新检查该节点）；§7.4 关键假设风险行的缓解措施需改写"
+    },
+    {
+      "id": "D-23",
+      "topic": "Windows 那一支",
+      "decision": "未列入任何版本，只保留四条「架构上不提死」约束",
+      "was_default": false,
+      "consequence": "取代 Q-17、令 Q-11 失去对象；PRD 标题 / §1 / §7.1 平台范围 / REQ-019 Windows 段整块改为存档；§7.4 两条风险失效存档；小林（Windows 11 主力机）跑不了本应用，只剩「用那台 Mac 跑」或「只当分发地址的消费者」两条路——已写进 §3.2"
+    },
+    {
+      "id": "D-24",
+      "topic": "错误页「仍然浏览数据」按钮",
+      "decision": "保留，降级只读态按 REQ-024 规格 3 执行",
+      "was_default": true,
+      "consequence": "工程需实现「所有检测类动作禁用 + 顶栏常驻提示」的半可用状态；好处是内核坏了仍能查历史、导出配置应急"
+    }
+  ],
+  "tray_menu": {
+    "platform": "macOS 菜单栏（本轮）",
+    "items": [
+      "状态行：引擎空闲 | 正在检查 37% · 第 18/49 个节点",
+      "打开 IPCheck 体检台 ⌘O",
+      "新建检查 ⌘N",
+      "──",
+      "导出分发服务 运行中 · 18080（点击停止）",
+      "最近一次报告 →",
+      "──",
+      "检查更新（v1.0.1 可用）",
+      "偏好设置… ⌘,",
+      "退出 IPCheck ⌘Q"
+    ],
+    "close_window_behavior": "默认保留在托盘；退出时若有任务在跑 → 二次确认「中止并退出」"
+  },
+  "error_copy": [
+    {
+      "id": "E-1",
+      "scene": "Gatekeeper 拦截（未公证 / 未签名）",
+      "title": "无法打开 IPCheck 体检台",
+      "body": "macOS 阻止了打开，因为这个版本没有经过 Apple 公证。",
+      "next": "前往「系统设置 → 隐私与安全性」，点「仍要打开」。看不到该按钮说明安装体可能已损坏，请重新下载。",
+      "aux": "查看已知问题 · 打开日志目录"
+    },
+    {
+      "id": "E-2",
+      "scene": "sidecar 连续 3 次启动失败",
+      "title": "本地服务未能启动",
+      "body": "后台服务连续 3 次启动失败，面板无法读取数据。",
+      "next": "点「重试」；仍失败请打开日志目录，把最新的 ipcheck-backend.log 反馈给我。",
+      "aux": "重试 · 打开日志目录 · 查看已知问题"
+    },
+    {
+      "id": "E-3",
+      "scene": "代理内核 sha256 不匹配",
+      "title": "代理内核校验未通过",
+      "body": "随包提供的 mihomo 与预期校验值不一致，可能是安装体损坏或被安全软件修改。",
+      "next": "重新安装；装有第三方杀软请把数据目录加入信任。检测在此前不可用，订阅与历史仍可浏览。",
+      "aux": "重新检查 · 打开数据目录"
+    },
+    {
+      "id": "E-4",
+      "scene": "磁盘写满导致任务中止",
+      "title": "磁盘空间不足，任务已中止",
+      "body": "写入检查结果时磁盘已满，本次停在第 N 个节点，已完成的 M 条结果已保留。",
+      "next": "清理空间后重新发起检查；或在设置 · 缓存与数据中清理画像缓存与导出历史。",
+      "aux": "重新发起检查 · 前往缓存与数据"
+    },
+    {
+      "id": "E-5",
+      "scene": "更新失败回退",
+      "title": "更新未完成，已保留当前版本",
+      "body": "新版本 v1.0.1 安装失败（原因：签名校验未通过 / 文件被占用）。你仍在使用 v1.0.0，数据未受影响。",
+      "next": "查看失败原因 · 稍后重试 · 手动下载安装包",
+      "aux": "查看失败原因 · 手动下载安装包"
+    }
+  ],
+  "status_icon_encoding": {
+    "rule": "六态 + 未检查各配专属形状，颜色仅作加强；AA 对比度为硬约束",
+    "map": {
+      "可用": "✓ 对勾 / 绿",
+      "区域受限": "定位针 / 橙",
+      "风控": "盾牌 + ✕ / 红（带「待确认」）",
+      "超时": "时钟 / 灰",
+      "TLS 失败": "断开的锁 / 紫",
+      "DNS 失败": "断开的网络节点 / 青",
+      "未检查": "虚线框 / 无填色"
+    },
+    "must_fix": [
+      "qa-2 主按钮白字对比度 4.1:1 → ≥4.5:1",
+      "check-11 / qa-1 次要文字 45% 黑 → 达标色值",
+      "check-29 / qa-3 概览指标卡 DIV+onClick → role=button + tabindex + 可见焦点",
+      "qa-7 AntD 中文 locale（禁止英文 No data）"
+    ],
+    "not_doing": "读屏全站精细化（表格单元格与图表数据表降级）"
+  },
+  "req023": {
+    "id": "REQ-023",
+    "title": "首检引导（首次启动整窗遮罩内三步）",
+    "priority": "p0",
+    "insert_at": "PRD §8.1 第 2 步",
+    "steps": [
+      {
+        "n": 1,
+        "name": "导入订阅",
+        "note": "复用 SubscriptionModal（创建逻辑共用 addSubscription）；成功后不跳页、不关遮罩，在遮罩内推进到第 2 步",
+        "fail": "URL 超时 / 非 200 / 解析异常 → 就地报错 + 重试 + 换用本地文件"
+      },
+      {
+        "n": 2,
+        "name": "选检查范围",
+        "note": "默认全部可用节点、默认不勾测速；显示「共 49 个节点 · 预计 2–3 分钟 · 额外流量约 0 MB」（49 节点口径见方案 §6，勾测速为 4–6 分钟；原记 6–9 分钟系早期估算，已按 §6 更正）"
+      },
+      {
+        "n": 3,
+        "name": "看推荐",
+        "note": "跑完自动跳转节点推荐；0 候选时显示「当前门槛下没有可用节点」+「放宽门槛」入口，不给空列表"
+      }
+    ],
+    "state": "本地存 first_run_done / first_run_never 标记，不做任何上报；设置 · 缓存与数据内可重新打开或恢复自动提示；引导期为首次启动整窗遮罩（背景 inert，三步都在遮罩内做完，Q-30 取代原「概览顶部 Steps」形态），跳过后概览顶部留一条入口"
+  },
+  "open_items": [
+    "business_goal 已定为自用收敛，无需再补一句话",
+    "tone 已冻结（见 tone 字段）",
+    "G-4 交付窗口：明确不设",
+    "G-7 桌面形态规范：托盘菜单已定，4 屏本轮出 macOS 一支"
+  ],
+  "prd_sync": {
+    "status": "已同步（2026-10-31，PRD v1.8 / 方案 v12）",
+    "prd_file": "01-需求分析/需求文档/ipcheck-desktop.md",
+    "prd_lines": 1449,
+    "spec_file": "01-需求分析/IP节点批量检测方案.md",
+    "spec_version": "v12",
+    "synced": [
+      "REQ-015 端口顺延 + 地址变更告警与一键复制（Q-08）",
+      "REQ-018 悬浮按钮：全部支持宽度（≥768）下都是完整胶囊（Q-33 取代 Q-10 的 ≤576 贴边胶囊；该形态从未在范本实现）",
+      "REQ-019 首版不签名 + macOS 一支先行、Windows 后置（Q-11 / Q-17）",
+      "§4.2 降级为设计参考值、§4.3 假设不验证、§8.4 取消 beta 与监测（Q-03）",
+      "REQ-016 本机时区（Q-09）",
+      "新增 REQ-023 首检引导并入 MVP 与 §8.1 第 2 步（Q-16）",
+      "REQ-006 与 §7.2 六态三重编码（Q-18）",
+      "REQ-019 内嵌五段失败态文案表（Q-19）",
+      "附录 A 改写为 33 条拍板结论（Q-01…Q-33）",
+      "REQ-001 导入跳转例外条款",
+      "附录 B 数值由脚本回填"
+    ],
+    "spec_synced": [
+      "标题 v2 → v12（现 v12）",
+      "运行形态改桌面应用",
+      "新增 F13 与 §3.12",
+      "§3.9 端口顺延",
+      "§3.10 本机时区",
+      "§3.11 支持范围 768–1440 与概览行（Q-33 取代贴边胶囊）",
+      "M8 里程碑",
+      "§11 两条已接受风险",
+      "§12 原型未覆盖清单"
+    ],
+    "prd_reqs": 25,
+    "spec_lines": 718
+  },
+  "updated_at": "2026-10-31T20:22:13+08:00",
+  "platform_note": "交付 macOS 一支（arm64 + x86_64）；Windows 未列入任何版本（Q-23），只要求架构上不为此提死",
+  "design_assets_status": {
+    "REQ-024 四件套": "已实现（原型 + 状态样张页）",
+    "REQ-023 首检引导遮罩": "已实现（整窗遮罩 + 概览入口条 + 状态样张 10 态）",
+    "更新提示条": "已实现（UpdateBar，App 顶栏）",
+    "仍缺": [
+      "产品页只读联动的真实触发路径",
+      "字号/行高 token"
+    ]
+  },
+  "decisions": [
+    {
+      "id": "D-25",
+      "topic": "UI 视觉语言本轮做到哪一步",
+      "decision": "最小收口：只定 token，不重绘主题、不出暗色、不改视觉权重",
+      "deviated": false,
+      "landed": "设计令牌-网页版.json / §7.2 DS-1 / REQ-025 要求 1"
+    },
+    {
+      "id": "D-26",
+      "topic": "9 个屏的异常态补多少",
+      "decision": "9 个屏全补，范本内可现场切换（ScreenLab + 状态样张页）",
+      "deviated": true,
+      "landed": "REQ-024 落地 / 附录 C"
+    },
+    {
+      "id": "D-27",
+      "topic": "390 / 768 窄屏本轮验不验",
+      "decision": "先跳过，保持「未验证」标注，不当作通过",
+      "deviated": true,
+      "landed": "REQ-018 / REQ-025 / 已知问题清单 14 / 附录 A Q-33",
+      "superseded_by": "Q-33：<768 已出支持范围，该议题失去对象；768 档已于 2026-10-31 实测"
+    },
+    {
+      "id": "D-28",
+      "topic": "文档侧还补哪些",
+      "decision": "README + 已知问题清单 + 设计令牌-网页版.json + 设计资产清单 + 无障碍全站审计；不补 /frame",
+      "deviated": true,
+      "landed": "README.md / 00-项目管理/已知问题清单.md / 02-设计/令牌与资产/ / 04-测试验证/无障碍/"
+    },
+    {
+      "id": "D-29",
+      "topic": "无障碍失败项是出清单还是直接改范本",
+      "decision": "直接改在范本上（11 条已改并复测），2 条需视觉决策的交 UI",
+      "deviated": true,
+      "landed": "REQ-025 / 04-测试验证/无障碍/"
+    },
+    {
+      "id": "D-30",
+      "topic": "首检引导形态：顶部引导条 vs 首次启动整窗遮罩",
+      "decision": "整窗遮罩，三步（导入 / 发起检查含进度 / 推荐 Top3）全在遮罩内做完；点空白不关，退出走跳过或 Esc",
+      "deviated": true,
+      "supersedes": "D-16 的形态结论",
+      "landed": "REQ-023 / 方案 F13 §3.12 / 范本 FirstRunOverlay"
+    },
+    {
+      "id": "D-31",
+      "topic": "跳过引导后还留不留入口",
+      "decision": "概览顶部留一条「未完成 · 第 N / 3 步」入口（重新打开 / 不再提示），设置 · 缓存与数据内也可重开",
+      "deviated": false,
+      "landed": "REQ-023 In Scope / 范本 FirstRunEntry"
+    },
+    {
+      "id": "Q-32",
+      "topic": "推荐结果是否按地区去重",
+      "decision": "取消去重：凡通过硬门槛的节点全部入选，Top 3 只按综合分取前三，同一地区可占满三个位置",
+      "deviated": true,
+      "landed": "PRD REQ-013 入选范围 + 2 条验收 + 附录 A；方案 v11 起（F7 / §3.7 / §3.11 / §3.12，v12 同步）；README 第 3 步；范本 pickTop3 与 recCount"
+    },
+    {
+      "id": "Q-33",
+      "topic": "是否继续支持 768 以下的自适应",
+      "decision": "不支持：面板支持范围收敛为 768–1440。低于 768 不做任何重排或卡片降级，body 最小宽度 768，窗口更窄时按 768 布局并出现整页横向滚动；删除六处卡片降级与全部 <768 断点",
+      "deviated": true,
+      "supersedes": "Q-10 的窄屏折叠形态；令 Q-27 的窄屏验证议题失去对象",
+      "landed": "范本 R4a / PRD v1.8（DS-1、REQ-011/014/016/018/024/025、附录 A）/ 方案 v12（F9、§3.11、断点表、M5）/ README / 已知问题清单 §14 §18 / 设计资产清单 / 无障碍报告 1.4.10"
+    }
+  ],
+  "prototype_lines_current": 5616,
+  "spec_version": "v12",
+  "access_baseline": {
+    "wcag": "2.1",
+    "level_achieved": "A",
+    "target": "AA",
+    "failures_found": 13,
+    "fixed_in_specimen": 11,
+    "open": 2,
+    "not_verified": 2,
+    "report": "04-测试验证/无障碍/ipcheck-desktop.md",
+    "deliberate_nonconformance": 1,
+    "note": "1.4.10（320px 回流）随 Q-33 改判有意不达；1.4.4 / 1.4.12 仍未验证；壳层样张 7 个面的读屏语义已于 2026-10-31 用真键盘 + 无障碍树补验（真实 Electron 壳与 VoiceOver 仍未跑）"
+  }
+}

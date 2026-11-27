@@ -1,0 +1,190 @@
+<!DOCTYPE html>
+<html class="h-full" lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta content="width=device-width, initial-scale=1.0" name="viewport">
+  <title>IPCheck - 设置 · 运行参数</title>
+  <link href="https://fonts.googleapis.com" rel="preconnect">
+  <link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            surface: "#f5f5f7",
+            "surface-container-lowest": "#ffffff",
+            "surface-container-low": "#f0f0f4",
+            "surface-container": "#e8e8ed",
+            "surface-container-high": "#e1e1e6",
+            "surface-container-highest": "#d8d8de",
+            "on-surface": "#1d1d1f",
+            "on-surface-variant": "#6e6e73",
+            "outline-variant": "rgba(60, 60, 67, 0.14)",
+            primary: "#0071e3",
+            "primary-container": "#e1f0ff",
+            "on-primary": "#ffffff",
+            success: "#28cd41",
+            warning: "#ff9500",
+            danger: "#ff3b30",
+          },
+          fontFamily: {
+            sans: ["Inter", "-apple-system", "BlinkMacSystemFont", "PingFang SC", "sans-serif"],
+            mono: ["JetBrains Mono", "SF Mono", "monospace"],
+          }
+        }
+      }
+    };
+  </script>
+  <style>
+    body { font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", "PingFang SC", sans-serif; }
+    .mono { font-family: "JetBrains Mono", "SF Mono", monospace; }
+    .squircle { border-radius: 12px; }
+  </style>
+</head>
+<body class="bg-surface text-on-surface h-full flex flex-col overflow-hidden select-none antialiased">
+  <!-- Standard macOS 46px Clean Titlebar -->
+  <header class="h-[46px] bg-white/80 backdrop-blur-md border-b border-outline-variant flex items-center justify-between px-4 shrink-0 z-30">
+    <div class="flex items-center gap-3">
+      <div class="flex items-center gap-2 pr-1">
+        <span class="w-3 h-3 rounded-full bg-[#ff5f56] border border-[#e0443e] inline-block"></span>
+        <span class="w-3 h-3 rounded-full bg-[#ffbd2e] border border-[#dea123] inline-block"></span>
+        <span class="w-3 h-3 rounded-full bg-[#27c93f] border border-[#1aab29] inline-block"></span>
+      </div>
+      <div class="h-4 w-[1px] bg-outline-variant"></div>
+      <h1 class="text-[13px] font-semibold text-on-surface tracking-tight">设置 · 运行参数</h1>
+    </div>
+    
+    <div class="flex items-center gap-2">
+      
+    </div>
+  </header>
+
+  <div class="flex flex-1 overflow-hidden">
+    <!-- Sidebar -->
+    <aside class="flex flex-col justify-between w-60 h-full p-3 bg-surface-container-low/70 border-r border-outline-variant shrink-0">
+      <div class="flex flex-col gap-3">
+        <div class="flex items-center gap-2.5 px-2 py-1">
+          <div class="w-7 h-7 rounded-lg bg-primary flex items-center justify-center text-white shadow-xs">
+            <span class="material-symbols-outlined text-[17px]">hub</span>
+          </div>
+          <div class="flex flex-col">
+            <span class="text-xs font-bold text-on-surface tracking-tight">IPCheck</span>
+            <span class="text-[10px] text-on-surface-variant font-mono">Version 1.0.0</span>
+          </div>
+        </div>
+        
+        <nav class="flex flex-col gap-1">
+          
+            <a class="text-on-surface-variant font-body-default hover:bg-surface-container-high hover:text-on-surface rounded-lg flex items-center gap-2.5 px-3 py-1.5 transition-colors" href="#">
+              <span class="material-symbols-outlined text-[18px]">dashboard</span>
+              <span class="text-body-medium font-body-medium">概览</span>
+            </a>
+
+            <a class="text-on-surface-variant font-body-default hover:bg-surface-container-high hover:text-on-surface rounded-lg flex items-center gap-2.5 px-3 py-1.5 transition-colors" href="#">
+              <span class="material-symbols-outlined text-[18px]">lan</span>
+              <span class="text-body-medium font-body-medium">节点管理</span>
+            </a>
+
+            <a class="text-on-surface-variant font-body-default hover:bg-surface-container-high hover:text-on-surface rounded-lg flex items-center gap-2.5 px-3 py-1.5 transition-colors" href="#">
+              <span class="material-symbols-outlined text-[18px]">history</span>
+              <span class="text-body-medium font-body-medium">检查任务</span>
+            </a>
+
+            <a class="text-on-surface-variant font-body-default hover:bg-surface-container-high hover:text-on-surface rounded-lg flex items-center gap-2.5 px-3 py-1.5 transition-colors" href="#">
+              <span class="material-symbols-outlined text-[18px]">trending_up</span>
+              <span class="text-body-medium font-body-medium">趋势分析</span>
+            </a>
+
+            <a class="text-on-surface-variant font-body-default hover:bg-surface-container-high hover:text-on-surface rounded-lg flex items-center gap-2.5 px-3 py-1.5 transition-colors" href="#">
+              <span class="material-symbols-outlined text-[18px]">stars</span>
+              <span class="text-body-medium font-body-medium">节点推荐</span>
+            </a>
+
+            <a class="text-on-surface-variant font-body-default hover:bg-surface-container-high hover:text-on-surface rounded-lg flex items-center gap-2.5 px-3 py-1.5 transition-colors" href="#">
+              <span class="material-symbols-outlined text-[18px]">ios_share</span>
+              <span class="text-body-medium font-body-medium">配置导出</span>
+            </a>
+
+            <a class="bg-surface-container-highest text-primary font-headline-sm rounded-lg flex items-center justify-between px-3 py-1.5 transition-all shadow-xs" href="#">
+              <div class="flex items-center gap-2.5">
+                <span class="material-symbols-outlined text-[18px]" style="font-variation-settings: 'FILL' 1;">settings</span>
+                <span class="text-body-medium font-body-medium font-medium">设置</span>
+              </div>
+              <span class="w-1.5 h-1.5 rounded-full bg-primary"></span>
+            </a>
+        </nav>
+      </div>
+      
+      <!-- Footer Kernel Status -->
+      <div class="p-2 rounded-lg bg-white/60 border border-outline-variant/60 flex items-center justify-between text-xs">
+        <div class="flex items-center gap-2">
+          <span class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
+          <div class="flex flex-col">
+            <span class="text-[11px] font-medium text-on-surface">mihomo v1.19.2</span>
+            <span class="text-[9px] text-on-surface-variant mono">127.0.0.1:19090</span>
+          </div>
+        </div>
+        <span class="text-emerald-600 font-bold text-xs">✓</span>
+      </div>
+    </aside>
+
+    <!-- Main Workspace -->
+    <main class="flex-1 overflow-y-auto p-5 relative">
+<div class="flex flex-col gap-4 max-w-4xl mx-auto">
+  <div class="flex items-center justify-between bg-white px-3 py-2 squircle border border-outline-variant shadow-xs overflow-x-auto shrink-0">
+    <div class="flex items-center gap-1 text-xs"><button class="px-3 py-1 rounded-md text-on-surface-variant hover:text-on-surface flex items-center gap-1">订阅管理</button><button class="px-3 py-1 rounded-md text-on-surface-variant hover:text-on-surface flex items-center gap-1">定时任务<span class="w-1 h-1 rounded-full bg-primary inline-block"></span></button><button class="px-3 py-1 rounded-md bg-surface-container-highest text-primary font-semibold shadow-xs flex items-center gap-1">运行参数</button><button class="px-3 py-1 rounded-md text-on-surface-variant hover:text-on-surface flex items-center gap-1">检查端点</button><button class="px-3 py-1 rounded-md text-on-surface-variant hover:text-on-surface flex items-center gap-1">评分与推荐</button><button class="px-3 py-1 rounded-md text-on-surface-variant hover:text-on-surface flex items-center gap-1">缓存与数据</button><button class="px-3 py-1 rounded-md text-on-surface-variant hover:text-on-surface flex items-center gap-1">安全</button></div>
+    <div class="flex items-center gap-1.5 text-[11px] text-on-surface-variant">
+      <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
+      守护循环活跃
+    </div>
+  </div>
+  <div class="bg-white rounded-xl border border-outline-variant shadow-xs p-5 flex flex-col gap-4 text-xs">
+    <div class="flex flex-col gap-0.5">
+      <span class="font-semibold text-on-surface text-sm">运行参数</span>
+      <span class="text-on-surface-variant text-[11px]">代理内核路径、端口池与并发、超时阈值</span>
+    </div>
+    <div class="grid grid-cols-2 gap-4">
+      <div class="flex flex-col gap-1.5">
+      <label class="font-medium text-on-surface">mihomo 路径</label>
+      <input type="text" value="/opt/homebrew/bin/mihomo" class="px-3 py-2 rounded-lg border border-outline-variant text-xs font-mono">
+      
+    </div>
+      <div class="flex flex-col gap-1.5">
+      <label class="font-medium text-on-surface">测试实例端口</label>
+      <input type="text" value="17890" class="px-3 py-2 rounded-lg border border-outline-variant text-xs font-mono">
+      
+    </div>
+      <div class="flex flex-col gap-1.5">
+      <label class="font-medium text-on-surface">监听端口起始</label>
+      <input type="text" value="20001" class="px-3 py-2 rounded-lg border border-outline-variant text-xs font-mono">
+      
+    </div>
+      <div class="flex flex-col gap-1.5">
+      <label class="font-medium text-on-surface">节点并发</label>
+      <input type="text" value="12" class="px-3 py-2 rounded-lg border border-outline-variant text-xs font-mono">
+      <span class="text-[10px] text-on-surface-variant">范围 1–32</span>
+    </div>
+      <div class="flex flex-col gap-1.5">
+      <label class="font-medium text-on-surface">连接超时（秒）</label>
+      <input type="text" value="5" class="px-3 py-2 rounded-lg border border-outline-variant text-xs font-mono">
+      
+    </div>
+      <div class="flex flex-col gap-1.5">
+      <label class="font-medium text-on-surface">请求超时（秒）</label>
+      <input type="text" value="8" class="px-3 py-2 rounded-lg border border-outline-variant text-xs font-mono">
+      
+    </div>
+    </div>
+    <div class="flex items-center justify-between pt-1">
+      <span class="text-[11px] text-on-surface-variant">修改运行参数会在下一次任务开始时生效，不会中断当前检查。</span>
+      <div class="px-3 py-1.5 rounded-lg text-[11px] bg-primary text-white font-semibold inline-flex items-center gap-1">保存</div>
+    </div>
+  </div>
+  <div class="p-2.5 rounded-xl border bg-emerald-50 border-emerald-200 text-emerald-900 flex items-start gap-2 text-[11px] leading-relaxed"><span class="material-symbols-outlined text-[15px] text-emerald-600 shrink-0">check_circle</span><div class="flex flex-col gap-0.5"><div>代理内核校验通过 · mihomo v1.19.2（sha256 一致）；控制地址 127.0.0.1:19090。</div></div></div></div>
+    </main>
+  </div>
+</body>
+</html>

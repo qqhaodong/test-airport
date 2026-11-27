@@ -1,0 +1,215 @@
+<!DOCTYPE html>
+<html class="h-full" lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta content="width=device-width, initial-scale=1.0" name="viewport">
+  <title>IPCheck - 概览</title>
+  <link href="https://fonts.googleapis.com" rel="preconnect">
+  <link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            surface: "#f5f5f7",
+            "surface-container-lowest": "#ffffff",
+            "surface-container-low": "#f0f0f4",
+            "surface-container": "#e8e8ed",
+            "surface-container-high": "#e1e1e6",
+            "surface-container-highest": "#d8d8de",
+            "on-surface": "#1d1d1f",
+            "on-surface-variant": "#6e6e73",
+            "outline-variant": "rgba(60, 60, 67, 0.14)",
+            primary: "#0071e3",
+            "primary-container": "#e1f0ff",
+            "on-primary": "#ffffff",
+            success: "#28cd41",
+            warning: "#ff9500",
+            danger: "#ff3b30",
+          },
+          fontFamily: {
+            sans: ["Inter", "-apple-system", "BlinkMacSystemFont", "PingFang SC", "sans-serif"],
+            mono: ["JetBrains Mono", "SF Mono", "monospace"],
+          }
+        }
+      }
+    };
+  </script>
+  <style>
+    body { font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", "PingFang SC", sans-serif; }
+    .mono { font-family: "JetBrains Mono", "SF Mono", monospace; }
+    .squircle { border-radius: 12px; }
+  </style>
+</head>
+<body class="bg-surface text-on-surface h-full flex flex-col overflow-hidden select-none antialiased">
+  <!-- macOS Standard 46px Clean Titlebar -->
+  <header class="h-[46px] bg-white/80 backdrop-blur-md border-b border-outline-variant flex items-center justify-between px-4 shrink-0 z-30">
+    <div class="flex items-center gap-3">
+      <div class="flex items-center gap-2 pr-1">
+        <span class="w-3 h-3 rounded-full bg-[#ff5f56] border border-[#e0443e] inline-block"></span>
+        <span class="w-3 h-3 rounded-full bg-[#ffbd2e] border border-[#dea123] inline-block"></span>
+        <span class="w-3 h-3 rounded-full bg-[#27c93f] border border-[#1aab29] inline-block"></span>
+      </div>
+      <div class="h-4 w-[1px] bg-outline-variant"></div>
+      <h1 class="text-[13px] font-semibold text-on-surface tracking-tight">概览</h1>
+    </div>
+    
+    <div class="flex items-center gap-2">
+      
+    </div>
+  </header>
+
+  <div class="flex-1 flex overflow-hidden">
+    <!-- Sidebar -->
+    <aside class="w-56 bg-surface-container-low/70 backdrop-blur-xl border-r border-outline-variant flex flex-col justify-between p-3 shrink-0">
+      <div class="flex flex-col gap-5">
+        <div class="flex items-center gap-2.5 px-2 pt-1">
+          <div class="w-6 h-6 rounded-md bg-primary flex items-center justify-center text-white shadow-xs">
+            <span class="material-symbols-outlined text-[15px]">hub</span>
+          </div>
+          <span class="font-bold text-xs tracking-tight text-on-surface">IPCheck 体检台</span>
+        </div>
+        <nav class="flex flex-col gap-1">
+          
+            <a class="bg-surface-container-highest text-primary font-headline-sm rounded-lg flex items-center justify-between px-3 py-1.5 transition-all shadow-xs" href="#">
+              <div class="flex items-center gap-2.5">
+                <span class="material-symbols-outlined text-[18px]" style="font-variation-settings: 'FILL' 1;">dashboard</span>
+                <span class="text-body-medium font-body-medium font-medium">概览</span>
+              </div>
+              <span class="w-1.5 h-1.5 rounded-full bg-primary"></span>
+            </a>
+
+            <a class="text-on-surface-variant font-body-default hover:bg-surface-container-high hover:text-on-surface rounded-lg flex items-center gap-2.5 px-3 py-1.5 transition-colors" href="#">
+              <span class="material-symbols-outlined text-[18px]">lan</span>
+              <span class="text-body-medium font-body-medium">节点管理</span>
+            </a>
+
+            <a class="text-on-surface-variant font-body-default hover:bg-surface-container-high hover:text-on-surface rounded-lg flex items-center gap-2.5 px-3 py-1.5 transition-colors" href="#">
+              <span class="material-symbols-outlined text-[18px]">history</span>
+              <span class="text-body-medium font-body-medium">检查任务</span>
+            </a>
+
+            <a class="text-on-surface-variant font-body-default hover:bg-surface-container-high hover:text-on-surface rounded-lg flex items-center gap-2.5 px-3 py-1.5 transition-colors" href="#">
+              <span class="material-symbols-outlined text-[18px]">trending_up</span>
+              <span class="text-body-medium font-body-medium">趋势分析</span>
+            </a>
+
+            <a class="text-on-surface-variant font-body-default hover:bg-surface-container-high hover:text-on-surface rounded-lg flex items-center gap-2.5 px-3 py-1.5 transition-colors" href="#">
+              <span class="material-symbols-outlined text-[18px]">stars</span>
+              <span class="text-body-medium font-body-medium">节点推荐</span>
+            </a>
+
+            <a class="text-on-surface-variant font-body-default hover:bg-surface-container-high hover:text-on-surface rounded-lg flex items-center gap-2.5 px-3 py-1.5 transition-colors" href="#">
+              <span class="material-symbols-outlined text-[18px]">ios_share</span>
+              <span class="text-body-medium font-body-medium">配置导出</span>
+            </a>
+
+            <a class="text-on-surface-variant font-body-default hover:bg-surface-container-high hover:text-on-surface rounded-lg flex items-center gap-2.5 px-3 py-1.5 transition-colors" href="#">
+              <span class="material-symbols-outlined text-[18px]">settings</span>
+              <span class="text-body-medium font-body-medium">设置</span>
+            </a>
+        </nav>
+      </div>
+
+      <div class="p-2.5 bg-surface-container-lowest/80 rounded-xl border border-outline-variant/60 flex items-center justify-between text-xs shadow-xs">
+        <div class="flex items-center gap-2">
+          <span class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
+          <span class="text-[11px] font-medium text-on-surface">内核运行中</span>
+        </div>
+        <span class="text-[10px] text-on-surface-variant mono">v1.19.2</span>
+      </div>
+    </aside>
+
+    <!-- Main Content Area -->
+    <main class="flex-1 bg-surface overflow-y-auto p-6 relative">
+    
+    <div class="flex flex-col gap-3">
+      <div class="grid grid-cols-4 gap-3"><div class="bg-white rounded-xl border border-outline-variant p-3 flex flex-col gap-2 justify-between h-[92px]">
+        <div class="flex items-center justify-between"><div class="w-16 h-2.5 rounded  bg-surface-container-high animate-pulse"></div><div class="w-3 h-3 rounded rounded-full bg-surface-container-high animate-pulse"></div></div>
+        <div class="w-12 h-7 rounded bg-surface-container-highest bg-surface-container-high animate-pulse"></div><div class="w-24 h-2 rounded  bg-surface-container-high animate-pulse"></div>
+      </div><div class="bg-white rounded-xl border border-outline-variant p-3 flex flex-col gap-2 justify-between h-[92px]">
+        <div class="flex items-center justify-between"><div class="w-16 h-2.5 rounded  bg-surface-container-high animate-pulse"></div><div class="w-3 h-3 rounded rounded-full bg-surface-container-high animate-pulse"></div></div>
+        <div class="w-12 h-7 rounded bg-surface-container-highest bg-surface-container-high animate-pulse"></div><div class="w-24 h-2 rounded  bg-surface-container-high animate-pulse"></div>
+      </div><div class="bg-white rounded-xl border border-outline-variant p-3 flex flex-col gap-2 justify-between h-[92px]">
+        <div class="flex items-center justify-between"><div class="w-16 h-2.5 rounded  bg-surface-container-high animate-pulse"></div><div class="w-3 h-3 rounded rounded-full bg-surface-container-high animate-pulse"></div></div>
+        <div class="w-12 h-7 rounded bg-surface-container-highest bg-surface-container-high animate-pulse"></div><div class="w-24 h-2 rounded  bg-surface-container-high animate-pulse"></div>
+      </div><div class="bg-white rounded-xl border border-outline-variant p-3 flex flex-col gap-2 justify-between h-[92px]">
+        <div class="flex items-center justify-between"><div class="w-16 h-2.5 rounded  bg-surface-container-high animate-pulse"></div><div class="w-3 h-3 rounded rounded-full bg-surface-container-high animate-pulse"></div></div>
+        <div class="w-12 h-7 rounded bg-surface-container-highest bg-surface-container-high animate-pulse"></div><div class="w-24 h-2 rounded  bg-surface-container-high animate-pulse"></div>
+      </div></div>
+      <div class="grid grid-cols-12 gap-3">
+        <div class="col-span-7 bg-white rounded-xl border border-outline-variant p-3 flex flex-col gap-2">
+          <div class="flex items-center justify-between"><div class="w-28 h-3 rounded  bg-surface-container-high animate-pulse"></div><div class="w-12 h-2 rounded  bg-surface-container-high animate-pulse"></div></div>
+          <div class="h-[128px] rounded-lg bg-surface-container-low/60 relative overflow-hidden">
+            <div class="absolute inset-x-3 bottom-3 flex items-center justify-between border-b border-outline-variant/70 pb-1"><span class="text-[9px] mono text-on-surface-variant/50">05-18</span><span class="text-[9px] mono text-on-surface-variant/50">05-19</span><span class="text-[9px] mono text-on-surface-variant/50">05-20</span><span class="text-[9px] mono text-on-surface-variant/50">05-21</span><span class="text-[9px] mono text-on-surface-variant/50">05-22</span><span class="text-[9px] mono text-on-surface-variant/50">05-23</span><span class="text-[9px] mono text-on-surface-variant/50">05-24</span></div>
+            <div class="absolute inset-x-3 top-6 h-[86px] rounded opacity-70"
+                 style="background: repeating-linear-gradient(180deg, transparent 0 20px, rgba(60,60,67,0.06) 20px 21px);"></div>
+            <div class="absolute left-3 right-3 top-1/2 h-[26px] rounded-lg bg-surface-container-high/60 animate-pulse"
+                 style="clip-path: polygon(0 70%, 12% 55%, 26% 62%, 40% 40%, 55% 48%, 70% 30%, 84% 38%, 100% 22%, 100% 100%, 0 100%);"></div>
+          </div>
+        </div>
+        <div class="col-span-5 bg-white rounded-xl border border-outline-variant p-3 flex flex-col gap-2.5">
+          <div class="flex items-center justify-between"><div class="w-24 h-3 rounded  bg-surface-container-high animate-pulse"></div><div class="w-10 h-2 rounded  bg-surface-container-high animate-pulse"></div></div>
+          <div class="flex items-center gap-2">
+        <div class="w-14 h-2.5 rounded  bg-surface-container-high animate-pulse"></div>
+        <div class="flex-1 h-2.5 rounded bg-surface-container-high/70 overflow-hidden">
+          <div class="h-full bg-surface-container-highest/80 animate-pulse rounded" style="width:82%"></div>
+        </div>
+      </div><div class="flex items-center gap-2">
+        <div class="w-14 h-2.5 rounded  bg-surface-container-high animate-pulse"></div>
+        <div class="flex-1 h-2.5 rounded bg-surface-container-high/70 overflow-hidden">
+          <div class="h-full bg-surface-container-highest/80 animate-pulse rounded" style="width:74%"></div>
+        </div>
+      </div><div class="flex items-center gap-2">
+        <div class="w-14 h-2.5 rounded  bg-surface-container-high animate-pulse"></div>
+        <div class="flex-1 h-2.5 rounded bg-surface-container-high/70 overflow-hidden">
+          <div class="h-full bg-surface-container-highest/80 animate-pulse rounded" style="width:61%"></div>
+        </div>
+      </div><div class="flex items-center gap-2">
+        <div class="w-14 h-2.5 rounded  bg-surface-container-high animate-pulse"></div>
+        <div class="flex-1 h-2.5 rounded bg-surface-container-high/70 overflow-hidden">
+          <div class="h-full bg-surface-container-highest/80 animate-pulse rounded" style="width:52%"></div>
+        </div>
+      </div><div class="flex items-center gap-2">
+        <div class="w-14 h-2.5 rounded  bg-surface-container-high animate-pulse"></div>
+        <div class="flex-1 h-2.5 rounded bg-surface-container-high/70 overflow-hidden">
+          <div class="h-full bg-surface-container-highest/80 animate-pulse rounded" style="width:38%"></div>
+        </div>
+      </div><div class="flex items-center gap-2">
+        <div class="w-14 h-2.5 rounded  bg-surface-container-high animate-pulse"></div>
+        <div class="flex-1 h-2.5 rounded bg-surface-container-high/70 overflow-hidden">
+          <div class="h-full bg-surface-container-highest/80 animate-pulse rounded" style="width:22%"></div>
+        </div>
+      </div>
+        </div>
+      </div>
+      <div class="grid grid-cols-4 gap-3"><div class="bg-white rounded-xl border border-outline-variant p-3 flex flex-col gap-2"><div class="w-12 h-3 rounded  bg-surface-container-high animate-pulse"></div><div class="w-full h-5 rounded  bg-surface-container-high animate-pulse"></div><div class="w-20 h-2 rounded  bg-surface-container-high animate-pulse"></div></div><div class="bg-white rounded-xl border border-outline-variant p-3 flex flex-col gap-2"><div class="w-12 h-3 rounded  bg-surface-container-high animate-pulse"></div><div class="w-full h-5 rounded  bg-surface-container-high animate-pulse"></div><div class="w-20 h-2 rounded  bg-surface-container-high animate-pulse"></div></div><div class="bg-white rounded-xl border border-outline-variant p-3 flex flex-col gap-2"><div class="w-12 h-3 rounded  bg-surface-container-high animate-pulse"></div><div class="w-full h-5 rounded  bg-surface-container-high animate-pulse"></div><div class="w-20 h-2 rounded  bg-surface-container-high animate-pulse"></div></div><div class="bg-white rounded-xl border border-outline-variant p-3 flex flex-col gap-2"><div class="w-12 h-3 rounded  bg-surface-container-high animate-pulse"></div><div class="w-full h-5 rounded  bg-surface-container-high animate-pulse"></div><div class="w-20 h-2 rounded  bg-surface-container-high animate-pulse"></div></div></div>
+      <div class="bg-white rounded-xl border border-outline-variant overflow-hidden">
+        <div class="px-3 h-8 flex items-center justify-between border-b border-outline-variant bg-surface-container-low/50">
+          <span class="text-[10px] font-semibold text-on-surface-variant">最近检查运行记录</span>
+          <span class="text-[10px] mono text-on-surface-variant/60">加载中…</span>
+        </div>
+        <div class="grid grid-cols-12 gap-3 items-center px-3 h-[34px] border-b border-outline-variant/60">
+        <div class="col-span-3 h-2.5 h-3 rounded  bg-surface-container-high animate-pulse"></div><div class="col-span-2 h-2.5 h-3 rounded  bg-surface-container-high animate-pulse"></div><div class="col-span-2 h-2.5 h-3 rounded  bg-surface-container-high animate-pulse"></div>
+        <div class="col-span-2 h-2.5 h-3 rounded  bg-surface-container-high animate-pulse"></div><div class="col-span-1 h-2.5 h-3 rounded  bg-surface-container-high animate-pulse"></div><div class="col-span-2 h-2.5 h-3 rounded  bg-surface-container-high animate-pulse"></div>
+      </div><div class="grid grid-cols-12 gap-3 items-center px-3 h-[34px] border-b border-outline-variant/60">
+        <div class="col-span-3 h-2.5 h-3 rounded  bg-surface-container-high animate-pulse"></div><div class="col-span-2 h-2.5 h-3 rounded  bg-surface-container-high animate-pulse"></div><div class="col-span-2 h-2.5 h-3 rounded  bg-surface-container-high animate-pulse"></div>
+        <div class="col-span-2 h-2.5 h-3 rounded  bg-surface-container-high animate-pulse"></div><div class="col-span-1 h-2.5 h-3 rounded  bg-surface-container-high animate-pulse"></div><div class="col-span-2 h-2.5 h-3 rounded  bg-surface-container-high animate-pulse"></div>
+      </div><div class="grid grid-cols-12 gap-3 items-center px-3 h-[34px] border-b border-outline-variant/60">
+        <div class="col-span-3 h-2.5 h-3 rounded  bg-surface-container-high animate-pulse"></div><div class="col-span-2 h-2.5 h-3 rounded  bg-surface-container-high animate-pulse"></div><div class="col-span-2 h-2.5 h-3 rounded  bg-surface-container-high animate-pulse"></div>
+        <div class="col-span-2 h-2.5 h-3 rounded  bg-surface-container-high animate-pulse"></div><div class="col-span-1 h-2.5 h-3 rounded  bg-surface-container-high animate-pulse"></div><div class="col-span-2 h-2.5 h-3 rounded  bg-surface-container-high animate-pulse"></div>
+      </div><div class="grid grid-cols-12 gap-3 items-center px-3 h-[34px] border-b border-outline-variant/60">
+        <div class="col-span-3 h-2.5 h-3 rounded  bg-surface-container-high animate-pulse"></div><div class="col-span-2 h-2.5 h-3 rounded  bg-surface-container-high animate-pulse"></div><div class="col-span-2 h-2.5 h-3 rounded  bg-surface-container-high animate-pulse"></div>
+        <div class="col-span-2 h-2.5 h-3 rounded  bg-surface-container-high animate-pulse"></div><div class="col-span-1 h-2.5 h-3 rounded  bg-surface-container-high animate-pulse"></div><div class="col-span-2 h-2.5 h-3 rounded  bg-surface-container-high animate-pulse"></div>
+      </div><div class="grid grid-cols-12 gap-3 items-center px-3 h-[34px] border-b border-outline-variant/60">
+        <div class="col-span-3 h-2.5 h-3 rounded  bg-surface-container-high animate-pulse"></div><div class="col-span-2 h-2.5 h-3 rounded  bg-surface-container-high animate-pulse"></div><div class="col-span-2 h-2.5 h-3 rounded  bg-surface-container-high animate-pulse"></div>
+        <div class="col-span-2 h-2.5 h-3 rounded  bg-surface-container-high animate-pulse"></div><div class="col-span-1 h-2.5 h-3 rounded  bg-surface-container-high animate-pulse"></div><div class="col-span-2 h-2.5 h-3 rounded  bg-surface-container-high animate-pulse"></div>
+      </div>
+      </div>
+    </div></main>
+  </div>
+</body>
+</html>

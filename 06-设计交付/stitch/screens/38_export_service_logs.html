@@ -1,0 +1,223 @@
+<!DOCTYPE html>
+<html class="h-full" lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta content="width=device-width, initial-scale=1.0" name="viewport">
+  <title>IPCheck - 导出服务 · 拉取记录</title>
+  <link href="https://fonts.googleapis.com" rel="preconnect">
+  <link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            surface: "#f5f5f7",
+            "surface-container-lowest": "#ffffff",
+            "surface-container-low": "#f0f0f4",
+            "surface-container": "#e8e8ed",
+            "surface-container-high": "#e1e1e6",
+            "surface-container-highest": "#d8d8de",
+            "on-surface": "#1d1d1f",
+            "on-surface-variant": "#6e6e73",
+            "outline-variant": "rgba(60, 60, 67, 0.14)",
+            primary: "#0071e3",
+            "primary-container": "#e1f0ff",
+            "on-primary": "#ffffff",
+            success: "#28cd41",
+            warning: "#ff9500",
+            danger: "#ff3b30",
+          },
+          fontFamily: {
+            sans: ["Inter", "-apple-system", "BlinkMacSystemFont", "PingFang SC", "sans-serif"],
+            mono: ["JetBrains Mono", "SF Mono", "monospace"],
+          }
+        }
+      }
+    };
+  </script>
+  <style>
+    body { font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", "PingFang SC", sans-serif; }
+    .mono { font-family: "JetBrains Mono", "SF Mono", monospace; }
+    .squircle { border-radius: 12px; }
+  </style>
+</head>
+<body class="bg-surface text-on-surface h-full flex flex-col overflow-hidden select-none antialiased">
+  <!-- macOS Standard 46px Clean Titlebar -->
+  <header class="h-[46px] bg-white/80 backdrop-blur-md border-b border-outline-variant flex items-center justify-between px-4 shrink-0 z-30">
+    <div class="flex items-center gap-3">
+      <div class="flex items-center gap-2 pr-1">
+        <span class="w-3 h-3 rounded-full bg-[#ff5f56] border border-[#e0443e] inline-block"></span>
+        <span class="w-3 h-3 rounded-full bg-[#ffbd2e] border border-[#dea123] inline-block"></span>
+        <span class="w-3 h-3 rounded-full bg-[#27c93f] border border-[#1aab29] inline-block"></span>
+      </div>
+      <div class="h-4 w-[1px] bg-outline-variant"></div>
+      <h1 class="text-[13px] font-semibold text-on-surface tracking-tight">导出服务 · 拉取记录</h1>
+    </div>
+    
+    <div class="flex items-center gap-2">
+      
+    </div>
+  </header>
+
+  <div class="flex-1 flex overflow-hidden">
+    <!-- Sidebar -->
+    <aside class="w-56 bg-surface-container-low/70 backdrop-blur-xl border-r border-outline-variant flex flex-col justify-between p-3 shrink-0">
+      <div class="flex flex-col gap-5">
+        <div class="flex items-center gap-2.5 px-2 pt-1">
+          <div class="w-6 h-6 rounded-md bg-primary flex items-center justify-center text-white shadow-xs">
+            <span class="material-symbols-outlined text-[15px]">hub</span>
+          </div>
+          <span class="font-bold text-xs tracking-tight text-on-surface">IPCheck 体检台</span>
+        </div>
+        <nav class="flex flex-col gap-1">
+          
+            <a class="text-on-surface-variant font-body-default hover:bg-surface-container-high hover:text-on-surface rounded-lg flex items-center gap-2.5 px-3 py-1.5 transition-colors" href="#">
+              <span class="material-symbols-outlined text-[18px]">dashboard</span>
+              <span class="text-body-medium font-body-medium">概览</span>
+            </a>
+
+            <a class="text-on-surface-variant font-body-default hover:bg-surface-container-high hover:text-on-surface rounded-lg flex items-center gap-2.5 px-3 py-1.5 transition-colors" href="#">
+              <span class="material-symbols-outlined text-[18px]">lan</span>
+              <span class="text-body-medium font-body-medium">节点管理</span>
+            </a>
+
+            <a class="text-on-surface-variant font-body-default hover:bg-surface-container-high hover:text-on-surface rounded-lg flex items-center gap-2.5 px-3 py-1.5 transition-colors" href="#">
+              <span class="material-symbols-outlined text-[18px]">history</span>
+              <span class="text-body-medium font-body-medium">检查任务</span>
+            </a>
+
+            <a class="text-on-surface-variant font-body-default hover:bg-surface-container-high hover:text-on-surface rounded-lg flex items-center gap-2.5 px-3 py-1.5 transition-colors" href="#">
+              <span class="material-symbols-outlined text-[18px]">trending_up</span>
+              <span class="text-body-medium font-body-medium">趋势分析</span>
+            </a>
+
+            <a class="text-on-surface-variant font-body-default hover:bg-surface-container-high hover:text-on-surface rounded-lg flex items-center gap-2.5 px-3 py-1.5 transition-colors" href="#">
+              <span class="material-symbols-outlined text-[18px]">stars</span>
+              <span class="text-body-medium font-body-medium">节点推荐</span>
+            </a>
+
+            <a class="bg-surface-container-highest text-primary font-headline-sm rounded-lg flex items-center justify-between px-3 py-1.5 transition-all shadow-xs" href="#">
+              <div class="flex items-center gap-2.5">
+                <span class="material-symbols-outlined text-[18px]" style="font-variation-settings: 'FILL' 1;">ios_share</span>
+                <span class="text-body-medium font-body-medium font-medium">配置导出</span>
+              </div>
+              <span class="w-1.5 h-1.5 rounded-full bg-primary"></span>
+            </a>
+
+            <a class="text-on-surface-variant font-body-default hover:bg-surface-container-high hover:text-on-surface rounded-lg flex items-center gap-2.5 px-3 py-1.5 transition-colors" href="#">
+              <span class="material-symbols-outlined text-[18px]">settings</span>
+              <span class="text-body-medium font-body-medium">设置</span>
+            </a>
+        </nav>
+      </div>
+
+      <div class="p-2.5 bg-surface-container-lowest/80 rounded-xl border border-outline-variant/60 flex items-center justify-between text-xs shadow-xs">
+        <div class="flex items-center gap-2">
+          <span class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
+          <span class="text-[11px] font-medium text-on-surface">内核运行中</span>
+        </div>
+        <span class="text-[10px] text-on-surface-variant mono">v1.19.2</span>
+      </div>
+    </aside>
+
+    <!-- Main Content Area -->
+        <main class="flex-1 bg-surface overflow-y-auto p-6 relative">
+      <div class="flex flex-col gap-4 max-w-[1180px] mx-auto">
+        <div class="flex items-end justify-between">
+          <div class="flex flex-col gap-1">
+            <h2 class="text-[15px] font-bold tracking-tight text-on-surface">拉取记录</h2>
+            <p class="text-[11px] text-on-surface-variant leading-relaxed">每次客户端拉取（成功或失败）都记一行；同一令牌重复拉取只记日志，不重复落文件。</p>
+          </div>
+          <div class="flex items-center gap-2"><div class="px-2.5 py-1.5 rounded-lg text-[10px] shrink-0 bg-white border border-outline-variant text-on-surface">清空记录</div><div class="px-2.5 py-1.5 rounded-lg text-[10px] shrink-0 bg-white border border-outline-variant text-on-surface">打开日志目录</div></div>
+        </div>
+        <div class="bg-white rounded-xl border border-outline-variant overflow-hidden flex flex-col">
+          <div class="px-4 h-9 flex items-center justify-between border-b border-outline-variant">
+            <div class="flex items-center gap-2">
+              <span class="text-[11px] font-semibold text-on-surface">最近拉取 · 共 128 条</span>
+              <span class="text-[10px] text-on-surface-variant">仅保留最近 30 天</span>
+            </div>
+            
+          </div>
+          <div class="grid grid-cols-12 gap-2 items-center px-4 h-7 border-b border-outline-variant bg-surface-container-low/60 text-[9px] font-semibold text-on-surface-variant">
+            <span class="col-span-2">时间</span><span class="col-span-3">客户端</span><span class="col-span-3">来源 IP</span>
+            <span class="col-span-2">模板</span><span class="col-span-2">结果</span>
+          </div>
+          <div class="grid grid-cols-12 gap-2 items-center px-4 h-8 border-b border-outline-variant/60 text-[11px]">
+            <span class="col-span-2 mono text-on-surface-variant">10:14:22</span>
+            <span class="col-span-3 text-on-surface truncate">ClashVerge / v1.6.0</span>
+            <span class="col-span-3 mono text-on-surface-variant">127.0.0.1</span>
+            <span class="col-span-2"><span class="px-1.5 py-0.5 rounded bg-surface-container-high text-[9px] text-on-surface-variant">Clash Meta</span></span>
+            <span class="col-span-2"><span class="px-1.5 py-0.5 rounded text-[9px] font-semibold text-emerald-700 bg-emerald-50">200 · 成功</span></span>
+          </div>
+          <div class="grid grid-cols-12 gap-2 items-center px-4 h-8 border-b border-outline-variant/60 text-[11px]">
+            <span class="col-span-2 mono text-on-surface-variant">08:05:11</span>
+            <span class="col-span-3 text-on-surface truncate">Shadowrocket / 1982</span>
+            <span class="col-span-3 mono text-on-surface-variant">192.168.1.102</span>
+            <span class="col-span-2"><span class="px-1.5 py-0.5 rounded bg-surface-container-high text-[9px] text-on-surface-variant">Clash Meta</span></span>
+            <span class="col-span-2"><span class="px-1.5 py-0.5 rounded text-[9px] font-semibold text-emerald-700 bg-emerald-50">200 · 成功</span></span>
+          </div>
+          <div class="grid grid-cols-12 gap-2 items-center px-4 h-8 border-b border-outline-variant/60 text-[11px]">
+            <span class="col-span-2 mono text-on-surface-variant">08:04:57</span>
+            <span class="col-span-3 text-on-surface truncate">ClashVerge / v1.5.9</span>
+            <span class="col-span-3 mono text-on-surface-variant">192.168.1.112</span>
+            <span class="col-span-2"><span class="px-1.5 py-0.5 rounded bg-surface-container-high text-[9px] text-on-surface-variant">Clash Meta</span></span>
+            <span class="col-span-2"><span class="px-1.5 py-0.5 rounded text-[9px] font-semibold text-emerald-700 bg-emerald-50">200 · 成功</span></span>
+          </div>
+          <div class="grid grid-cols-12 gap-2 items-center px-4 h-8 border-b border-outline-variant/60 text-[11px]">
+            <span class="col-span-2 mono text-on-surface-variant">08:03:40</span>
+            <span class="col-span-3 text-on-surface truncate">IPCheck 内置预览</span>
+            <span class="col-span-3 mono text-on-surface-variant">127.0.0.1</span>
+            <span class="col-span-2"><span class="px-1.5 py-0.5 rounded bg-surface-container-high text-[9px] text-on-surface-variant">Clash Meta</span></span>
+            <span class="col-span-2"><span class="px-1.5 py-0.5 rounded text-[9px] font-semibold text-emerald-700 bg-emerald-50">200 · 成功</span></span>
+          </div>
+          <div class="grid grid-cols-12 gap-2 items-center px-4 h-8 border-b border-outline-variant/60 text-[11px]">
+            <span class="col-span-2 mono text-on-surface-variant">昨天 22:47</span>
+            <span class="col-span-3 text-on-surface truncate">Sing-box / 1.9.3</span>
+            <span class="col-span-3 mono text-on-surface-variant">192.168.1.130</span>
+            <span class="col-span-2"><span class="px-1.5 py-0.5 rounded bg-surface-container-high text-[9px] text-on-surface-variant">Clash Meta</span></span>
+            <span class="col-span-2"><span class="px-1.5 py-0.5 rounded text-[9px] font-semibold text-amber-700 bg-amber-50">401 · 令牌失效</span></span>
+          </div>
+          <div class="grid grid-cols-12 gap-2 items-center px-4 h-8 border-b border-outline-variant/60 text-[11px]">
+            <span class="col-span-2 mono text-on-surface-variant">昨天 22:45</span>
+            <span class="col-span-3 text-on-surface truncate">Shadowrocket / 1982</span>
+            <span class="col-span-3 mono text-on-surface-variant">192.168.1.102</span>
+            <span class="col-span-2"><span class="px-1.5 py-0.5 rounded bg-surface-container-high text-[9px] text-on-surface-variant">Clash Meta</span></span>
+            <span class="col-span-2"><span class="px-1.5 py-0.5 rounded text-[9px] font-semibold text-emerald-700 bg-emerald-50">200 · 成功</span></span>
+          </div>
+          <div class="grid grid-cols-12 gap-2 items-center px-4 h-8 border-b border-outline-variant/60 text-[11px]">
+            <span class="col-span-2 mono text-on-surface-variant">昨天 21:30</span>
+            <span class="col-span-3 text-on-surface truncate">ClashVerge / v1.6.0</span>
+            <span class="col-span-3 mono text-on-surface-variant">192.168.1.118</span>
+            <span class="col-span-2"><span class="px-1.5 py-0.5 rounded bg-surface-container-high text-[9px] text-on-surface-variant">Sing-box</span></span>
+            <span class="col-span-2"><span class="px-1.5 py-0.5 rounded text-[9px] font-semibold text-emerald-700 bg-emerald-50">200 · 成功</span></span>
+          </div>
+          <div class="grid grid-cols-12 gap-2 items-center px-4 h-8 border-b border-outline-variant/60 text-[11px]">
+            <span class="col-span-2 mono text-on-surface-variant">昨天 21:12</span>
+            <span class="col-span-3 text-on-surface truncate">curl / 8.4.0</span>
+            <span class="col-span-3 mono text-on-surface-variant">203.0.113.45</span>
+            <span class="col-span-2"><span class="px-1.5 py-0.5 rounded bg-surface-container-high text-[9px] text-on-surface-variant">Clash Meta</span></span>
+            <span class="col-span-2"><span class="px-1.5 py-0.5 rounded text-[9px] font-semibold text-amber-700 bg-amber-50">403 · 来源受限</span></span>
+          </div>
+          <div class="grid grid-cols-12 gap-2 items-center px-4 h-8 border-b border-outline-variant/60 text-[11px]">
+            <span class="col-span-2 mono text-on-surface-variant">昨天 20:08</span>
+            <span class="col-span-3 text-on-surface truncate">ClashVerge / v1.5.9</span>
+            <span class="col-span-3 mono text-on-surface-variant">192.168.1.112</span>
+            <span class="col-span-2"><span class="px-1.5 py-0.5 rounded bg-surface-container-high text-[9px] text-on-surface-variant">Clash Meta</span></span>
+            <span class="col-span-2"><span class="px-1.5 py-0.5 rounded text-[9px] font-semibold text-emerald-700 bg-emerald-50">200 · 成功</span></span>
+          </div>
+          <div class="grid grid-cols-12 gap-2 items-center px-4 h-8 border-b border-outline-variant/60 text-[11px]">
+            <span class="col-span-2 mono text-on-surface-variant">昨天 20:05</span>
+            <span class="col-span-3 text-on-surface truncate">IPCheck 内置预览</span>
+            <span class="col-span-3 mono text-on-surface-variant">127.0.0.1</span>
+            <span class="col-span-2"><span class="px-1.5 py-0.5 rounded bg-surface-container-high text-[9px] text-on-surface-variant">Sing-box</span></span>
+            <span class="col-span-2"><span class="px-1.5 py-0.5 rounded text-[9px] font-semibold text-emerald-700 bg-emerald-50">200 · 成功</span></span>
+          </div>
+        </div>
+      </div>
+    </main></main>
+  </div>
+</body>
+</html>

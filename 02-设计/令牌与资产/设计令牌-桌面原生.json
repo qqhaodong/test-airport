@@ -1,0 +1,373 @@
+{
+  "$schema_note": "IPCheck 节点体检台 · macOS 原生客户端（Aqua Native Diagnostic）双模式视觉与交互令牌。2026-11-01 按用户提供的设计系统板统一：Primary #007AFF / Secondary #5856D6 / Tertiary #28C840 / Neutral #8E8E93；字体 Inter + JetBrains Mono；实心主按钮用 #0071E3 保证白字 4.5:1。",
+  "generated_at": "2026-11-01T10:11:29+08:00",
+  "version": "v0.7-liquid-glass",
+  "source": "03-原型开发/ipcheck-macos.html",
+  "design_language": {
+    "base": "macOS 26 Tahoe Liquid Glass + macOS 27 Golden Gate 修订（2026-11-01 视觉升级）；玻璃只属于 chrome 层，内容层永远实色",
+    "replaced": "Ant Design 5 Web Admin Language",
+    "window_architecture": "NSWindow + NavigationSplitView（标题栏 64px：左区红绿灯 / 设计语言标签，右区页面标题 + 说明 + 外观分段 + 引擎胶囊；Vibrancy Sidebar 224px 含应用身份块；设置页第二行 Tab 栏 42px；内容区卡片 12px；无独立状态栏，引擎状态移入侧栏底部）",
+    "modes": [
+      "light",
+      "dark",
+      "auto"
+    ],
+    "spec": [
+      "07-设计标准/ipcheck_ui.md",
+      "07-设计标准/DESIGN.md"
+    ],
+    "reference_layout": "2026-11-01 用户提供的 1080×880 参考图：应用身份侧栏 + 双行标题栏 + 设置 Tab 栏 + 定时任务三卡（队列 / 订阅更新 / 互斥说明）",
+    "design_system": {
+      "name": "Aqua Native Diagnostic",
+      "primary": "#007AFF",
+      "secondary": "#5856D6",
+      "tertiary": "#28C840",
+      "neutral": "#8E8E93",
+      "fonts": {
+        "sans": "Inter",
+        "mono": "JetBrains Mono"
+      },
+      "button_variants": {
+        "primary": "#007AFF 实心（落地 #0071E3 保 AA）",
+        "secondary": "#E5E5EA 灰底",
+        "inverted": "#1C1C1E 深底白字",
+        "outlined": "透明底 + #8C8C8C 描边（3.36:1，WCAG 1.4.11）"
+      },
+      "search": "#E5E5EA 灰底 + 1px #8C8C8C 描边（3.36:1，WCAG 1.4.11）、圆角 8",
+      "progress": "6px、圆角 3、轨道 #E5E5EA"
+    },
+    "material_model": "三层材质：Chrome 层（侧栏/工具栏/FAB/弹层=半透明玻璃 + backdrop blur + 上缘高光）/ Content 层（实色白卡/深色卡 + 双层海拔阴影）/ Base 层（#F5F5F7 / #1C1C1E 画布，不动）"
+  },
+  "color": {
+    "light_aqua": {
+      "c-bg": "#f5f5f7",
+      "c-window-bg": "#f5f5f7",
+      "c-sidebar-bg": "rgba(236, 236, 241, 0.80)",
+      "c-toolbar-bg": "rgba(248, 248, 250, 0.86)",
+      "c-surface": "#ffffff",
+      "c-surface-2": "#f2f2f7",
+      "c-surface-3": "#e5e5ea",
+      "c-text": "#1c1c1e",
+      "c-text-2": "rgba(60,60,67,0.75)",
+      "c-text-3": "rgba(60,60,67,0.74)",
+      "c-text-3-caption": "rgba(60,60,67,0.78)",
+      "c-text-disabled": "rgba(0, 0, 0, 0.28)",
+      "c-border": "rgba(60, 60, 67, 0.14)",
+      "c-border-strong": "rgba(60, 60, 67, 0.24)",
+      "c-separator": "rgba(60, 60, 67, 0.10)",
+      "c-primary": "#007aff",
+      "c-primary-strong": "#0071e3",
+      "c-primary-ink": "#0051d5",
+      "c-primary-subtle": "#e5f1ff",
+      "c-success": "#28c840",
+      "c-success-ink": "#1a7431",
+      "c-warning": "#ff9500",
+      "c-warning-ink": "#944f00",
+      "c-error": "#ff3b30",
+      "c-error-ink": "#c91b1b",
+      "c-purple": "#5856d6",
+      "c-purple-ink": "#3634a3",
+      "c-cyan": "#32ade6",
+      "c-cyan-ink": "#00638a",
+      "c-focus-ring": "#0051d5",
+      "c-focus-glow": "rgba(22, 119, 255, 0.28)",
+      "c-input-fill": "#ffffff",
+      "c-input-border": "#8c8c8c",
+      "c-input-border-hover": "#595959",
+      "c-row-hover": "rgba(0, 0, 0, 0.035)",
+      "c-row-selected": "rgba(22, 119, 255, 0.10)",
+      "c-sidebar-hover": "rgba(0, 0, 0, 0.05)",
+      "c-sidebar-active-bg": "#0071e3",
+      "c-sidebar-active-text": "#ffffff",
+      "c-seg-track": "rgba(118,118,128,0.12)",
+      "c-seg-pill": "#ffffff",
+      "c-menu-bg": "rgba(250, 250, 252, 0.92)",
+      "c-secondary": "#5856d6",
+      "c-secondary-ink": "#3634a3"
+    },
+    "dark_aqua": {
+      "c-bg": "#1c1c1e",
+      "c-window-bg": "#1c1c1e",
+      "c-sidebar-bg": "rgba(38, 38, 42, 0.80)",
+      "c-toolbar-bg": "rgba(32, 32, 36, 0.86)",
+      "c-surface": "#26262a",
+      "c-surface-2": "#2c2c2e",
+      "c-surface-3": "#3a3a3c",
+      "c-text": "rgba(255, 255, 255, 0.92)",
+      "c-text-2": "rgba(235, 235, 245, 0.72)",
+      "c-text-3": "rgba(235, 235, 245, 0.55)",
+      "c-text-3-caption": "rgba(235,235,245,0.62)",
+      "c-text-disabled": "rgba(235, 235, 245, 0.30)",
+      "c-border": "rgba(255, 255, 255, 0.12)",
+      "c-border-strong": "rgba(255, 255, 255, 0.20)",
+      "c-separator": "rgba(255, 255, 255, 0.09)",
+      "c-primary": "#0a84ff",
+      "c-primary-strong": "#0066cc",
+      "c-primary-ink": "#64b5ff",
+      "c-primary-subtle": "rgba(10, 132, 255, 0.18)",
+      "c-success": "#30d158",
+      "c-success-ink": "#4ade80",
+      "c-warning": "#ff9f0a",
+      "c-warning-ink": "#fbbf24",
+      "c-error": "#ff453a",
+      "c-error-ink": "#ff7875",
+      "c-purple": "#5e5ce6",
+      "c-purple-ink": "#d8b4fe",
+      "c-cyan": "#64d2ff",
+      "c-cyan-ink": "#67e8f9",
+      "c-focus-ring": "#64b5ff",
+      "c-focus-glow": "rgba(10, 132, 255, 0.36)",
+      "c-input-fill": "#1e1e20",
+      "c-input-border": "#6e6e73",
+      "c-input-border-hover": "#98989d",
+      "c-row-hover": "rgba(255, 255, 255, 0.05)",
+      "c-row-selected": "rgba(10, 132, 255, 0.20)",
+      "c-sidebar-hover": "rgba(255, 255, 255, 0.07)",
+      "c-sidebar-active-bg": "#0066cc",
+      "c-sidebar-active-text": "#ffffff",
+      "c-seg-track": "rgba(118, 118, 128, 0.24)",
+      "c-seg-pill": "#48484f",
+      "c-menu-bg": "rgba(44, 44, 48, 0.94)",
+      "c-secondary": "#5e5ce6",
+      "c-secondary-ink": "#a5a3ff"
+    },
+    "semantic_tier": {
+      "light": {
+        "good": "#52c41a",
+        "mid": "#95de64",
+        "warn": "#faad14",
+        "bad": "#ff4d4f",
+        "worst": "#cf1322",
+        "none": "#bfbfbf",
+        "unknown": "#e5e5ea"
+      },
+      "dark": {
+        "good": "#30d158",
+        "mid": "#86efac",
+        "warn": "#ff9f0a",
+        "bad": "#ff453a",
+        "worst": "#ef4444",
+        "none": "#636366",
+        "unknown": "#3a3a3c"
+      }
+    },
+    "contrast_guarantees": {
+      "wcag_1_4_3_text": "浅色与深色模式下所有文字/单色图标均通过 --c-*-ink 墨值档呈现，对比度实测 ≥ 4.6:1",
+      "wcag_1_4_11_non_text": "输入框边界 Light (#86868b on #fff = 3.65:1) 与 Dark (#6e6e73 on #1e1e20 = 3.42:1) 均 ≥ 3:1"
+    },
+    "status_7": {
+      "note": "七态三重编码：几何图标 + 文本标签 + 墨值色；填充只用于圆点与进度条，文字一律走 -ink",
+      "light": {
+        "OK": {
+          "ink": "#237804",
+          "bg": "#f6ffed",
+          "border": "#b7eb8f"
+        },
+        "REGION_BLOCKED": {
+          "ink": "#9a5b00",
+          "bg": "#fffbe6",
+          "border": "#ffe58f"
+        },
+        "BLOCKED": {
+          "ink": "#ad4e00",
+          "bg": "#fff7e6",
+          "border": "#ffd591"
+        },
+        "TIMEOUT": {
+          "ink": "#cf1322",
+          "bg": "#fff1f0",
+          "border": "#ffccc7"
+        },
+        "TLS_FAIL": {
+          "ink": "#5317ab",
+          "bg": "#f9f0ff",
+          "border": "#d3adf7"
+        },
+        "DNS_FAIL": {
+          "ink": "#0d7377",
+          "bg": "#e6fffb",
+          "border": "#87e8de"
+        },
+        "SKIPPED": {
+          "ink": "#515154",
+          "bg": "#f5f5f7",
+          "border": "#d9d9d9"
+        }
+      },
+      "dark": {
+        "OK": {
+          "ink": "#4ade80",
+          "bg": "rgba(48, 209, 88, 0.16)",
+          "border": "rgba(48, 209, 88, 0.40)"
+        },
+        "REGION_BLOCKED": {
+          "ink": "#fbbf24",
+          "bg": "rgba(255, 159, 10, 0.16)",
+          "border": "rgba(255, 159, 10, 0.42)"
+        },
+        "BLOCKED": {
+          "ink": "#fbbf24",
+          "bg": "rgba(255, 159, 10, 0.16)",
+          "border": "rgba(255, 159, 10, 0.42)"
+        },
+        "TIMEOUT": {
+          "ink": "#ff7875",
+          "bg": "rgba(255, 69, 58, 0.16)",
+          "border": "rgba(255, 69, 58, 0.42)"
+        },
+        "TLS_FAIL": {
+          "ink": "#d8b4fe",
+          "bg": "rgba(191, 90, 242, 0.16)",
+          "border": "rgba(191, 90, 242, 0.42)"
+        },
+        "DNS_FAIL": {
+          "ink": "#67e8f9",
+          "bg": "rgba(100, 210, 255, 0.16)",
+          "border": "rgba(100, 210, 255, 0.42)"
+        },
+        "SKIPPED": {
+          "ink": "rgba(235, 235, 245, 0.72)",
+          "bg": "rgba(235, 235, 245, 0.08)",
+          "border": "rgba(235, 235, 245, 0.16)"
+        }
+      }
+    },
+    "overview_accent": {
+      "blue": "#2563eb",
+      "green": "#22c55e",
+      "purple": "#8b5cf6",
+      "red": "#ef4444",
+      "note": "概览页图表线、区域条、服务进度条专用亮档；所有文字仍走 -ink 墨值档，亮档只用于图形填充"
+    },
+    "dark_ink_desaturate": {
+      "date": "2026-11-01 视觉升级批次②",
+      "changes": {
+        "--c-success-ink": "#4ade80 → #34c08a",
+        "--c-warning-ink": "#fbbf24 → #e8b430",
+        "--c-error-ink": "#ff7875 → #f0716e",
+        "--c-cyan-ink": "#67e8f9 → #5ab8e8"
+      },
+      "rule": "浅色档全部不动；深色档降饱和去荧光感，逐值探针复测失败数保持 1/1（唯一豁免项：禁用按钮）"
+    }
+  },
+  "typography": {
+    "font_family": {
+      "font-sans": "-apple-system, BlinkMacSystemFont, \"SF Pro Text\", \"SF Pro Display\", \"PingFang SC\", \"Hiragino Sans GB\", \"Inter\", sans-serif",
+      "font-mono": "ui-monospace, \"SF Mono\", SFMono-Regular, Menlo, Monaco, \"JetBrains Mono\", Consolas, monospace",
+      "note": "SF Pro + 苹方为 Apple 中英混排基线配对，Inter/JetBrains Mono 仅作非 macOS 兜底"
+    },
+    "size_px": [
+      11,
+      12,
+      13,
+      14,
+      15,
+      16,
+      18,
+      20,
+      22,
+      24,
+      26,
+      28,
+      30
+    ],
+    "scale": {
+      "window-title": "13/600",
+      "page-title": "22/700 (-0.26px)",
+      "section-title": "13/600",
+      "body": "13/400",
+      "caption": "11/500 (+0.4px, 侧栏分组与表头)",
+      "mono": "12/400 tabular-nums"
+    },
+    "tabular_nums": "表格数值、延迟、评分、百分比与端口统一启用 font-variant-numeric: tabular-nums",
+    "min_font_size": "纯中文说明文字 12px 起（批次③）；10–11px 仅限等宽数字/URL/IP/时间戳"
+  },
+  "layout_semantic": {
+    "sidebar_width": "224px",
+    "toolbar_height": "64px（双行标题：15/600 + 11 说明）",
+    "statusbar_height": "0（已移除；引擎状态移到侧栏底部）",
+    "space-fab-clearance": "88px",
+    "fab_contract": "保留右下角胶囊按钮（新建检查）及避让契约：末端留白 88px、scroll-padding-block-end 88px、滚动中退场(.fab-idle)、压内容时半透明(.fab-overlap opacity 0.35)、reduced-motion 仅淡出；v4 起距底 24px",
+    "window_min_width": "768px（Q-33：低于 768 出整页横向滚动，不做移动端重排）",
+    "tabbar_height": "42px（仅设置页）"
+  },
+  "macos_component_mapping": {
+    "AppShell": "NSWindow：标题栏 64px，左区红绿灯（12px / 左 18px）+ 边栏开关 + macOS HIG 标签；右区页面标题 15/600 + 说明 11 + 外观分段 + 引擎胶囊",
+    "Sidebar": "NavigationSplitView 源列表：224px 毛玻璃；顶部应用身份块（38px 蓝色 App 图标 + IPCheck + 节点体检台 · Aqua）；行高 34、全宽选中 #1677ff 白字；底部节点/订阅计数 + mihomo 引擎状态 + 绿色校验勾",
+    "TabBar": "设置页第二行 42px：7 个带图标的分段 Tab（激活白底 + 描边 + 阴影，定时任务带蓝点）；右侧 APScheduler 版本胶囊 + 守护循环活跃",
+    "SegmentedControl": "NSSegmentedControl：灰轨道 + 白色药丸（外观、检查范围、调度类型、时间窗）",
+    "Settings": "System Settings 风格：Tab 栏 + 卡片化分页；定时任务页为三卡结构（队列 / 订阅自动更新 / 单队列互斥说明）",
+    "Table": "NSTableView：任务队列用自定义 grid（任务编号 & 名称 / 检查范围 / 检查维度 / Cron / 下次运行 / 状态 / 操作），行高约 58、无竖线、行悬停",
+    "Modal": "macOS Sheet：贴顶 64px、方角上沿、圆角下沿、标题居中、底部右对齐主次按钮",
+    "Drawer": "macOS 右侧 Inspector：540px、从标题栏下方开始、关闭按钮靠右",
+    "ContextMenu": "NSMenu：毛玻璃、8px 圆角、24px 行高、分隔线、选中蓝底白字（节点行与定时任务行 ⋯ 共用）",
+    "Alert": "NSAlert：居中 420px、图标 + 标题 + 说明 + 右对齐按钮",
+    "Toast": "通知条：顶部居中、毛玻璃胶囊、11px 图标 + 12.5px 文本",
+    "Overview": "概览页按 2026-11-01 参考图：首检引导条 + 4 KPI 卡 + 延迟趋势/地区分布双卡 + AI 与流媒体矩阵 4 卡 + Top3/最近运行双卡；图表用 ECharts + 自定义 HTML 条"
+  },
+  "geometry": {
+    "radius": {
+      "card": "12px",
+      "control": "8px",
+      "badge": "6px",
+      "pill": "9999px",
+      "sheet": "0 0 12px 12px"
+    },
+    "control_height": {
+      "button": "28px（扁平：Primary 实心 / Secondary 灰底 / Outlined 描边）",
+      "small": "24px",
+      "input": "28px",
+      "segmented": "26px",
+      "switch": "38x22",
+      "checkbox": "14x14",
+      "search": "28px（#E5E5EA 灰底 + 1px #8C8C8C 描边）"
+    },
+    "table": {
+      "row": "34px",
+      "header": "28px"
+    },
+    "sidebar": {
+      "width": "224px",
+      "row": "34px",
+      "radius": "8px",
+      "inset": "8px",
+      "identity_icon": "38px"
+    },
+    "toolbar": "52px",
+    "statusbar": "24px",
+    "fab": {
+      "height": "38px",
+      "radius": "19px",
+      "bottom": "calc(24px + 状态栏)",
+      "right": "20px"
+    },
+    "titlebar": "64px（双行标题）",
+    "tabbar": "42px（设置页第二行）",
+    "sched_row": "约 58px（13px 上下内边距 + 32px 图标）",
+    "progress": "6px 高、圆角 3、轨道 #E5E5EA"
+  },
+  "a11y_decisions": {
+    "2026_11_01_macos": {
+      "text_scale": "三级文本分级：正文 0.74（灰底实算 4.79:1）/ 10–11px 小字 0.78（灰底 5.34:1）；深色 0.55（5.22:1）/ 0.62（6.26:1）",
+      "input_border": "#8c8c8c = 3.36:1，恢复 2026-11-01 已拍板值（曾被 v6 令牌静默覆盖回 #c7c7cc 1.68:1）",
+      "single_source": "文字档 / 墨值档 / 控件边界只在 v6 令牌块声明一次，前两套 :root 不再重复",
+      "fab": "遮挡改由 .main 底部 88px 槽位在结构上消除，不再使用 .fab-overlap 降透明",
+      "search_field": "灰底搜索框原为无描边（1.24:1 不达 1.4.11），2026-11-01 拍板加 1px #8C8C8C 描边 = 3.36:1；灰底填充保留 macOS 观感"
+    }
+  },
+  "liquid_glass": {
+    "source": "03-原型开发/ipcheck-macos.html 主样式块尾部「Liquid Glass 材质层」（唯一来源）",
+    "light": {
+      "--lg-sidebar": "rgba(240,240,244,0.72)",
+      "--lg-sidebar-blur": "40px",
+      "--lg-toolbar": "rgba(245,245,247,0.68)"
+    },
+    "dark": {
+      "--lg-sidebar": "rgba(30,30,34,0.72)",
+      "--lg-toolbar": "rgba(24,24,28,0.68)"
+    },
+    "sidebar_selection": "淡主色玻璃底（color-mix primary 14%）+ primary-ink semibold 文字 + 图标保留强调色（macOS 27 语义）；浅色实测 4.93:1 / 深色 6.9:1",
+    "a11y_fallback": "prefers-reduced-transparency 下玻璃退实色（--c-surface-2）；prefers-reduced-motion 下关闭滚动边缘渐隐",
+    "scroll_edge_effect": "工具栏下缘 12px 渐隐（::after），reduce-motion 关闭"
+  }
+}

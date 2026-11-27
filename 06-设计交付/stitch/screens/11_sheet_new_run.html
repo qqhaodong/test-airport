@@ -1,0 +1,219 @@
+<!DOCTYPE html>
+<html class="h-full" lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta content="width=device-width, initial-scale=1.0" name="viewport">
+  <title>IPCheck - 新建检查任务</title>
+  <link href="https://fonts.googleapis.com" rel="preconnect">
+  <link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            surface: "#f5f5f7",
+            "surface-container-lowest": "#ffffff",
+            "surface-container-low": "#f0f0f4",
+            "surface-container": "#e8e8ed",
+            "surface-container-high": "#e1e1e6",
+            "surface-container-highest": "#d8d8de",
+            "on-surface": "#1d1d1f",
+            "on-surface-variant": "#6e6e73",
+            "outline-variant": "rgba(60, 60, 67, 0.14)",
+            primary: "#0071e3",
+            "primary-container": "#e1f0ff",
+            "on-primary": "#ffffff",
+            success: "#28cd41",
+            warning: "#ff9500",
+            danger: "#ff3b30",
+          },
+          fontFamily: {
+            sans: ["Inter", "-apple-system", "BlinkMacSystemFont", "PingFang SC", "sans-serif"],
+            mono: ["JetBrains Mono", "SF Mono", "monospace"],
+          }
+        }
+      }
+    };
+  </script>
+  <style>
+    body { font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", "PingFang SC", sans-serif; }
+    .mono { font-family: "JetBrains Mono", "SF Mono", monospace; }
+    .squircle { border-radius: 12px; }
+  </style>
+</head>
+<body class="bg-surface text-on-surface h-full flex flex-col overflow-hidden select-none antialiased">
+  <!-- Standard macOS 46px Clean Titlebar -->
+  <header class="h-[46px] bg-white/80 backdrop-blur-md border-b border-outline-variant flex items-center justify-between px-4 shrink-0 z-30">
+    <div class="flex items-center gap-3">
+      <div class="flex items-center gap-2 pr-1">
+        <span class="w-3 h-3 rounded-full bg-[#ff5f56] border border-[#e0443e] inline-block"></span>
+        <span class="w-3 h-3 rounded-full bg-[#ffbd2e] border border-[#dea123] inline-block"></span>
+        <span class="w-3 h-3 rounded-full bg-[#27c93f] border border-[#1aab29] inline-block"></span>
+      </div>
+      <div class="h-4 w-[1px] bg-outline-variant"></div>
+      <h1 class="text-[13px] font-semibold text-on-surface tracking-tight">新建检查任务</h1>
+    </div>
+    
+    <div class="flex items-center gap-2">
+      
+    </div>
+  </header>
+
+  <div class="flex flex-1 overflow-hidden">
+    <!-- Sidebar -->
+    <aside class="flex flex-col justify-between w-60 h-full p-3 bg-surface-container-low/70 border-r border-outline-variant shrink-0">
+      <div class="flex flex-col gap-3">
+        <div class="flex items-center gap-2.5 px-2 py-1">
+          <div class="w-7 h-7 rounded-lg bg-primary flex items-center justify-center text-white shadow-xs">
+            <span class="material-symbols-outlined text-[17px]">hub</span>
+          </div>
+          <div class="flex flex-col">
+            <span class="text-xs font-bold text-on-surface tracking-tight">IPCheck</span>
+            <span class="text-[10px] text-on-surface-variant font-mono">Version 1.0.0</span>
+          </div>
+        </div>
+        
+        <nav class="flex flex-col gap-1">
+          
+            <a class="text-on-surface-variant font-body-default hover:bg-surface-container-high hover:text-on-surface rounded-lg flex items-center gap-2.5 px-3 py-1.5 transition-colors" href="#">
+              <span class="material-symbols-outlined text-[18px]">dashboard</span>
+              <span class="text-body-medium font-body-medium">概览</span>
+            </a>
+
+            <a class="text-on-surface-variant font-body-default hover:bg-surface-container-high hover:text-on-surface rounded-lg flex items-center gap-2.5 px-3 py-1.5 transition-colors" href="#">
+              <span class="material-symbols-outlined text-[18px]">lan</span>
+              <span class="text-body-medium font-body-medium">节点管理</span>
+            </a>
+
+            <a class="bg-surface-container-highest text-primary font-headline-sm rounded-lg flex items-center justify-between px-3 py-1.5 transition-all shadow-xs" href="#">
+              <div class="flex items-center gap-2.5">
+                <span class="material-symbols-outlined text-[18px]" style="font-variation-settings: 'FILL' 1;">history</span>
+                <span class="text-body-medium font-body-medium font-medium">检查任务</span>
+              </div>
+              <span class="w-1.5 h-1.5 rounded-full bg-primary"></span>
+            </a>
+
+            <a class="text-on-surface-variant font-body-default hover:bg-surface-container-high hover:text-on-surface rounded-lg flex items-center gap-2.5 px-3 py-1.5 transition-colors" href="#">
+              <span class="material-symbols-outlined text-[18px]">trending_up</span>
+              <span class="text-body-medium font-body-medium">趋势分析</span>
+            </a>
+
+            <a class="text-on-surface-variant font-body-default hover:bg-surface-container-high hover:text-on-surface rounded-lg flex items-center gap-2.5 px-3 py-1.5 transition-colors" href="#">
+              <span class="material-symbols-outlined text-[18px]">stars</span>
+              <span class="text-body-medium font-body-medium">节点推荐</span>
+            </a>
+
+            <a class="text-on-surface-variant font-body-default hover:bg-surface-container-high hover:text-on-surface rounded-lg flex items-center gap-2.5 px-3 py-1.5 transition-colors" href="#">
+              <span class="material-symbols-outlined text-[18px]">ios_share</span>
+              <span class="text-body-medium font-body-medium">配置导出</span>
+            </a>
+
+            <a class="text-on-surface-variant font-body-default hover:bg-surface-container-high hover:text-on-surface rounded-lg flex items-center gap-2.5 px-3 py-1.5 transition-colors" href="#">
+              <span class="material-symbols-outlined text-[18px]">settings</span>
+              <span class="text-body-medium font-body-medium">设置</span>
+            </a>
+        </nav>
+      </div>
+      
+      <!-- Footer Kernel Status -->
+      <div class="p-2 rounded-lg bg-white/60 border border-outline-variant/60 flex items-center justify-between text-xs">
+        <div class="flex items-center gap-2">
+          <span class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
+          <div class="flex flex-col">
+            <span class="text-[11px] font-medium text-on-surface">mihomo v1.19.2</span>
+            <span class="text-[9px] text-on-surface-variant mono">127.0.0.1:19090</span>
+          </div>
+        </div>
+        <span class="text-emerald-600 font-bold text-xs">✓</span>
+      </div>
+    </aside>
+
+    <!-- Main Workspace -->
+    <main class="flex-1 overflow-y-auto p-5 relative">
+      
+<div class="relative h-full flex items-center justify-center">
+  <div class="absolute inset-0 bg-black/25 backdrop-blur-[2px] z-40 flex items-center justify-center p-4">
+    <div class="w-[520px] bg-white rounded-2xl shadow-2xl border border-outline-variant/80 overflow-hidden flex flex-col z-50">
+      <div class="px-6 py-4 border-b border-outline-variant flex items-center justify-between bg-surface-container-low/30">
+        <span class="text-sm font-bold text-on-surface">新建检查任务</span>
+        <button class="w-6 h-6 rounded flex items-center justify-center text-on-surface-variant hover:bg-surface-container">✕</button>
+      </div>
+
+      <div class="p-6 flex flex-col gap-4 text-xs">
+        <div class="flex flex-col gap-2">
+          <label class="font-semibold text-on-surface">检查范围</label>
+          <div class="grid grid-cols-3 gap-2">
+            <label class="flex items-center gap-2 p-2.5 rounded-lg border border-primary bg-primary/5 cursor-pointer">
+              <input type="radio" name="scope" checked class="text-primary">
+              <div class="flex flex-col">
+                <span class="font-medium text-on-surface">全部节点</span>
+                <span class="text-[10px] text-on-surface-variant">共 62 个节点</span>
+              </div>
+            </label>
+            <label class="flex items-center gap-2 p-2.5 rounded-lg border border-outline-variant hover:bg-surface-container-low cursor-pointer">
+              <input type="radio" name="scope" class="text-primary">
+              <div class="flex flex-col">
+                <span class="font-medium text-on-surface">仅可用节点</span>
+                <span class="text-[10px] text-on-surface-variant">共 58 个节点</span>
+              </div>
+            </label>
+            <label class="flex items-center gap-2 p-2.5 rounded-lg border border-outline-variant hover:bg-surface-container-low cursor-pointer">
+              <input type="radio" name="scope" class="text-primary">
+              <div class="flex flex-col">
+                <span class="font-medium text-on-surface">指定分组</span>
+                <span class="text-[10px] text-on-surface-variant">主力亚太专线</span>
+              </div>
+            </label>
+          </div>
+        </div>
+
+        <div class="flex flex-col gap-2">
+          <label class="font-semibold text-on-surface">体检项目 (并发多路拨测)</label>
+          <div class="flex flex-col gap-2 border border-outline-variant/70 rounded-xl p-3 bg-surface-container-low/30">
+            <label class="flex items-center justify-between cursor-pointer">
+              <span class="flex items-center gap-2"><input type="checkbox" checked class="rounded text-primary"><span>Google 基础连通性与 RTT 延迟</span></span>
+              <span class="text-[10px] text-emerald-600 font-medium">必选基线</span>
+            </label>
+            <label class="flex items-center justify-between cursor-pointer">
+              <span class="flex items-center gap-2"><input type="checkbox" checked class="rounded text-primary"><span>AI 服务矩阵可用性 (ChatGPT / Claude / Gemini)</span></span>
+              <span class="text-[10px] text-primary font-medium">推荐开启</span>
+            </label>
+            <label class="flex items-center justify-between cursor-pointer">
+              <span class="flex items-center gap-2"><input type="checkbox" checked class="rounded text-primary"><span>IP 纯净度与欺诈风险评估 (Scamalytics)</span></span>
+              <span class="text-[10px] text-purple-600 font-medium">风控检测</span>
+            </label>
+            <label class="flex items-center justify-between cursor-pointer">
+              <span class="flex items-center gap-2"><input type="checkbox" class="rounded text-primary"><span>实时测速带宽吞吐 (单节点下载 10MB)</span></span>
+              <span class="text-[10px] text-amber-600 font-medium">耗费流量</span>
+            </label>
+          </div>
+        </div>
+
+        <div class="flex items-center justify-between pt-1">
+          <div class="flex flex-col">
+            <span class="font-medium text-on-surface">执行模式</span>
+            <span class="text-[10px] text-on-surface-variant">增量检测仅重测超时与异常节点，全量模式覆盖所有节点</span>
+          </div>
+          <div class="flex items-center bg-surface-container-high/60 p-0.5 rounded-lg border border-outline-variant text-xs">
+            <button class="px-3 py-1 rounded bg-white text-on-surface shadow-xs font-semibold">增量刷新</button>
+            <button class="px-3 py-1 text-on-surface-variant hover:text-on-surface">全量重跑</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="px-6 py-4 border-t border-outline-variant bg-surface-container-low/30 flex justify-end gap-2.5">
+        <button class="px-4 py-1.5 rounded-lg border border-outline-variant text-xs font-medium text-on-surface hover:bg-surface-container">取消</button>
+        <button class="px-4 py-1.5 rounded-lg bg-primary text-white text-xs font-medium hover:bg-primary/90 shadow-xs">开始体检 ⌘R</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+      
+    </main>
+  </div>
+</body>
+</html>

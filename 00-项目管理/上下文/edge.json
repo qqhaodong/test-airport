@@ -1,0 +1,1491 @@
+{
+  "skill": "edge",
+  "generated_at": "2026-10-30T22:29:33+08:00",
+  "project_name": "IPCheck 节点体检台",
+  "target_flows": [
+    "启动与系统拦截",
+    "起不来时说什么人话",
+    "菜单栏菜单",
+    "首检路径",
+    "检查与报告",
+    "导出与分发"
+  ],
+  "evidence_basis": "全文件 grep 取证：Spin 0 / Skeleton 0 / Result 0 / Empty 4 处 / 「当前门槛下没有可用节点」与「放宽门槛」0 次；关联 check.json 与 qa.json 的 edge-state 类 findings",
+  "states_matrix": [
+    {
+      "screen": "启动加载页",
+      "screen_id": "shell-launch",
+      "states": [
+        {
+          "state_type": "loading-initial",
+          "category": "加载状态",
+          "required": true,
+          "severity": "must",
+          "current_status": "本轮已补",
+          "trigger": "双击打开到面板就绪之间（实测正常路径约 2.3 秒）",
+          "design_description": "三段逐条推进：本地服务 → 代理内核 → 面板就绪；每段左侧状态位（转圈 / 对勾 / 感叹号 / 灰点），右侧灰字副标题显示实际端口与版本",
+          "fallback_behavior": "等待即可；无出口（正常路径不需要操作）",
+          "related": "story-2 / REQ-019"
+        },
+        {
+          "state_type": "error-server",
+          "category": "错误状态",
+          "required": true,
+          "severity": "must",
+          "current_status": "本轮已补",
+          "trigger": "任一段失败",
+          "design_description": "该段变红并显示「失败 · 点击查看原因」，点行内提示转失败页",
+          "fallback_behavior": "→ 失败页（重试 / 日志 / 已知问题）",
+          "related": "story-3 / E-2 E-3"
+        },
+        {
+          "state_type": "error-timeout",
+          "category": "错误状态",
+          "required": true,
+          "severity": "must",
+          "current_status": "本轮已补",
+          "trigger": "任一段超过 10 秒无进展",
+          "design_description": "黄色提示条「仍在尝试，已等 N 秒。本地服务没有响应。」+ 右侧「重试」；10 秒前显示绿色进行说明，不给焦虑",
+          "fallback_behavior": "重试 / 继续等待",
+          "related": "story-2 / 验收项"
+        },
+        {
+          "state_type": "loading-initial-fast",
+          "category": "加载状态",
+          "required": false,
+          "severity": "should",
+          "current_status": "仅规定",
+          "trigger": "第二次及以后启动且一切正常",
+          "design_description": "整段停留 < 1 秒，不出现三段动画（避免每次闪一下）",
+          "fallback_behavior": "无",
+          "related": "story-2"
+        },
+        {
+          "state_type": "offline-no-network",
+          "category": "离线状态",
+          "required": false,
+          "severity": "should",
+          "current_status": "缺",
+          "trigger": "本机无外网",
+          "design_description": "启动不需要外网（面板静态资源内置、内核随包），因此离线必须能进面板并浏览既有数据；仅在需要检测时才提示",
+          "fallback_behavior": "→ 概览（离线标记）",
+          "related": "REQ-019 离线可用"
+        }
+      ]
+    },
+    {
+      "screen": "失败页（后端 / 内核两个变体）",
+      "screen_id": "shell-error-page",
+      "states": [
+        {
+          "state_type": "error-server",
+          "category": "错误状态",
+          "required": true,
+          "severity": "must",
+          "current_status": "本轮已补",
+          "trigger": "后台服务连续 3 次启动失败",
+          "design_description": "四段结构：标题「本地服务未能启动」/ 原因「连续 3 次启动失败，面板无法读取数据」/ 下一步「点重试；仍失败打开日志目录，把最新 ipcheck-backend.log 反馈给我」/ 辅助入口",
+          "fallback_behavior": "重试 · 打开日志目录 · 查看已知问题",
+          "related": "story-3 / E-2"
+        },
+        {
+          "state_type": "error-validation",
+          "category": "错误状态",
+          "required": true,
+          "severity": "must",
+          "current_status": "本轮已补",
+          "trigger": "内核 sha256 与预期不符",
+          "design_description": "标题「代理内核校验未通过」；正文明确\"可能是安装体损坏或被安全软件修改\"；下一步给重装与杀软信任两条路",
+          "fallback_behavior": "重新检查 · 打开数据目录 · 仍然浏览数据",
+          "related": "story-3 / E-3"
+        },
+        {
+          "state_type": "permission-read-only",
+          "category": "权限状态",
+          "required": true,
+          "severity": "must",
+          "current_status": "缺",
+          "trigger": "用户点「仍然浏览数据」",
+          "design_description": "进入降级只读态：顶栏常驻一条「检测暂不可用（内核未通过校验）」；「新建检查」按钮禁用并在悬停时说明原因；订阅、节点表、历史报告、导出仍可完整使用",
+          "fallback_behavior": "→ 概览（只读）· 前往运行参数修复内核",
+          "related": "story-3 / REQ-019"
+        },
+        {
+          "state_type": "loading-submit",
+          "category": "加载状态",
+          "required": true,
+          "severity": "must",
+          "current_status": "部分",
+          "trigger": "点「重试」",
+          "design_description": "按钮转 loading 且禁点，页面不跳；成功自动回面板，失败计数从 1 重新起",
+          "fallback_behavior": "重试中不可重复点",
+          "related": "story-3"
+        },
+        {
+          "state_type": "error-not-found",
+          "category": "错误状态",
+          "required": false,
+          "severity": "should",
+          "current_status": "缺",
+          "trigger": "日志目录不存在或无权限",
+          "design_description": "提示改为「日志目录还没生成，可点打开数据目录看看」，不要抛系统错误",
+          "fallback_behavior": "打开数据目录 · 复制错误详情",
+          "related": "story-3"
+        }
+      ]
+    },
+    {
+      "screen": "macOS 拦截提示",
+      "screen_id": "shell-gatekeeper",
+      "states": [
+        {
+          "state_type": "error-permission",
+          "category": "错误状态",
+          "required": true,
+          "severity": "must",
+          "current_status": "本轮已补",
+          "trigger": "首次打开未公证包",
+          "design_description": "系统弹窗（文案由 macOS 给，不改写）+ 我们紧跟的四段说明卡；说明卡标题「无法打开 IPCheck 体检台」，正文点明\"没有经过 Apple 公证\"",
+          "fallback_behavior": "打开系统设置 · 查看已知问题",
+          "related": "story-1 / E-1"
+        },
+        {
+          "state_type": "boundary-repeat",
+          "category": "边界数据",
+          "required": false,
+          "severity": "should",
+          "current_status": "缺",
+          "trigger": "每次重新下载后再次被拦",
+          "design_description": "第二次起在说明卡顶部加一行「你上次也遇到过，按这三步走完就不会再弹」并链到永久解法说明",
+          "fallback_behavior": "查看已知问题",
+          "related": "story-1 / Q-11"
+        },
+        {
+          "state_type": "error-not-found",
+          "category": "错误状态",
+          "required": false,
+          "severity": "should",
+          "current_status": "缺",
+          "trigger": "系统设置里看不到「仍要打开」按钮",
+          "design_description": "说明卡改口：「看不到该按钮说明安装包可能已损坏，请重新下载」，给复制下载地址",
+          "fallback_behavior": "重新下载 · 查看已知问题",
+          "related": "E-1"
+        }
+      ]
+    },
+    {
+      "screen": "菜单栏菜单",
+      "screen_id": "shell-tray",
+      "states": [
+        {
+          "state_type": "loading-refresh",
+          "category": "加载状态",
+          "required": true,
+          "severity": "must",
+          "current_status": "本轮已补",
+          "trigger": "有任务在跑时打开菜单",
+          "design_description": "第一行即状态：「正在检查 37% · 第 18/49 个节点」；空闲时显示「引擎空闲」",
+          "fallback_behavior": "打开面板看详情",
+          "related": "story-4 / story-6"
+        },
+        {
+          "state_type": "error-network",
+          "category": "错误状态",
+          "required": true,
+          "severity": "must",
+          "current_status": "缺",
+          "trigger": "SSE 断开时打开菜单",
+          "design_description": "状态行改为「正在检查 37%（连接中断，进度可能滞后）」，不谎报为空闲",
+          "fallback_behavior": "→ 面板查看重连提示",
+          "related": "story-7"
+        },
+        {
+          "state_type": "boundary-long-text",
+          "category": "边界数据",
+          "required": true,
+          "severity": "must",
+          "current_status": "缺",
+          "trigger": "节点名很长（如「🇭🇰 香港 02 专线 BGP 双向 03」）",
+          "design_description": "状态行只保留「第 N/M 个节点」不显示节点名，或截断至 12 字加省略号；菜单宽度固定不撑破",
+          "fallback_behavior": "无",
+          "related": "story-4"
+        },
+        {
+          "state_type": "permission-confirm",
+          "category": "权限状态",
+          "required": true,
+          "severity": "must",
+          "current_status": "本轮已补",
+          "trigger": "有任务时点「退出 IPCheck」",
+          "design_description": "二次确认三选：取消 / 保留在托盘 / 退出并中止；正文写明\"已完成的结果会保留\"",
+          "fallback_behavior": "三选一",
+          "related": "story-4 / Q-06"
+        }
+      ]
+    },
+    {
+      "screen": "概览 + 首检引导遮罩（F13 · Q-30）",
+      "screen_id": "page-home",
+      "states": [
+        {
+          "state_type": "empty-first-time",
+          "category": "空状态",
+          "required": true,
+          "severity": "must",
+          "current_status": "已实现",
+          "trigger": "全新安装、无任何订阅",
+          "design_description": "首次启动且 0 订阅时由整窗遮罩接管（Q-30）：背景压深 + 虚化 + inert，第 1 步即「导入订阅」，指标卡与空图表退到遮罩后面",
+          "fallback_behavior": "导入订阅 · 稍后再说",
+          "related": "story-5 / REQ-023"
+        },
+        {
+          "state_type": "loading-initial",
+          "category": "加载状态",
+          "required": true,
+          "severity": "must",
+          "current_status": "缺",
+          "trigger": "刷新当前数据 / 首屏读本地库",
+          "design_description": "全文件 0 处 Spin / Skeleton。应给四张服务卡与最近运行表加骨架屏（< 1 秒不显示；1–3 秒骨架；> 3 秒加取消）",
+          "fallback_behavior": "等待 / 取消刷新",
+          "related": "check-6 / story-7"
+        },
+        {
+          "state_type": "error-network",
+          "category": "错误状态",
+          "required": true,
+          "severity": "must",
+          "current_status": "缺",
+          "trigger": "刷新时本地服务无响应",
+          "design_description": "顶部提示条「读不到本地数据，正在重连」+ 失败后转错误页；不要把 0 值当成\"没有节点\"",
+          "fallback_behavior": "重试 · 打开日志目录",
+          "related": "check-6"
+        },
+        {
+          "state_type": "boundary-null",
+          "category": "边界数据",
+          "required": false,
+          "severity": "should",
+          "current_status": "部分",
+          "trigger": "本次未测速 / 未检查某维度",
+          "design_description": "已有「本次未测速」脚注；缺的是速度 KPI 卡本体要显示「—」而不是 0，且不给平均值",
+          "fallback_behavior": "无",
+          "related": "REQ-008 / REQ-010"
+        },
+        {
+          "state_type": "boundary-zero",
+          "category": "边界数据",
+          "required": false,
+          "severity": "should",
+          "current_status": "缺",
+          "trigger": "有订阅但 0 个可用节点（全部 INVALID）",
+          "design_description": "指标卡显示 0 且服务卡显示「无有效节点」，遮罩停在第 1 步并提示检查订阅内容",
+          "fallback_behavior": "→ 节点管理看 INVALID 原因",
+          "related": "REQ-001"
+        },
+        {
+          "state_type": "loading-submit",
+          "category": "加载状态",
+          "required": true,
+          "severity": "must",
+          "current_status": "已实现",
+          "trigger": "遮罩第 2 步点「开始检查」",
+          "design_description": "遮罩推进到「正在检查」，显示「第 N / 共 M 个节点 · 预计剩余」；进度取真实任务的同一个 run，与顶栏徽标和检查任务页一致。中止时停在第 2 步给原因与「重新发起」，不自动推进",
+          "fallback_behavior": "→ 检查任务 / 重新发起",
+          "related": "story-5 / story-8"
+        }
+      ]
+    },
+    {
+      "screen": "新建检查弹窗",
+      "screen_id": "page-run-new",
+      "states": [
+        {
+          "state_type": "loading-submit",
+          "category": "加载状态",
+          "required": true,
+          "severity": "must",
+          "current_status": "部分",
+          "trigger": "点「开始检查」",
+          "design_description": "按钮转 loading 禁重复点；弹窗关闭后进度在检查任务页承接",
+          "fallback_behavior": "→ 检查任务",
+          "related": "story-5"
+        },
+        {
+          "state_type": "error-validation",
+          "category": "错误状态",
+          "required": true,
+          "severity": "must",
+          "current_status": "部分",
+          "trigger": "范围为 0 个节点",
+          "design_description": "现状只有 toast 警告。应行内标红「至少选 1 个节点」并把范围选择框聚焦，不关弹窗",
+          "fallback_behavior": "改范围",
+          "related": "REQ-009 / check-1 同类"
+        },
+        {
+          "state_type": "boundary-extreme",
+          "category": "边界数据",
+          "required": true,
+          "severity": "must",
+          "current_status": "本轮已补",
+          "trigger": "切换范围时",
+          "design_description": "预估行随范围实时重算：「共 N 个节点 · 预计 X–Y 分钟 · 额外流量约 Z MB」；勾测速后量级跳变并说明默认不勾的原因",
+          "fallback_behavior": "无",
+          "related": "story-5"
+        },
+        {
+          "state_type": "offline-no-network",
+          "category": "离线状态",
+          "required": true,
+          "severity": "must",
+          "current_status": "缺",
+          "trigger": "本机无外网时开跑",
+          "design_description": "开跑前提示「当前检测不到外网，出口 IP 与 AI 检查会全部超时。要现在跑吗？」给「仍要跑」与「取消」——不提示就会产出一整轮假结论",
+          "fallback_behavior": "仍要跑 / 取消",
+          "related": "story-5 / REQ-004"
+        },
+        {
+          "state_type": "error-rate-limit",
+          "category": "错误状态",
+          "required": false,
+          "severity": "should",
+          "current_status": "缺",
+          "trigger": "外部画像接口配额耗尽",
+          "design_description": "跑完后在结果里标注「N 个节点的画像因接口限额跳过，未计入纯净分」，而不是静默给 0 分",
+          "fallback_behavior": "稍后重跑这些节点",
+          "related": "REQ-005 / §6 限速"
+        },
+        {
+          "state_type": "boundary-zero",
+          "category": "边界数据",
+          "required": false,
+          "severity": "should",
+          "current_status": "缺",
+          "trigger": "无可用节点时打开弹窗",
+          "design_description": "弹窗内直接说明并给「去导入订阅」，开始按钮禁用",
+          "fallback_behavior": "→ 设置 · 订阅管理",
+          "related": "REQ-001"
+        }
+      ]
+    },
+    {
+      "screen": "检查任务 · 运行卡",
+      "screen_id": "page-runs",
+      "states": [
+        {
+          "state_type": "loading-initial",
+          "category": "加载状态",
+          "required": true,
+          "severity": "must",
+          "current_status": "部分",
+          "trigger": "任务运行中",
+          "design_description": "已有进度条；缺「当前节点名 + 预计剩余 + 排队位置」三项（check-28 记为仍存在）",
+          "fallback_behavior": "查看日志",
+          "related": "check-28 / story-6"
+        },
+        {
+          "state_type": "error-network",
+          "category": "错误状态",
+          "required": true,
+          "severity": "must",
+          "current_status": "缺",
+          "trigger": "SSE 连接中断",
+          "design_description": "超过 5 秒无更新即顶部提示「连接中断，正在重连」；3 秒内自动重连补齐进度；三次失败转错误态。绝不允许\"停在 63% 且无提示\"",
+          "fallback_behavior": "重试 · 打开日志目录",
+          "related": "check-6 / qa-6 / story-7 ⭐"
+        },
+        {
+          "state_type": "error-server",
+          "category": "错误状态",
+          "required": true,
+          "severity": "must",
+          "current_status": "部分",
+          "trigger": "单节点抛异常",
+          "design_description": "不中断整轮；运行卡显示「N 个失败，已跳过」可展开逐个原因；全失败才标任务失败",
+          "fallback_behavior": "查看失败原因",
+          "related": "REQ-009"
+        },
+        {
+          "state_type": "permission-confirm",
+          "category": "权限状态",
+          "required": true,
+          "severity": "must",
+          "current_status": "已有",
+          "trigger": "点「中止」",
+          "design_description": "二次确认写明\"已完成结果会保留\"；中止后状态为「已中止」而非失败，端口与内核进程释放",
+          "fallback_behavior": "确认 / 取消",
+          "related": "story-9"
+        },
+        {
+          "state_type": "boundary-overflow",
+          "category": "边界数据",
+          "required": false,
+          "severity": "should",
+          "current_status": "缺",
+          "trigger": "日志行数无上限（49 节点 × 多项检查）",
+          "design_description": "日志区固定高度 + 虚拟滚动或截断到最近 500 行并提示「完整日志见文件」，给「打开日志文件」",
+          "fallback_behavior": "打开日志文件",
+          "related": "REQ-009"
+        },
+        {
+          "state_type": "loading-refresh",
+          "category": "加载状态",
+          "required": false,
+          "severity": "should",
+          "current_status": "缺",
+          "trigger": "从其他页切回本页",
+          "design_description": "运行中任务必须原地续接（不重新拉、不从零显示）",
+          "fallback_behavior": "无",
+          "related": "story-8"
+        }
+      ]
+    },
+    {
+      "screen": "单次检查报告",
+      "screen_id": "page-run-report",
+      "states": [
+        {
+          "state_type": "empty-collection",
+          "category": "空状态",
+          "required": true,
+          "severity": "must",
+          "current_status": "已有",
+          "trigger": "节点明细筛选无结果",
+          "design_description": "已有「没有符合条件的」空态；需区分搜索无结果（建议换关键词）与筛选无结果（给「清除筛选」）",
+          "fallback_behavior": "清除筛选 / 改关键词",
+          "related": "REQ-010"
+        },
+        {
+          "state_type": "boundary-null",
+          "category": "边界数据",
+          "required": true,
+          "severity": "must",
+          "current_status": "已有",
+          "trigger": "某维度本次未检查",
+          "design_description": "已有「本次未检查」并排除出同范围对比；缺的是分布图与地区可用率也要跟着显示未检查色而不是 0",
+          "fallback_behavior": "无",
+          "related": "REQ-010"
+        },
+        {
+          "state_type": "error-network",
+          "category": "错误状态",
+          "required": false,
+          "severity": "should",
+          "current_status": "缺",
+          "trigger": "报告读取时本地服务不可用",
+          "design_description": "保留已渲染部分 + 顶部提示条；不要整页空白",
+          "fallback_behavior": "重试",
+          "related": "check-6"
+        },
+        {
+          "state_type": "boundary-overflow",
+          "category": "边界数据",
+          "required": true,
+          "severity": "must",
+          "current_status": "已有",
+          "trigger": "62 行节点明细",
+          "design_description": "分页每页 10 条 + 页码可见；<768 改卡片（随 Q-33 作废；768 起始终是表格 + 横向滚动），未通过原因显示在节点名下方",
+          "fallback_behavior": "翻页 / 搜索",
+          "related": "REQ-010"
+        },
+        {
+          "state_type": "permission-read-only",
+          "category": "权限状态",
+          "required": true,
+          "severity": "must",
+          "current_status": "缺",
+          "trigger": "任务被中止的报告",
+          "design_description": "报告顶部常驻「任务已中止，结果不完整」横幅，KPI 分母改用实际完成数（否则通过率虚高）",
+          "fallback_behavior": "重新发起检查",
+          "related": "story-9 / REQ-010"
+        },
+        {
+          "state_type": "loading-fetch-more",
+          "category": "加载状态",
+          "required": false,
+          "severity": "should",
+          "current_status": "缺",
+          "trigger": "切换查看其他历史报告",
+          "design_description": "切换时给局部骨架，不用整页刷新",
+          "fallback_behavior": "无",
+          "related": "REQ-010"
+        }
+      ]
+    },
+    {
+      "screen": "节点管理",
+      "screen_id": "page-nodes",
+      "states": [
+        {
+          "state_type": "empty-first-time",
+          "category": "空状态",
+          "required": true,
+          "severity": "must",
+          "current_status": "已有",
+          "trigger": "0 节点",
+          "design_description": "已有 Empty + 导入 CTA",
+          "fallback_behavior": "导入订阅",
+          "related": "REQ-011"
+        },
+        {
+          "state_type": "empty-search",
+          "category": "空状态",
+          "required": true,
+          "severity": "must",
+          "current_status": "已有",
+          "trigger": "搜索无结果",
+          "design_description": "已有「没有符合条件的」；文案要区分搜索与筛选",
+          "fallback_behavior": "清除关键词",
+          "related": "REQ-011"
+        },
+        {
+          "state_type": "loading-initial",
+          "category": "加载状态",
+          "required": true,
+          "severity": "must",
+          "current_status": "缺",
+          "trigger": "首屏读 49 个节点",
+          "design_description": "表格加骨架行（5 行占位），不要白屏或空表一闪",
+          "fallback_behavior": "无",
+          "related": "check-6"
+        },
+        {
+          "state_type": "boundary-long-text",
+          "category": "边界数据",
+          "required": true,
+          "severity": "must",
+          "current_status": "部分",
+          "trigger": "节点名超长 / emoji 前缀",
+          "design_description": "名称列固定宽度 + 省略号 + 悬停 tooltip；不得撑破表格或产生横向滚动",
+          "fallback_behavior": "悬停看全名",
+          "related": "REQ-011"
+        },
+        {
+          "state_type": "boundary-null",
+          "category": "边界数据",
+          "required": true,
+          "severity": "must",
+          "current_status": "部分",
+          "trigger": "出口 IP 未知 / 纯净分为 null",
+          "design_description": "已有「—」；缺的是必须同时说明原因（\"未取到出口 IP\"），且这类节点不参与推荐排序也不显示 0 分",
+          "fallback_behavior": "→ 详情看原因",
+          "related": "REQ-004 / REQ-005"
+        },
+        {
+          "state_type": "error-validation",
+          "category": "错误状态",
+          "required": false,
+          "severity": "should",
+          "current_status": "缺",
+          "trigger": "INVALID 节点（缺必填字段）",
+          "design_description": "状态列显示「无效」+ 悬停给出缺失字段名；这类节点不进检查候选，勾选时提示",
+          "fallback_behavior": "→ 详情 · 原始节点",
+          "related": "REQ-001"
+        },
+        {
+          "state_type": "loading-submit",
+          "category": "加载状态",
+          "required": true,
+          "severity": "must",
+          "current_status": "缺",
+          "trigger": "批量检查 / 批量导出",
+          "design_description": "按钮 loading + 禁重复点；0 选中时禁用并提示「请先选择节点」（不得 0 选中还提示成功）",
+          "fallback_behavior": "改选节点",
+          "related": "check-1 / REQ-011"
+        }
+      ]
+    },
+    {
+      "screen": "节点详情抽屉",
+      "screen_id": "page-node-detail",
+      "states": [
+        {
+          "state_type": "loading-initial",
+          "category": "加载状态",
+          "required": true,
+          "severity": "must",
+          "current_status": "缺",
+          "trigger": "打开抽屉拉详情",
+          "design_description": "抽屉内四个 Tab 各给骨架；不要空白抽屉",
+          "fallback_behavior": "无",
+          "related": "check-6"
+        },
+        {
+          "state_type": "boundary-null",
+          "category": "边界数据",
+          "required": true,
+          "severity": "must",
+          "current_status": "部分",
+          "trigger": "IP_UNKNOWN 时看纯净度 Tab",
+          "design_description": "必须显示「未取到出口 IP，无法计算纯净分」+ 原因 + 「重新探测」，绝不能显示 0 分或空图表",
+          "fallback_behavior": "重新探测",
+          "related": "REQ-004"
+        },
+        {
+          "state_type": "empty-collection",
+          "category": "空状态",
+          "required": true,
+          "severity": "must",
+          "current_status": "缺",
+          "trigger": "延迟趋势 Tab 无历史（新导入节点）",
+          "design_description": "现状无空态分支；应显示「还没有历史数据，跑一次检查后这里会有曲线」+「现在检查该节点」",
+          "fallback_behavior": "检查该节点",
+          "related": "REQ-012 / story-6"
+        },
+        {
+          "state_type": "permission-read-only",
+          "category": "权限状态",
+          "required": true,
+          "severity": "must",
+          "current_status": "已有",
+          "trigger": "原始节点 Tab 含密码",
+          "design_description": "密码显示为脱敏形态；复制前确认环境",
+          "fallback_behavior": "复制（确认后）",
+          "related": "REQ-022"
+        },
+        {
+          "state_type": "error-not-found",
+          "category": "错误状态",
+          "required": false,
+          "severity": "should",
+          "current_status": "缺",
+          "trigger": "节点已被订阅更新归档",
+          "design_description": "抽屉顶部标「该节点已从订阅中移除（归档）」，历史结果仍看得到，但禁用「检查该节点」",
+          "fallback_behavior": "→ 订阅管理",
+          "related": "REQ-001 diff 规则"
+        },
+        {
+          "state_type": "boundary-long-text",
+          "category": "边界数据",
+          "required": false,
+          "severity": "should",
+          "current_status": "已有",
+          "trigger": "原始 JSON 很长",
+          "design_description": "代码块内滚动，不撑破抽屉",
+          "fallback_behavior": "横向滚动",
+          "related": "REQ-011"
+        }
+      ]
+    },
+    {
+      "screen": "订阅导入弹窗",
+      "screen_id": "SubscriptionModal",
+      "states": [
+        {
+          "state_type": "loading-submit",
+          "category": "加载状态",
+          "required": true,
+          "severity": "must",
+          "current_status": "部分",
+          "trigger": "拉取订阅中",
+          "design_description": "按钮 loading + 禁重复提交；超过 8 秒给「网络较慢，可取消或改用本地文件」",
+          "fallback_behavior": "取消 / 改用本地文件",
+          "related": "REQ-001"
+        },
+        {
+          "state_type": "error-network",
+          "category": "错误状态",
+          "required": true,
+          "severity": "must",
+          "current_status": "缺",
+          "trigger": "URL 超时 / 非 200 / 返回内容解析失败",
+          "design_description": "三种必须给三条不同文案与出口：超时→「订阅源没响应，可重试或改用本地文件」；非 200→「订阅源返回异常（含状态码），若需登录请在浏览器打开一次再试」；解析失败→「拿不到可解析的节点，确认链接是否为订阅地址而非机场官网」",
+          "fallback_behavior": "重试 · 改用本地文件 · 粘贴内容",
+          "related": "REQ-001 / check-6"
+        },
+        {
+          "state_type": "error-validation",
+          "category": "错误状态",
+          "required": true,
+          "severity": "must",
+          "current_status": "部分",
+          "trigger": "URL 为空 / 非法格式",
+          "design_description": "行内标红并聚焦，不等提交后 toast",
+          "fallback_behavior": "改输入",
+          "related": "REQ-001"
+        },
+        {
+          "state_type": "boundary-zero",
+          "category": "边界数据",
+          "required": true,
+          "severity": "must",
+          "current_status": "缺",
+          "trigger": "解析成功但 0 个节点",
+          "design_description": "明确说「订阅源可访问，但里面没有可解析的节点（可能是分组页或需要登录）」，不要静默导入 0 个",
+          "fallback_behavior": "粘贴内容 · 换源",
+          "related": "REQ-001"
+        },
+        {
+          "state_type": "boundary-extreme",
+          "category": "边界数据",
+          "required": false,
+          "severity": "should",
+          "current_status": "缺",
+          "trigger": "超大订阅（>500 节点）或超长 URL",
+          "design_description": "提示节点数超预期并确认；URL 输入框保留完整值可滚动，显示时脱敏 token",
+          "fallback_behavior": "确认导入",
+          "related": "REQ-001"
+        },
+        {
+          "state_type": "permission-read-only",
+          "category": "权限状态",
+          "required": false,
+          "severity": "should",
+          "current_status": "已有",
+          "trigger": "含 token 的 URL",
+          "design_description": "列表与日志中脱敏为 token=dem****8f2a；复制时确认环境",
+          "fallback_behavior": "复制完整值",
+          "related": "REQ-022"
+        }
+      ]
+    },
+    {
+      "screen": "设置 · 订阅管理",
+      "screen_id": "page-settings-subscriptions",
+      "states": [
+        {
+          "state_type": "empty-first-time",
+          "category": "空状态",
+          "required": true,
+          "severity": "must",
+          "current_status": "缺",
+          "trigger": "0 条订阅",
+          "design_description": "该页无 Empty 分支（现状是空表格）；应给「还没有订阅，先导入」并复用导入弹窗",
+          "fallback_behavior": "新增订阅",
+          "related": "REQ-002"
+        },
+        {
+          "state_type": "error-server",
+          "category": "错误状态",
+          "required": true,
+          "severity": "must",
+          "current_status": "部分",
+          "trigger": "连续 3 次拉取失败",
+          "design_description": "行内标红「拉取失败 · 3 次」+ 最后一次原因 + 「立即重试」；不影响其他订阅与检查任务",
+          "fallback_behavior": "重试 · 编辑地址",
+          "related": "REQ-002 / §3.10"
+        },
+        {
+          "state_type": "loading-refresh",
+          "category": "加载状态",
+          "required": true,
+          "severity": "must",
+          "current_status": "已有",
+          "trigger": "点「立即更新」",
+          "design_description": "该行按钮 loading 且不可重复触发；完成后「上次更新」变「刚刚」",
+          "fallback_behavior": "无",
+          "related": "REQ-002"
+        },
+        {
+          "state_type": "boundary-null",
+          "category": "边界数据",
+          "required": false,
+          "severity": "should",
+          "current_status": "已有",
+          "trigger": "订阅被停用",
+          "design_description": "下次更新显示「—」，行加「已停用」标签",
+          "fallback_behavior": "启用",
+          "related": "REQ-002"
+        },
+        {
+          "state_type": "permission-confirm",
+          "category": "权限状态",
+          "required": true,
+          "severity": "must",
+          "current_status": "已有",
+          "trigger": "删除订阅",
+          "design_description": "二次确认并写明「该订阅下的节点会一并从节点管理移除」；删最后一条后统计归零并显示导入引导",
+          "fallback_behavior": "确认 / 取消",
+          "related": "REQ-002"
+        }
+      ]
+    },
+    {
+      "screen": "配置导出 · 快速导出",
+      "screen_id": "page-export",
+      "states": [
+        {
+          "state_type": "empty-collection",
+          "category": "空状态",
+          "required": true,
+          "severity": "must",
+          "current_status": "已有",
+          "trigger": "已选 0 个节点",
+          "design_description": "已有「尚未选择节点」+ 提示点上方预设",
+          "fallback_behavior": "用预设 / 去候选勾选",
+          "related": "story-10 / REQ-014"
+        },
+        {
+          "state_type": "error-validation",
+          "category": "错误状态",
+          "required": true,
+          "severity": "must",
+          "current_status": "已有",
+          "trigger": "空选集点校验 / 校验失败",
+          "design_description": "校验为状态机（未校验 / 校验中 / 通过 · 时间 / 失败）；空选集阻止并给行内提示，不得显示通过",
+          "fallback_behavior": "改选后重校",
+          "related": "story-12 / check-8"
+        },
+        {
+          "state_type": "error-server",
+          "category": "错误状态",
+          "required": true,
+          "severity": "must",
+          "current_status": "缺",
+          "trigger": "校验时本地内核缺失或校验不通过",
+          "design_description": "mihomo -t 依赖内核：内核缺失时必须说「本机没有可用的 mihomo，无法做语法校验」并给「跳过校验直接下载（不推荐）」与「去运行参数配置内核」两条出口，不能静默显示通过",
+          "fallback_behavior": "跳过 / 去配置",
+          "related": "REQ-014 / REQ-003"
+        },
+        {
+          "state_type": "permission-read-only",
+          "category": "权限状态",
+          "required": true,
+          "severity": "must",
+          "current_status": "已有",
+          "trigger": "关闭凭据占位",
+          "design_description": "预览头部与 YAML 注释同步变「含真实凭据」，即时警告",
+          "fallback_behavior": "重新开启占位",
+          "related": "story-13 / REQ-022"
+        },
+        {
+          "state_type": "boundary-extreme",
+          "category": "边界数据",
+          "required": false,
+          "severity": "should",
+          "current_status": "缺",
+          "trigger": "49 个节点全选的 YAML",
+          "design_description": "代码区固定高度内滚动 + 行数统计；下载不因长度截断",
+          "fallback_behavior": "滚动 / 下载",
+          "related": "REQ-014"
+        },
+        {
+          "state_type": "loading-submit",
+          "category": "加载状态",
+          "required": true,
+          "severity": "must",
+          "current_status": "部分",
+          "trigger": "点下载 / 另存为",
+          "design_description": "按钮 loading；写盘失败（磁盘满 / 无权限）要给明确提示而不是静默",
+          "fallback_behavior": "重试 / 换位置",
+          "related": "REQ-014 / E-4"
+        }
+      ]
+    },
+    {
+      "screen": "配置导出 · 导出服务",
+      "screen_id": "page-export-service",
+      "states": [
+        {
+          "state_type": "error-server",
+          "category": "错误状态",
+          "required": true,
+          "severity": "must",
+          "current_status": "缺",
+          "trigger": "端口被占用",
+          "design_description": "按 Q-08 顺延启动成功，同时必须出现「订阅地址已变更，请重新分发给客户端」告警 + 「复制新地址」；缺这条就是静默失效",
+          "fallback_behavior": "复制新地址",
+          "related": "story-11 / Q-08"
+        },
+        {
+          "state_type": "loading-submit",
+          "category": "加载状态",
+          "required": true,
+          "severity": "must",
+          "current_status": "部分",
+          "trigger": "启动 / 停止服务",
+          "design_description": "按钮 loading 且禁重复点；Tab 标签状态点同步",
+          "fallback_behavior": "无",
+          "related": "REQ-015"
+        },
+        {
+          "state_type": "permission-not-authorized",
+          "category": "权限状态",
+          "required": true,
+          "severity": "must",
+          "current_status": "缺",
+          "trigger": "令牌被重置后旧地址被拉取",
+          "design_description": "拉取记录出现 401 条目并在服务卡片上提示「有 N 次拉取因令牌失效被拒绝」+ 时间，让用户知道该重发地址",
+          "fallback_behavior": "查看拉取记录",
+          "related": "REQ-015"
+        },
+        {
+          "state_type": "empty-collection",
+          "category": "空状态",
+          "required": false,
+          "severity": "should",
+          "current_status": "缺",
+          "trigger": "拉取记录为空",
+          "design_description": "显示「还没有客户端拉取过」+ 二维码与地址，不要空表格",
+          "fallback_behavior": "复制地址",
+          "related": "REQ-015"
+        },
+        {
+          "state_type": "boundary-null",
+          "category": "边界数据",
+          "required": true,
+          "severity": "must",
+          "current_status": "已有",
+          "trigger": "服务未启动",
+          "design_description": "二维码位置显示占位说明而非空图，地址栏只读展示",
+          "fallback_behavior": "启动服务",
+          "related": "REQ-015"
+        },
+        {
+          "state_type": "offline-no-network",
+          "category": "离线状态",
+          "required": false,
+          "severity": "should",
+          "current_status": "缺",
+          "trigger": "局域网访问关闭时从别的设备请求",
+          "design_description": "说明「当前只监听 127.0.0.1，其他设备取不到」+ 跳转设置 · 安全的入口",
+          "fallback_behavior": "→ 设置 · 安全",
+          "related": "REQ-015 / Q-17"
+        }
+      ]
+    },
+    {
+      "screen": "节点推荐",
+      "screen_id": "page-recommend",
+      "states": [
+        {
+          "state_type": "empty-collection",
+          "category": "空状态",
+          "required": true,
+          "severity": "must",
+          "current_status": "缺",
+          "trigger": "门槛下 0 个候选",
+          "design_description": "原型中「当前门槛下没有可用节点」与「放宽门槛」两处文案 0 次出现——现状是空列表。必须给空态 + 一键跳设置 · 评分与推荐",
+          "fallback_behavior": "放宽门槛 / 看未通过原因",
+          "related": "REQ-013 / story-5"
+        },
+        {
+          "state_type": "loading-initial",
+          "category": "加载状态",
+          "required": true,
+          "severity": "must",
+          "current_status": "缺",
+          "trigger": "首屏读推荐快照",
+          "design_description": "加骨架；无快照时显示「还没跑过检查」并引导发起",
+          "fallback_behavior": "→ 新建检查",
+          "related": "REQ-013"
+        },
+        {
+          "state_type": "error-not-found",
+          "category": "错误状态",
+          "required": false,
+          "severity": "should",
+          "current_status": "缺",
+          "trigger": "从未跑过检查 / 快照过期",
+          "design_description": "显示「推荐基于 X 月 X 日的检查，已过期」+「重新检查」，不显示陈旧 Top 3 冒充最新",
+          "fallback_behavior": "重新检查",
+          "related": "REQ-013"
+        },
+        {
+          "state_type": "boundary-null",
+          "category": "边界数据",
+          "required": true,
+          "severity": "must",
+          "current_status": "部分",
+          "trigger": "未测速节点的速度维度",
+          "design_description": "文案声明了权重回填（40/28/32）但计算未实现（check-13）；界面须显示\"速度未测，已按 X 分权重\"而不是静默按 0 计",
+          "fallback_behavior": "去测速 / 忽略",
+          "related": "check-13 / REQ-008"
+        },
+        {
+          "state_type": "boundary-long-text",
+          "category": "边界数据",
+          "required": false,
+          "severity": "should",
+          "current_status": "缺",
+          "trigger": "评分拆解四维文字",
+          "design_description": "拆解卡四维固定行高，长说明折行不撑破；Top 3 不足 3 个时不出现空位",
+          "fallback_behavior": "无",
+          "related": "REQ-013"
+        }
+      ]
+    }
+  ],
+  "cross_screen_components": [
+    {
+      "id": "global-banner",
+      "label": "全站顶部提示条",
+      "current_status": "缺",
+      "variants": [
+        {
+          "trigger": "SSE 断开",
+          "copy": "连接中断，正在重连",
+          "exit": "自动重连；三次失败转错误态"
+        },
+        {
+          "trigger": "分发地址变更（Q-08 顺延）",
+          "copy": "订阅地址已变更，请重新分发给客户端",
+          "exit": "复制新地址"
+        },
+        {
+          "trigger": "任务被中止",
+          "copy": "任务已中止，结果不完整",
+          "exit": "重新发起"
+        },
+        {
+          "trigger": "内核校验不过（降级只读）",
+          "copy": "内核未通过校验，检测暂不可用（仍可浏览数据）",
+          "exit": "去运行参数修复"
+        }
+      ]
+    }
+  ],
+  "loading_tier_rule": {
+    "lt_1s": "不提示",
+    "1_3s": "Skeleton",
+    "3_10s": "进度 + 预估剩余",
+    "gt_10s": "提示 + 重试或取消"
+  },
+  "not_applicable": {
+    "permission-anonymous": "单机单用户，无账号体系",
+    "permission-tier-limited": "无付费分层",
+    "offline-partial-sync": "无离线编辑与回同步",
+    "mobile_pull_to_refresh": "桌面应用"
+  },
+  "critical_missing": [
+    {
+      "screen": "启动加载页",
+      "state_type": "offline-no-network",
+      "severity": "medium",
+      "why": "本机无外网"
+    },
+    {
+      "screen": "失败页（后端 / 内核两个变体）",
+      "state_type": "permission-read-only",
+      "severity": "blocker",
+      "why": "用户点「仍然浏览数据」"
+    },
+    {
+      "screen": "失败页（后端 / 内核两个变体）",
+      "state_type": "error-not-found",
+      "severity": "medium",
+      "why": "日志目录不存在或无权限"
+    },
+    {
+      "screen": "macOS 拦截提示",
+      "state_type": "boundary-repeat",
+      "severity": "medium",
+      "why": "每次重新下载后再次被拦"
+    },
+    {
+      "screen": "macOS 拦截提示",
+      "state_type": "error-not-found",
+      "severity": "medium",
+      "why": "系统设置里看不到「仍要打开」按钮"
+    },
+    {
+      "screen": "菜单栏菜单",
+      "state_type": "error-network",
+      "severity": "blocker",
+      "why": "SSE 断开时打开菜单"
+    },
+    {
+      "screen": "菜单栏菜单",
+      "state_type": "boundary-long-text",
+      "severity": "major",
+      "why": "节点名很长（如「🇭🇰 香港 02 专线 BGP 双向 03」）"
+    },
+    {
+      "screen": "概览 + 首检引导遮罩（F13 · Q-30）",
+      "state_type": "empty-first-time",
+      "severity": "blocker",
+      "why": "全新安装、无任何订阅"
+    },
+    {
+      "screen": "概览 + 首检引导遮罩（F13 · Q-30）",
+      "state_type": "loading-initial",
+      "severity": "blocker",
+      "why": "刷新当前数据 / 首屏读本地库"
+    },
+    {
+      "screen": "概览 + 首检引导遮罩（F13 · Q-30）",
+      "state_type": "error-network",
+      "severity": "blocker",
+      "why": "刷新时本地服务无响应"
+    },
+    {
+      "screen": "概览 + 首检引导遮罩（F13 · Q-30）",
+      "state_type": "boundary-zero",
+      "severity": "medium",
+      "why": "有订阅但 0 个可用节点（全部 INVALID）"
+    },
+    {
+      "screen": "概览 + 首检引导遮罩（F13 · Q-30）",
+      "state_type": "loading-submit",
+      "severity": "major",
+      "why": "遮罩第 2 步点「开始检查」"
+    },
+    {
+      "screen": "新建检查弹窗",
+      "state_type": "offline-no-network",
+      "severity": "blocker",
+      "why": "本机无外网时开跑"
+    },
+    {
+      "screen": "新建检查弹窗",
+      "state_type": "error-rate-limit",
+      "severity": "medium",
+      "why": "外部画像接口配额耗尽"
+    },
+    {
+      "screen": "新建检查弹窗",
+      "state_type": "boundary-zero",
+      "severity": "medium",
+      "why": "无可用节点时打开弹窗"
+    },
+    {
+      "screen": "检查任务 · 运行卡",
+      "state_type": "error-network",
+      "severity": "blocker",
+      "why": "SSE 连接中断"
+    },
+    {
+      "screen": "检查任务 · 运行卡",
+      "state_type": "boundary-overflow",
+      "severity": "medium",
+      "why": "日志行数无上限（49 节点 × 多项检查）"
+    },
+    {
+      "screen": "检查任务 · 运行卡",
+      "state_type": "loading-refresh",
+      "severity": "medium",
+      "why": "从其他页切回本页"
+    },
+    {
+      "screen": "单次检查报告",
+      "state_type": "error-network",
+      "severity": "medium",
+      "why": "报告读取时本地服务不可用"
+    },
+    {
+      "screen": "单次检查报告",
+      "state_type": "permission-read-only",
+      "severity": "blocker",
+      "why": "任务被中止的报告"
+    },
+    {
+      "screen": "单次检查报告",
+      "state_type": "loading-fetch-more",
+      "severity": "medium",
+      "why": "切换查看其他历史报告"
+    },
+    {
+      "screen": "节点管理",
+      "state_type": "loading-initial",
+      "severity": "blocker",
+      "why": "首屏读 49 个节点"
+    },
+    {
+      "screen": "节点管理",
+      "state_type": "error-validation",
+      "severity": "medium",
+      "why": "INVALID 节点（缺必填字段）"
+    },
+    {
+      "screen": "节点管理",
+      "state_type": "loading-submit",
+      "severity": "major",
+      "why": "批量检查 / 批量导出"
+    },
+    {
+      "screen": "节点详情抽屉",
+      "state_type": "loading-initial",
+      "severity": "blocker",
+      "why": "打开抽屉拉详情"
+    },
+    {
+      "screen": "节点详情抽屉",
+      "state_type": "empty-collection",
+      "severity": "major",
+      "why": "延迟趋势 Tab 无历史（新导入节点）"
+    },
+    {
+      "screen": "节点详情抽屉",
+      "state_type": "error-not-found",
+      "severity": "medium",
+      "why": "节点已被订阅更新归档"
+    },
+    {
+      "screen": "订阅导入弹窗",
+      "state_type": "error-network",
+      "severity": "blocker",
+      "why": "URL 超时 / 非 200 / 返回内容解析失败"
+    },
+    {
+      "screen": "订阅导入弹窗",
+      "state_type": "boundary-zero",
+      "severity": "major",
+      "why": "解析成功但 0 个节点"
+    },
+    {
+      "screen": "订阅导入弹窗",
+      "state_type": "boundary-extreme",
+      "severity": "medium",
+      "why": "超大订阅（>500 节点）或超长 URL"
+    },
+    {
+      "screen": "设置 · 订阅管理",
+      "state_type": "empty-first-time",
+      "severity": "blocker",
+      "why": "0 条订阅"
+    },
+    {
+      "screen": "配置导出 · 快速导出",
+      "state_type": "error-server",
+      "severity": "blocker",
+      "why": "校验时本地内核缺失或校验不通过"
+    },
+    {
+      "screen": "配置导出 · 快速导出",
+      "state_type": "boundary-extreme",
+      "severity": "medium",
+      "why": "49 个节点全选的 YAML"
+    },
+    {
+      "screen": "配置导出 · 导出服务",
+      "state_type": "error-server",
+      "severity": "blocker",
+      "why": "端口被占用"
+    },
+    {
+      "screen": "配置导出 · 导出服务",
+      "state_type": "permission-not-authorized",
+      "severity": "major",
+      "why": "令牌被重置后旧地址被拉取"
+    },
+    {
+      "screen": "配置导出 · 导出服务",
+      "state_type": "empty-collection",
+      "severity": "medium",
+      "why": "拉取记录为空"
+    },
+    {
+      "screen": "配置导出 · 导出服务",
+      "state_type": "offline-no-network",
+      "severity": "medium",
+      "why": "局域网访问关闭时从别的设备请求"
+    },
+    {
+      "screen": "节点推荐",
+      "state_type": "empty-collection",
+      "severity": "major",
+      "why": "门槛下 0 个候选"
+    },
+    {
+      "screen": "节点推荐",
+      "state_type": "loading-initial",
+      "severity": "blocker",
+      "why": "首屏读推荐快照"
+    },
+    {
+      "screen": "节点推荐",
+      "state_type": "error-not-found",
+      "severity": "medium",
+      "why": "从未跑过检查 / 快照过期"
+    },
+    {
+      "screen": "节点推荐",
+      "state_type": "boundary-long-text",
+      "severity": "medium",
+      "why": "评分拆解四维文字"
+    }
+  ],
+  "fix_order": [
+    "【已定规格 2026-10-30 · Q-20】补四件全站性事：加载态分级规则 / 顶部提示条四变体 / 错误页四段模板 / 空态壳（覆盖 41 条缺失中的 30 条，映射见 coverage.shared_spec_coverage）——规格见 PRD REQ-024，原型样张仍缺",
+    "补四条会产出错误结论的：无外网提示 / 中止报告分母 / IP_UNKNOWN 不给 0 分 / 推荐 0 候选不给空列表",
+    "补三条与刚拍板绑定的：地址变更告警 / 内核缺失时校验出口 / 降级只读态",
+    "v1.1：Medium 全部 + 日志行数上限 + 报告切换骨架"
+  ],
+  "deferred_screens": [
+    "趋势分析",
+    "导出历史",
+    "设置 · 运行参数",
+    "设置 · 检查端点",
+    "设置 · 评分与推荐",
+    "设置 · 缓存与数据",
+    "设置 · 安全",
+    "分发订阅端点",
+    "更新提示条"
+  ],
+  "coverage": {
+    "total_screens": 15,
+    "total_states_planned": 82,
+    "by_category": {
+      "加载状态": {
+        "states": 18,
+        "must": 15,
+        "missing": 8
+      },
+      "错误状态": {
+        "states": 23,
+        "must": 16,
+        "missing": 13
+      },
+      "离线状态": {
+        "states": 3,
+        "must": 1,
+        "missing": 3
+      },
+      "权限状态": {
+        "states": 9,
+        "must": 8,
+        "missing": 3
+      },
+      "边界数据": {
+        "states": 20,
+        "must": 10,
+        "missing": 9
+      },
+      "空状态": {
+        "states": 9,
+        "must": 8,
+        "missing": 5
+      }
+    },
+    "must": 58,
+    "should": 24,
+    "status_missing": 41,
+    "critical_missing": [
+      "失败页（后端 / 内核两个变体） · permission-read-only",
+      "菜单栏菜单 · error-network",
+      "概览 + 首检引导遮罩（F13 · Q-30） · empty-first-time",
+      "概览 + 首检引导遮罩（F13 · Q-30） · loading-initial",
+      "概览 + 首检引导遮罩（F13 · Q-30） · error-network",
+      "新建检查弹窗 · offline-no-network",
+      "检查任务 · 运行卡 · error-network",
+      "单次检查报告 · permission-read-only",
+      "节点管理 · loading-initial",
+      "节点详情抽屉 · loading-initial",
+      "订阅导入弹窗 · error-network",
+      "设置 · 订阅管理 · empty-first-time",
+      "配置导出 · 快速导出 · error-server",
+      "配置导出 · 导出服务 · error-server",
+      "节点推荐 · loading-initial",
+      "菜单栏菜单 · boundary-long-text",
+      "概览 + 首检引导遮罩（F13 · Q-30） · loading-submit",
+      "节点管理 · loading-submit",
+      "节点详情抽屉 · empty-collection",
+      "订阅导入弹窗 · boundary-zero",
+      "配置导出 · 导出服务 · permission-not-authorized",
+      "节点推荐 · empty-collection"
+    ],
+    "shared_spec_coverage": {
+      "加载态分级规则（loading-initial/refresh/fetch-more/submit）": 8,
+      "顶部提示条（error-network/offline-no-network）": 8,
+      "错误页四段模板（error-server/validation/not-found/permission + 降级只读）": 9,
+      "空态壳（empty-first-time/collection/search/filter）": 5,
+      "逐屏边界细节（boundary-* / permission-confirm / rate-limit）": 11,
+      "method": "按 edge.json states_matrix 中 current_status=缺 的 41 条逐类型计数后归类，映射已公布可复算",
+      "superseded_estimates": [
+        "26（估）",
+        "24（估）"
+      ]
+    }
+  },
+  "ask2_resolution": {
+    "decided_at": "2026-10-30",
+    "source": "pitch Ask 2 / PRD Q-20",
+    "ruling": "四件全站性基线全部写成规格并新增 PRD REQ-024；15 条 blocker 状态全进 MVP 必做，其余 26 条留 v1.1",
+    "deviated_from_recommendation": true,
+    "original_recommendation": "只定义三件全站性规格，15 条 blocker 中 4 条推给 v1.1",
+    "specs_published_to": [
+      "01-需求分析/需求文档/ipcheck-desktop.md#REQ-024",
+      "01-需求分析/IP节点批量检测方案.md#F14 / §3.13"
+    ],
+    "blockers_into_mvp": 15,
+    "states_left_to_v1_1": 26
+  },
+  "shared_state_specs": {
+    "loading_tier": {
+      "lt_1s": "不提示",
+      "1_3s": "Skeleton",
+      "3_10s": "进度 + 预估剩余",
+      "gt_10s": "提示 + 重试或取消"
+    },
+    "global_banner_variants": [
+      "SSE 断开",
+      "分发地址变更（Q-08 顺延）",
+      "任务被中止",
+      "内核校验不过（降级只读）"
+    ],
+    "error_page_sections": [
+      "标题（≤12 字，无错误码）",
+      "原因（指到具体环节）",
+      "下一步（唯一主按钮）",
+      "辅助入口（日志 / 已知问题 / 仍然浏览数据）"
+    ],
+    "empty_shell_variants": [
+      "empty-first-time",
+      "empty-collection",
+      "empty-search",
+      "empty-filter"
+    ],
+    "per_screen_details_required": [
+      "订阅导入三失败文案",
+      "中止报告 KPI 分母用实际完成数",
+      "IP_UNKNOWN 不参与纯净分平均"
+    ],
+    "new_components": [
+      "GlobalBanner",
+      "ErrorPage",
+      "EmptyShell",
+      "SkeletonBlock"
+    ]
+  },
+  "updated_at": "2026-10-31T02:19:31+08:00",
+  "ask5_resolution": {
+    "decided_at": "2026-10-30",
+    "source": "pitch Ask 5 / PRD Q-24",
+    "ruling": "「仍然浏览数据」按钮保留，不砍；降级只读态行为按 PRD REQ-024 规格 3 执行",
+    "behavior_locked": [
+      "顶部常驻提示条变体 4，切页不清除，直到内核校验通过或应用重启",
+      "「新建检查」与所有「发起检测」类动作禁用并给悬停说明",
+      "订阅 / 节点 / 历史 / 推荐 / 导出完整可读可导出"
+    ],
+    "affected_state": "失败页（后端 / 内核两个变体） · permission-read-only"
+  },
+  "remediation_2026_10_30": {
+    "shared_specs_implemented": true,
+    "sample_page": "03-原型开发/ipcheck-panel.html 侧栏「原型演示 · 状态样张」",
+    "components": [
+      "SkeletonBlock",
+      "GlobalBanner + BannerStack（叠放按 priority）",
+      "ErrorPage",
+      "EmptyShell",
+      "FirstRunOverlay + FRPanel（整窗遮罩，Q-30）+ FirstRunEntry（跳过后的概览入口）",
+      "UpdateBar"
+    ],
+    "blockers_now_covered": 13,
+    "blockers_partial": 2,
+    "detail": "15 条 blocker 中 13 条已在原型可复现；2 条部分（产品页降级只读联动、导出侧端口占用提示）。四个新组件的样张已在产品页真实挂载，不再只有演示页。"
+  },
+  "first_run_2026_10_31": {
+    "shape": "首次启动且 0 订阅 → 整窗遮罩（背景 inert，看不见也用不了其他功能）",
+    "states_in_specimen": [
+      "第 1 步 导入",
+      "导入失败×3（超时 / 非 200 / 解析）",
+      "第 2 步 范围与检查项",
+      "改范围后预估重算",
+      "勾选测速",
+      "检查中",
+      "中止停留",
+      "内核不可用",
+      "第 3 步 Top3",
+      "0 候选放宽门槛",
+      "已跳过（概览入口条）",
+      "不再提示"
+    ],
+    "note": "「首次无数据」的页面级空态退到第二线：0 订阅时先被遮罩接管，只有跳过 / 不再提示 / 已完成后才会看到概览空态"
+  },
+  "edge_matrix_renamed": {
+    "from": "概览 + 首检引导条",
+    "to": "概览 + 首检引导遮罩（F13 · Q-30）",
+    "renamed": 10,
+    "at": "2026-10-31"
+  },
+  "q33_note": "2026-10-31 Q-33：支持范围 768–1440。<768 的卡片降级条目作废、保留为记录；表格在所有支持宽度下都是表格。"
+}

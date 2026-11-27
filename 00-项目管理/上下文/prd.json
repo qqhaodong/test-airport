@@ -1,0 +1,220 @@
+{
+  "skill": "prd",
+  "generated_at": "2026-10-30T20:25:00+08:00",
+  "project_name": "IPCheck 节点体检台",
+  "direction": "跨平台桌面应用（macOS · Windows）",
+  "prd_file": "01-需求分析/需求文档/ipcheck-desktop.md",
+  "sections_summary": {
+    "summary": "把已确认的节点体检台原型做成 macOS 一支的标准安装包桌面应用（Windows 未列入任何版本，Q-23）：导入订阅后为每个节点起独立测试端口，判定出口 IP、AI 可用性与纯净度，按全局门槛给出推荐并支持文件导出或订阅地址分发；成功标志是用户装完 10 分钟内跑完一次检查并拿到至少 1 个可直接使用的节点。",
+    "primary_persona": "老周（35 岁后端工程师，自购机场订阅，Apple Silicon MacBook，主力机跑 mihomo / Clash Verge）",
+    "secondary_persona": "小林（5 人工作室网络负责人，Windows 11，替团队维护出口）",
+    "product_goal": "让只有订阅 URL 的人在自己电脑上得到可验证、可复用、可持续更新的「哪个节点真的能用」结论，并直接交给代理客户端使用。",
+    "success_metrics": [
+      {
+        "metric": "首检完成率（导入→跑完检查→打开推荐）",
+        "target": "≥ 60% 安装设备",
+        "timeframe": "30 天"
+      },
+      {
+        "metric": "首次可用时间（启动到出现首个推荐候选）",
+        "target": "≤ 10 分钟（中位数）",
+        "timeframe": "30 天"
+      },
+      {
+        "metric": "推荐采纳率（导出/分发节点来自候选的占比）",
+        "target": "≥ 70%",
+        "timeframe": "60 天"
+      },
+      {
+        "metric": "缓存命中带来的外部画像调用下降",
+        "target": "≥ 80%",
+        "timeframe": "每次运行"
+      },
+      {
+        "metric": "周活跃检查次数 / 设备",
+        "target": "≥ 1.5 次",
+        "timeframe": "60 天"
+      },
+      {
+        "metric": "分发服务使用率",
+        "target": "≥ 25% 设备",
+        "timeframe": "90 天"
+      }
+    ],
+    "anti_metrics": [
+      "检查次数与检查项数量的最大化（流量与免费 API 配额代价）",
+      "任何远端遥测与行为埋点（与「凭据与数据不出本机」冲突）",
+      "节点数 / 订阅数增长（拉长单次检查时间）"
+    ],
+    "feature_count": 22,
+    "in_scope_features": [
+      "REQ-001 订阅导入与多协议解析",
+      "REQ-002 订阅地址管理",
+      "REQ-003 测试代理工厂（独立 mihomo 实例与端口池）",
+      "REQ-004 出口 IP 探测与漂移",
+      "REQ-005 IP 画像与纯净度评分",
+      "REQ-006 AI 服务矩阵检测",
+      "REQ-007 流媒体地区级可用性",
+      "REQ-008 下载测速",
+      "REQ-009 任务队列、SSE 进度与中止",
+      "REQ-010 单次检查多维报告",
+      "REQ-011 节点管理与详情",
+      "REQ-012 趋势分析",
+      "REQ-013 推荐评分与全局门槛",
+      "REQ-014 配置导出（三 Tab + 双栏节点选择）",
+      "REQ-015 配置分发服务",
+      "REQ-016 定时任务",
+      "REQ-017 设置中心（7 Tab）",
+      "REQ-018 全局导航与悬浮新建检查",
+      "REQ-019 跨平台桌面应用打包与安装（macOS · Windows）",
+      "REQ-020 数据目录、备份与迁移",
+      "REQ-021 自动更新",
+      "REQ-022 安全与凭据处理"
+    ],
+    "out_of_scope_features": [
+      "账号级流媒体解锁判定",
+      "带宽质量分析（抖动 / 丢包）",
+      "多用户与权限体系",
+      "Linux 与移动端包",
+      "Microsoft Store / Mac App Store 分发",
+      "系统代理接管与 TUN 模式",
+      "云同步与多设备合并",
+      "命令面板与全局搜索",
+      "多套门槛预设",
+      "分发服务 HTTPS 与多令牌",
+      "节点备注与标签体系",
+      "配置写回用户主配置"
+    ],
+    "critical_assumption": "用户相信面板给出的「可用 / 区域受限」判定，并愿意据此固定主力节点；若不信，检测引擎的投入无法转化为价值。",
+    "mvp_stories": [
+      "REQ-019",
+      "REQ-001",
+      "REQ-003",
+      "REQ-004",
+      "REQ-006",
+      "REQ-009",
+      "REQ-013",
+      "REQ-010",
+      "REQ-014",
+      "REQ-022"
+    ],
+    "release_order": "打包骨架 → 导入/实例/出口IP/AI判定/进度（关键假设闭环）→ 门槛与报告 → 导出与凭据 → 订阅与节点与设置 → 分发/定时/迁移/更新 → 纯净度/流媒体/测速/趋势 → 导航与可访问性债务收口",
+    "success_metrics_note": "Q-03 拍板不设度量：本节数值在 PRD §4.2 已降级为「设计参考值」，不构成发布后的观察计划或验收门槛",
+    "new_requirements_since_v1.0": [
+      "REQ-023 首检引导（Q-16）",
+      "REQ-024 全站状态基线四件套（Q-20）"
+    ]
+  },
+  "source_skills": {
+    "brief": false,
+    "stories": false,
+    "sitemap": false,
+    "flow_web": false,
+    "flow_mobile": false,
+    "frame": false,
+    "scope": false,
+    "check": true,
+    "qa": true,
+    "retro": true,
+    "spec_document": true,
+    "prototype": true
+  },
+  "thin_sections": [
+    "Section 2 Background（缺 brief / frame，why_now 由方案文档与推断合成）",
+    "Section 3 Personas（无上游 persona 产出，人物为推断，未经真实用户验证）",
+    "Section 5 Value Proposition（缺 competitive_landscape 调研，对手判断为推断）"
+  ],
+  "stats": {
+    "prd_lines": 1456,
+    "req_count": 25,
+    "ac_count": 150,
+    "decision_count": 33,
+    "anchor_refs": 203,
+    "anchor_groups": 126,
+    "prototype_lines": 5616,
+    "spec_version": "v12",
+    "updated_at": "2026-10-31",
+    "prd_version": "v1.9"
+  },
+  "design_assets": {
+    "prototype": "03-原型开发/ipcheck-panel.html",
+    "prototype_lines": 5616,
+    "spec": "01-需求分析/IP节点批量检测方案.md",
+    "tsx_files": "无——原型为单文件 HTML + 内联 JSX，未做组件拆分；工程实现按方案 §9 目录重建组件树，PRD 附录 C 列出每个组件的行号规格来源",
+    "prototype_note": "原型已含「壳层界面」样张页（启动 5 态 / 错误页 2 态 / 菜单栏 3 态 / 退出确认，侧栏「原型演示」分组）；图表 5 处缺陷已按 Q-21 当场修复；支持范围 768–1440（Q-33），低于 768 只出现整页横向滚动；壳层样张 7 个面于 2026-10-31 做过真键盘 + 无障碍树验证（读屏语义与焦点归位），真实 Electron 壳与 VoiceOver 未跑"
+  },
+  "revision": "v1.9",
+  "updated_at": "2026-10-31T20:22:13+08:00",
+  "platform_scope": "macOS 一支（arm64 + x86_64）；Windows 未列入任何版本（Q-23 取代 Q-17），仅保留架构不提死约束",
+  "assumption_verification": "不验证（Q-03 不设度量 + Q-22 删除自用记录钩子）；替代为结论可自证",
+  "remediation": {
+    "done_at": "2026-10-30",
+    "ledger": "36 项复核：25 已修复 / 3 部分修复 / 1 仍存在 / 其余保持",
+    "a11y_measured": {
+      "muted_text_contrast": "4.76:1 (AA)",
+      "primary_button_contrast": "6.16:1 (AA)",
+      "stat_cards_keyboard": true,
+      "table_empty_zh": true
+    },
+    "still_open": [
+      "check-27 检查项不影响模拟结果",
+      "check-26 导出侧端口占用顺延提示",
+      "check-28 运行卡缺排队位置与当前节点",
+      "check-20 字号与行高未做成 token",
+      "qa-12 圆点直径等非间距值",
+      "产品页的降级只读联动（degraded 状态已建，未接真实失败路径）",
+      "768 档已实测无页面级横向溢出，但未逐屏人眼核对（390 已随 Q-33 出支持范围）"
+    ]
+  },
+  "new_req": {
+    "id": "REQ-025",
+    "title": "无障碍交付基线（WCAG 2.1：Level A 达成，AA 差 2 条）",
+    "priority": "P0",
+    "source": "access.json + Q-29"
+  },
+  "req_023_reshape": {
+    "decision": "Q-30 / Q-31",
+    "supersedes": "Q-16 的形态结论（新增本需求并并入 MVP 仍有效）",
+    "from": "概览顶部三步引导条",
+    "to": "首次启动 0 订阅时整窗遮罩，三步在卡内做完；跳过后概览留入口 + 设置可重开",
+    "specimen": [
+      "FirstRunOverlay",
+      "FRPanel",
+      "FirstRunEntry",
+      "IMPORT_FAILS",
+      "frEstimate",
+      "addSubscription"
+    ]
+  },
+  "req_013_rule_2026_10_31": {
+    "change": "取消推荐结果的地区去重（Q-32）",
+    "before": "范本 pickTop3 内硬编码「同一地区最多入选 1 个」，两份文档均未写此规则",
+    "after": "凡通过硬门槛的节点全部入选；Top 3 = 综合分前 3 的展示位，可同地区占满；遮罩第三步候选数改用全部过门槛数（新增 recCount prop）",
+    "written_into": "PRD REQ-013 功能描述 / In Scope 入选范围 / 2 条新增验收 / 附录 A Q-32；方案 F7 · §3.7 · §3.11 · §3.12（v11）；README 第 3 步",
+    "specimen": "03-原型开发/ipcheck-panel.html（5616 行）",
+    "verified": "Chrome 实测：推荐页 Top 3 三张卡全为日本节点；遮罩第三步显示「筛出 14 个可推荐（凡通过门槛的都入选，不按地区去重）」+「卡里只列综合分前 3 个，其余 11 个在推荐页完整列表」；9 屏渲染无控制台报错"
+  },
+  "q33_note": "2026-10-31 拍板 Q-33：面板支持范围收敛为 768–1440。PRD v1.8 删除全部 <768 承诺（DS-1、REQ-011/014/016/018/024/025），Q-10 的窄屏折叠形态与 Q-27 的窄屏验证失去对象（旧结论保留归档）；WCAG 1.4.10 由「未验证」改判有意不达。",
+  "r5_shell_readout_2026_10_31": {
+    "what": "桌面壳读屏验证：真键盘（CDP 原生按键）+ Chrome 无障碍树（ariaSnapshot）",
+    "surfaces_verified": 7,
+    "surfaces": [
+      "启动（正常 / 失败 / 超 10 秒 / Gatekeeper 拦截）",
+      "错误页",
+      "菜单栏",
+      "托盘菜单",
+      "退出确认",
+      "全屏预览"
+    ],
+    "fixed_in_specimen": 7,
+    "acceptance": "REQ-019 新增「桌面壳的读屏验证」段；§7.2 VoiceOver 行改为「部分验证」",
+    "not_verified": [
+      "真实 Electron 壳可访问性树",
+      "macOS VoiceOver 实际朗读",
+      "Gatekeeper 系统弹窗 / 系统通知读屏",
+      "单实例二次启动"
+    ],
+    "report": "04-测试验证/无障碍/ipcheck-desktop.md（桌面壳读屏验证）",
+    "specimen_lines": 5616
+  }
+}

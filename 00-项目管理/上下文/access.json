@@ -1,0 +1,563 @@
+{
+  "skill": "access",
+  "generated_at": "2026-10-31T18:03:47+08:00",
+  "project_name": "IPCheck 节点体检台",
+  "target": {
+    "type": "code",
+    "reference": "03-原型开发/ipcheck-panel.html（交互范本，审计时 5407 行 / 壳层读屏补验后 5616 行，单文件 React 18 + AntD 5.21 + ECharts 5.5）",
+    "scope": [
+      "概览",
+      "节点管理",
+      "检查任务",
+      "趋势分析",
+      "节点推荐",
+      "配置导出",
+      "设置",
+      "壳层界面",
+      "状态样张"
+    ]
+  },
+  "compliance_target": "AA",
+  "audit_mode": "auto",
+  "audit_note": "对象是配合需求文档的页面交互范本，不是待上线代码。审计做了两件事：(1) 逐项核 WCAG 2.1 A+AA，每条带 DOM 实测证据；(2) 把范本能改的失败项直接改在范本里，让工程侧看到的是「正确做法长什么样」，而不是只拿到一张问题清单。窄屏与文本缩放：Q-25 当时统一标未验证；2026-10-31 Q-33 把支持范围定为 768–1440，1.4.10（320px 回流）改判有意不达，1.4.4 / 1.4.12 仍未验证。",
+  "findings": [
+    {
+      "id": "access-1",
+      "wcag_criterion": "1.4.3 Contrast (Minimum)",
+      "principle": "perceivable",
+      "level": "AA",
+      "severity": "major",
+      "status": "fixed-in-specimen",
+      "description": "语义色亮档被直接当文字色用，白底正文对比度大面积不足 4.5:1。原始实测 18 类失败：绿 #52c41a 2.27:1、橙 #faad14 1.90:1、青 #13c2c2 2.21:1、红 #ff4d4f 3.27:1、品牌蓝 #1677ff 4.10:1、AntD 预设 Tag 文字压同色浅底 1.83~3.66:1、侧栏半透明白 .42/.35 分别 4.05/3.19:1、面包屑 rgba(0,0,0,.45) 3.36:1、步骤未完成态标题 3.31:1、金银铜牌白字压亮金 1.90:1。",
+      "evidence": "脚本遍历 9 屏 1014 个文本节点，按 alpha 合成后算相对亮度（含多层半透明背景）。修复前 18 类失败，修复后仅剩 1 类且属豁免：禁用态按钮 rgba(0,0,0,.25) 压 #ebebeb 1.81:1 —— SC 1.4.3 明确豁免「非活动界面的用户接口组件」。",
+      "suggestion": "新增「墨值档」token 专供文字与单色图标：--c-primary-ink #0958d9(6.16:1)、--c-success-ink #237804(5.59:1)、--c-warning-ink #9a5b00(5.43:1)、--c-error-ink #cf1322(5.57:1)、--c-cyan-ink #0d7377(5.62:1)、--c-purple-ink #5317ab(10.10:1)。规则：文字/图标走墨值档，图形填充（进度条、图表色块）保留亮档，因为图形只需 3:1 且始终伴随同值文字。范本落点：03-原型开发/ipcheck-panel.html:22（token）、:88（AntD 预设 Tag 覆盖）、JS 侧 C.successInk 等 20 个文字位点。",
+      "fix_effort": "quick-win",
+      "regulatory_reference": [
+        "自查（无法规约束）",
+        "GB/T 37668-2019 3.3（参考）"
+      ]
+    },
+    {
+      "id": "access-2",
+      "wcag_criterion": "1.4.11 Non-text Contrast",
+      "principle": "perceivable",
+      "level": "AA",
+      "severity": "major",
+      "status": "partially-open",
+      "description": "焦点环与部分图形标识不足 3:1。AntD 默认 focus outline 为 #91caff，白底实测 1.74:1；输入框/下拉框描边 #d9d9d9 压白底约 1.35:1；状态点 #52c41a 压白底 2.27:1。",
+      "evidence": "键盘 Tab 到 AntD 按钮后读 computed outline：solid 3px rgb(145,202,255)，合成后 1.74:1（真键盘验证，非程序化 focus）。",
+      "suggestion": "已修：焦点环统一换成 :focus-visible{outline:2px solid var(--c-focus-ring=#0958d9)}（6.16:1），侧栏深色区换 #ffd666；作用域必须是全局，Modal/Drawer/Dropdown 挂在 body 门户里，用 .app-shell 限定会漏。未修（需视觉决策，交 UI 设计阶段）：输入框描边加深会整体加重线宽，替代方案是改用填充式输入框（bg #f5f5f5 + 描边）或 focus 时才出现可辨边界；状态点建议与文字同档（墨值）或接受「伴随文字即可」的解释。",
+      "fix_effort": "medium",
+      "regulatory_reference": [
+        "自查（无法规约束）"
+      ]
+    },
+    {
+      "id": "access-3",
+      "wcag_criterion": "1.1.1 Non-text Content",
+      "principle": "perceivable",
+      "level": "A",
+      "severity": "blocker",
+      "status": "fixed-in-specimen",
+      "description": "承载信息的图形没有文本替代：19 个 SVG 图标里 12 个既无 aria-hidden 也无名称；11 处 ECharts 图表是 canvas，读屏完全读不到数据；84 个复选框 / 23 个表格行选框 / 下拉搜索框无可访问名称；侧栏品牌图形被当成有意义图片。",
+      "evidence": "逐屏枚举 svg[aria-hidden]/[aria-label]/title 三项皆无 → 12 个；[role=img][aria-label] 计数 0；节点管理 + 配置导出两屏 input[role=switch] 与 .ant-checkbox-input 无名称 84 个。修复后同一探针：未命名 SVG 0、未命名控件 0、带 role=img + aria-label 的图表容器 50 个。",
+      "suggestion": "三层做法，范本已全部演示：(1) 图标组件默认 aria-hidden（旁边有文字即装饰），独立承载信息时传 label → 范本 :546 Ico；(2) 图表容器 role=img + 由 option 自动汇总的文本替代（系列名 / 点数 / 起点值 / 各系列最高最低），需要给结论时传显式 label → 范本 :961 chartSummary、:977 Chart；(3) AntD 控件不会从 placeholder 取名，必须显式 aria-label；表格行选框用 rowSelection.renderCell + React.cloneElement 把「选择节点 X」补进去 → 范本 :1602。",
+      "fix_effort": "medium",
+      "regulatory_reference": [
+        "自查（无法规约束）",
+        "GB/T 37668-2019 5.1"
+      ]
+    },
+    {
+      "id": "access-4",
+      "wcag_criterion": "1.3.1 Info and Relationships",
+      "principle": "perceivable",
+      "level": "A",
+      "severity": "blocker",
+      "status": "fixed-in-specimen-with-residual",
+      "description": "每屏只有 1 个标题（页头 h1），页面内的小节与卡片标题全是 div/span，辅助技术拿不到结构；无跳转链接，主内容区没有可寻址锚点。（残余：Drawer / Modal / Collapse 标题槽仍是 div，已用 aria-labelledby 建立标题关系，故 1.3.1 判通过，但结构层级仍需工程侧补齐。）",
+      "evidence": "修复前 9 屏 headingCount 均为 1；修复后：概览 1×H1 + 5×H2、趋势分析 1+4、节点推荐 1+2、配置导出 1+2、状态样张 1+6，标题序列无跨级（H1→H2）。节点管理 / 检查任务 / 设置 / 壳层界面仍为 1+0，因为它们的分块走 Collapse 与 AntD Card 多行写法。",
+      "suggestion": "已做：23 处 .section-label 与 23 处卡片标题升为 h2（.card-title{font:inherit} 保证视觉零变化）、Content 给 id=main-content + tabIndex=-1。未做：Drawer / Modal 的标题槽位仍是 AntD 的 div，工程侧应在 title 槽放 heading 元素；Collapse 的 panel header 建议用 h3 包一层。",
+      "fix_effort": "quick-win",
+      "regulatory_reference": [
+        "自查（无法规约束）"
+      ]
+    },
+    {
+      "id": "access-5",
+      "wcag_criterion": "2.4.1 Bypass Blocks",
+      "principle": "operable",
+      "level": "A",
+      "severity": "blocker",
+      "status": "fixed-in-specimen",
+      "description": "没有跳过重复导航的机制，键盘用户每次都要走完整侧栏菜单才能到内容区。",
+      "evidence": "修复前 .skip-link 计数 0；修复后 DOM 中存在 <a class=skip-link href=#main-content>跳到主要内容</a>（范本 :5331），指向 Content 的 id=main-content，聚焦时从 top:-40px 滑入可见。",
+      "suggestion": "保持：链接必须是文档里第一个可聚焦元素，未聚焦时用 top 位移移出屏幕（不要用 display:none，那样拿不到焦点）。桌面壳同理——REQ-018 的导航应提供键盘可达的「跳到内容」或在托盘/菜单里给出等价机制。",
+      "fix_effort": "quick-win",
+      "regulatory_reference": [
+        "自查（无法规约束）"
+      ]
+    },
+    {
+      "id": "access-6",
+      "wcag_criterion": "2.4.2 Page Titled",
+      "principle": "operable",
+      "level": "A",
+      "severity": "blocker",
+      "status": "fixed-in-specimen",
+      "description": "整站一个静态 <title>，9 屏共用「IPCheck · 节点体检台 — Ant Design 原型」，多窗口/读屏历史里无法区分当前在哪一屏。",
+      "evidence": "修复后切换菜单，document.title 依次变为「概览 · IPCheck 节点体检台」…「状态样张 · IPCheck 节点体检台」（范本 :4994）。",
+      "suggestion": "工程侧对应到桌面壳：窗口标题栏 + macOS 窗口菜单项 + 通知标题都取当前页名；REQ-018 需把「页名单一真源」写清（范本已用 PAGE_META 驱动）。",
+      "fix_effort": "quick-win",
+      "regulatory_reference": [
+        "自查（无法规约束）"
+      ]
+    },
+    {
+      "id": "access-7",
+      "wcag_criterion": "3.1.2 Language of Parts",
+      "principle": "understandable",
+      "level": "AA",
+      "severity": "major",
+      "status": "fixed-in-specimen",
+      "description": "中文页面里出现未声明语言的英文界面文字：AntD 的 simple 空态插画把「No data」画进了 SVG 内部，与下方的中文说明自相矛盾。",
+      "evidence": "状态样张屏扫描到 SVG 内文本节点 \"No data\"（对比度同时只有 3.35:1）。修复后英文残留扫描仅剩专有名词：IPCheck / mihomo / Google / ChatGPT / Claude / Gemini / GPT / CLD / GEM / Mbps / trojan。",
+      "suggestion": "隐藏插画内置文字（.ant-empty-image svg text{display:none}），说明一律走 description 用中文；专有名词不需要 xml:lang。工程侧若沿用 AntD，需把该条列进组件主题包配置，避免下个版本又冒出英文残留。",
+      "fix_effort": "quick-win",
+      "regulatory_reference": [
+        "自查（无法规约束）"
+      ]
+    },
+    {
+      "id": "access-8",
+      "wcag_criterion": "2.4.6 Headings and Labels",
+      "principle": "operable",
+      "level": "AA",
+      "severity": "major",
+      "status": "fixed-in-specimen",
+      "description": "标题与标签不描述主题：卡片头是 div，小节标签是 div，多数表单控件没有标签只有 placeholder。",
+      "evidence": "修复后 12 处 Select、11 处 Switch、候选列表与表格复选框均带描述用途的 aria-label（如「按地区筛选节点」「订阅更新后自动检查」「启用节点 ‹名称›」「选择趋势对比的节点（最多 4 个）」）；23 处小节标题 + 23 处卡片标题成为 h2。",
+      "suggestion": "文案规范：控件名称写「动作 + 对象」，不要写「请选择」；表格行控件名称必须带行主体（节点名/订阅名），否则读屏连念 20 个「复选框」。",
+      "fix_effort": "quick-win",
+      "regulatory_reference": [
+        "自查（无法规约束）"
+      ]
+    },
+    {
+      "id": "access-9",
+      "wcag_criterion": "3.3.2 Labels or Instructions",
+      "principle": "understandable",
+      "level": "A",
+      "severity": "blocker",
+      "status": "fixed-in-specimen",
+      "description": "表单字段缺标签/说明，placeholder 被当成唯一标识（placeholder 会随输入消失，且部分辅助技术不朗读）。",
+      "evidence": "修复前节点管理 30 个控件里 26 个无可访问名称；修复后 9 屏未命名控件计数 0。",
+      "suggestion": "保留 placeholder 作提示但不作名称；名称用 aria-label 或可见 label（范本用 .section-label 作可见标签）。必填/选填要写出来，范本目前无必填项，工程侧新增表单时沿用。",
+      "fix_effort": "quick-win",
+      "regulatory_reference": [
+        "自查（无法规约束）",
+        "GB/T 37668-2019 8.3"
+      ]
+    },
+    {
+      "id": "access-10",
+      "wcag_criterion": "4.1.2 Name, Role, Value",
+      "principle": "robust",
+      "level": "A",
+      "severity": "blocker",
+      "status": "fixed-in-specimen",
+      "description": "组件的可访问名称/角色/状态不能被辅助技术识别：切走的 AntD Tabs 面板带 aria-hidden 但焦点仍留在其中（控制台告警），Switch 只有 role/status 没有名称，图标按钮无可访问名称。",
+      "evidence": "原始控制台告警：「Blocked aria-hidden on an element because its descendant retained focus」。修复：三处 Tabs 加 destroyInactiveTabPane（范本 :1743 / :3652 / :4160）；复测切 4 次页签后 [aria-hidden=true] 内含焦点的元素数 0、隐藏面板数 0、控制台仅剩 Babel 开发期提示。",
+      "suggestion": "工程侧若因性能不肯销毁面板，则改为「切页签时把焦点移到新选中的 tab 按钮」，两者选一，不能放任焦点留在 aria-hidden 子树里（同时违反 2.4.3 焦点顺序）。",
+      "fix_effort": "quick-win",
+      "regulatory_reference": [
+        "自查（无法规约束）"
+      ]
+    },
+    {
+      "id": "access-11",
+      "wcag_criterion": "4.1.3 Status Messages",
+      "principle": "robust",
+      "level": "AA",
+      "severity": "major",
+      "status": "fixed-in-specimen",
+      "description": "全局提示（保存成功 / 检测恢复 / 内核校验不通过）用 AntD message toast 呈现，而 toast 自身不带 aria-live，读屏用户完全收不到状态变化。",
+      "evidence": "修复前全站 [aria-live] 计数 0~1；修复后范本 :4934 LiveAnnouncer 用 MutationObserver 捕获 .ant-message-notice-content 文本，实测触发 message.success('已保存评分配置') 后活区文本变为该句（role=status / aria-live=polite / aria-atomic=true）。",
+      "suggestion": "关键坑：AntD 插入 DOM 的是 .ant-message-notice-wrapper，文字在更深处，只比对被插入节点自身的 class 会永远抓不到（范本已按此修正并加注释）。桌面壳等价物是系统通知 + 窗口内状态条，两者都要能被辅助技术读到。",
+      "fix_effort": "quick-win",
+      "regulatory_reference": [
+        "自查（无法规约束）"
+      ]
+    },
+    {
+      "id": "access-12",
+      "wcag_criterion": "2.5.3 Label in Name",
+      "principle": "operable",
+      "level": "A",
+      "severity": "blocker",
+      "status": "fixed-in-specimen",
+      "description": "可见标签没有包含在可访问名称里：图标按钮（悬浮「新建检查」、导航开关、刷新、关闭）只有图形，无名称。",
+      "evidence": "修复后「只有图标、无文字无 aria-label 无 title」的按钮计数 0；悬浮按钮带 aria-label=新建检查，降级态另有 title 说明不可用原因。",
+      "suggestion": "沿用规则：可见文字与可访问名称同源，语音控制「点击 新建检查」必须命中。",
+      "fix_effort": "quick-win",
+      "regulatory_reference": [
+        "自查（无法规约束）"
+      ]
+    },
+    {
+      "id": "access-13",
+      "wcag_criterion": "2.2.2 Pause, Stop, Hide",
+      "principle": "operable",
+      "level": "A",
+      "severity": "minor",
+      "status": "open-recommendation",
+      "description": "骨架微光、进度条条纹动效、运行日志自动滚动会持续超过 5 秒，但没有暂停开关。按 SC 2.2.2 的「活动进行中的必要动效」例外可判通过，代价是动效敏感用户无退路。",
+      "evidence": "范本 CSS 未出现 prefers-reduced-motion 媒体查询；唯一动效豁免是 .global-fab:hover/:focus-visible。",
+      "suggestion": "不属于 WCAG 失败但属于工程交付要求：建议实现侧加 @media (prefers-reduced-motion: reduce) 关闭 shimmer / 条纹滚动 / 过渡，并在设置 · 运行参数暴露「减少动效」开关（macOS 已提供系统级该偏好，桌面壳应跟随）。",
+      "fix_effort": "quick-win",
+      "regulatory_reference": [
+        "自查（无法规约束）"
+      ]
+    },
+    {
+      "id": "access-14",
+      "wcag_criterion": "1.4.13 Content on Hover or Focus",
+      "principle": "perceivable",
+      "level": "AA",
+      "severity": "minor",
+      "status": "open",
+      "description": "悬停浮层（Tooltip / Popover）能满足 hover 可达与持续显示，但 AntD Tooltip 不支持 Esc 关闭，严格讲「可 dismissal」这条不满足。",
+      "evidence": "Tooltip 由 hover/focus 触发，移出即关闭；无 hover 后才出现的关键信息（关键信息均已在页面正文）。",
+      "suggestion": "把「仅悬停可见」的内容降为页面内可见文字（范本已这样做，指标解释都在正文），Tooltip 只放补充说明；工程侧若沿用 AntD，需验证 Esc 关闭或接受该条按「无必要内容」解释。",
+      "fix_effort": "quick-win",
+      "regulatory_reference": [
+        "自查（无法规约束）"
+      ]
+    },
+    {
+      "id": "access-15",
+      "wcag_criterion": "1.4.4 Resize Text / 1.4.12 Text Spacing",
+      "principle": "perceivable",
+      "level": "AA",
+      "severity": "not-verified",
+      "status": "not-verified",
+      "description": "文本放大 200%、行距字距调整两条未验证。",
+      "evidence": "本轮只做 DOM 层审计，没有在字号 200% 与行距调整后重跑主流程；两条与窄屏无关（Q-27 的窄屏验证已随 Q-33 失去对象，不构成它们缺席的理由）。范本 CSS 已用 --fs-*/--lh-*/--sp-* token，未出现固定 height 的文本容器，但无实测证据。",
+      "suggestion": "交付前必补：768 与 1440 两档 + 浏览器字号 200% / 行距调整各跑一次主流程，重点看表格横向滚动、遮罩卡内滚动与标题截断。",
+      "fix_effort": "medium",
+      "regulatory_reference": [
+        "自查（无法规约束）"
+      ]
+    },
+    {
+      "id": "access-16",
+      "wcag_criterion": "4.1.1 Parsing",
+      "principle": "robust",
+      "level": "A",
+      "severity": "pass",
+      "status": "pass",
+      "description": "解析与重复 id 检查通过。",
+      "evidence": "全 DOM [id] 计数 3，重复 0；标签闭合正常（Babel transform OK，无 React 错误 —— 修复过程中一度因 rc-table renderCell 参数签名写错触发 React #130 白屏，已按 (checked, record, index, originNode) 四参数改正并复测 0 错误）。",
+      "suggestion": "工程侧注意：AntD 会动态注入带 hash 的样式与 id，验收时以「当前 DOM」为准，不要按模板静态断言。",
+      "fix_effort": "n/a",
+      "regulatory_reference": [
+        "自查（无法规约束）"
+      ]
+    },
+    {
+      "id": "access-17",
+      "wcag_criterion": "1.4.1 Use of Color / 1.3.3 Sensory Characteristics",
+      "principle": "perceivable",
+      "level": "A",
+      "severity": "pass",
+      "status": "pass",
+      "description": "不-only 靠颜色传达信息：AI 六态各配专属图标（形状不靠颜色，Q-18 决策）、多系列图表除颜色外叠加符号与末端直接标注、排名用数字徽章。",
+      "evidence": "STATUS_META 六态各带 icon；SERIES_SYMBOL = ['circle','diamond','triangle','rect']；TIER 色阶始终伴随同值文字。",
+      "suggestion": "保持，不要在实现时为了「视觉干净」删掉符号或标注。",
+      "fix_effort": "n/a",
+      "regulatory_reference": [
+        "自查（无法规约束）"
+      ]
+    },
+    {
+      "id": "access-18",
+      "wcag_criterion": "3.3.4 Error Prevention (Legal, Financial, Data)",
+      "principle": "understandable",
+      "level": "AA",
+      "severity": "pass",
+      "status": "pass",
+      "description": "不可逆/破坏性操作有确认与校验：删除订阅、重置分发令牌走 Popconfirm；导出含凭据走二次确认；评分权重合计不为 100 时保存按钮直接禁用（不是提示一下照样能存）。",
+      "evidence": "范本权重按钮 disabled={weights.ai+latency+purity+speed !== 100}；REQ-022 凭据策略在导出页演示。",
+      "suggestion": "保持。工程侧注意禁用要同时给出原因说明（范本已在旁边标注「合计 100」）。",
+      "fix_effort": "n/a",
+      "regulatory_reference": [
+        "自查（无法规约束）"
+      ]
+    },
+    {
+      "id": "access-19",
+      "wcag_criterion": "1.1.1 Non-text Content / 3.1.2 Language of Parts",
+      "principle": "perceivable",
+      "level": "A",
+      "severity": "minor",
+      "status": "open",
+      "description": "AntD 内置图标（Alert / Result / Badge / Spin 的 .anticon）自带英文可访问名称，如 info-circle、check-circle、exclamation-circle、loading。它们旁边都有中文文字，名称冗余；但英文名称会被读屏按英文发音念出来，中文页面里属语言未标注。",
+      "evidence": "终局复测抽样：document.querySelector('[role=img][aria-label]').getAttribute('aria-label') === 'info-circle'。",
+      "suggestion": "工程侧二选一：① 组件处显式传中文 label（AntD 各组件的 icon 槽接受 ReactNode，可用范本的 Ico 组件传 label）；② 把纯装饰的 .anticon 设为 aria-hidden，让相邻中文文字承担名称。**不要**做全站批量 aria-hidden——Select 清除按钮、Modal 关闭按钮这类可交互图标被隐藏后就没有可访问名称了。",
+      "fix_effort": "quick-win",
+      "regulatory_reference": [
+        "自查（无法规约束）"
+      ]
+    },
+    {
+      "id": "access-20",
+      "wcag_criterion": "1.4.10 Reflow",
+      "principle": "perceivable",
+      "level": "AA",
+      "severity": "deliberate-nonconformance",
+      "status": "fail-deliberate",
+      "description": "320px 宽度下页面必须能回流（不出现二维滚动）。范本支持范围 768–1440（Q-33），低于 768 只出现整页横向滚动，因此该条确定不满足，属范围决策的直接代价。",
+      "evidence": "body{min-width:768px}；768 档实测 scrollWidth ≤ clientWidth；600 宽实测为内容锁 768 + 整页横向滚动。",
+      "suggestion": "不作为待修项。若未来对外发布或分发服务面向他人使用，需重新评估并正面解决。",
+      "fix_effort": "major-rework",
+      "regulatory_reference": [
+        "自查（无法规约束）"
+      ]
+    }
+  ],
+  "compliance_summary": {
+    "total_criteria_checked": 51,
+    "total_passed": 33,
+    "total_failed": 4,
+    "total_not_applicable": 12,
+    "total_not_verified": 2,
+    "initial_failures_found": 13,
+    "fixed_in_specimen": 11,
+    "left_open": 2,
+    "na_list": [
+      "1.2.1",
+      "1.2.2",
+      "1.2.3",
+      "1.2.4",
+      "1.2.5",
+      "1.3.4",
+      "1.3.5",
+      "1.4.2",
+      "2.1.4",
+      "2.2.1",
+      "2.5.1",
+      "2.5.4"
+    ],
+    "by_principle": {
+      "perceivable": {
+        "passed": 6,
+        "failed": 4,
+        "not_applicable": 8,
+        "not_verified": 2,
+        "criteria_total": 20
+      },
+      "operable": {
+        "passed": 13,
+        "failed": 0,
+        "not_applicable": 4,
+        "not_verified": 0,
+        "criteria_total": 17
+      },
+      "understandable": {
+        "passed": 10,
+        "failed": 0,
+        "not_applicable": 0,
+        "not_verified": 0,
+        "criteria_total": 10
+      },
+      "robust": {
+        "passed": 3,
+        "failed": 0,
+        "not_applicable": 0,
+        "not_verified": 0,
+        "criteria_total": 3
+      }
+    },
+    "conformance_level_achieved": "A",
+    "conformance_gap": [
+      "1.4.11 Non-text Contrast：输入框/下拉框描边 #d9d9d9（约 1.35:1）与状态点 #52c41a（2.27:1）未达 3:1，需 UI 设计阶段定视觉方案（加深描边 vs 改填充式控件）",
+      "1.4.13 Content on Hover or Focus：AntD Tooltip 不支持 Esc 关闭",
+      "1.4.10 Reflow：支持范围 768–1440（Q-33），低于 768 只出现整页横向滚动 → **有意不达**，不是待修项也不是遗漏",
+      "1.4.4 / 1.4.12：文本放大 200%、行距调整未验证（两条都不是窄屏专属，交付前需在 768 与 1440 各跑一次）",
+      "1.3.1 残余：Drawer / Modal / Collapse 标题槽仍是 div，工程侧需换 heading 元素",
+      "AntD 内置图标自带英文可访问名称（info-circle 等），需逐组件传中文 label 或按图标是否可交互分别处理"
+    ],
+    "failures_found_initial": 13,
+    "fully_fixed_in_specimen": 10,
+    "partially_fixed_residual_for_implementation": 2,
+    "open_not_fixed": 1,
+    "recommendations_not_wcag_failures": 1,
+    "conformance_level_reason": "Level A 全部达成（1.1.1 / 1.3.1 / 2.4.1 / 2.4.2 / 2.5.3 / 3.3.2 / 4.1.1 / 4.1.2 复测通过）；AA 未达成 2 条 + 1 条 A 级残余 + 2 条未验证 + 1 条有意不达（1.4.10），故只能声明 A 级。",
+    "additional_findings_in_final_remeasure": 1,
+    "open_minor_after_fixes": 2
+  },
+  "legal_risk_assessment": {
+    "applicable_regulations": [],
+    "risk_level": "none",
+    "notes": "自用桌面工具，不上架、不面向公众服务，也不落在《无障碍环境建设法》的公共服务义务主体范围内；无 ADA Title III / EAA 适用场景。因此 AA 未达成项不构成法律风险，只是自用体验债。若未来对外分发（REQ-015 的分发服务面向他人使用时），需重新评估。"
+  },
+  "downstream": {
+    "prd_refs": [
+      "REQ-006 六态图标（Q-18）",
+      "REQ-018 导航/悬浮按钮/页名单一真源",
+      "REQ-024 状态基线四件套（错误页四段 / 提示条 / 加载分级 / 空态六子型）",
+      "REQ-022 凭据二次确认",
+      "§7.2 设计交付物"
+    ],
+    "qa_refs": [
+      "验收时逐条复核 access-2 / access-14 / access-15 与 1.3.1 残余项"
+    ],
+    "handoff_to_ui": [
+      "墨值 token 六档进 设计令牌-网页版.json 供 UI 直接取用",
+      "输入框边界对比度需在「加深描边」与「填充式控件」之间做视觉决策"
+    ]
+  },
+  "criteria_verdicts": {
+    "perceivable": {
+      "1.1.1": "pass-with-residual",
+      "1.2.1": "na",
+      "1.2.2": "na",
+      "1.2.3": "na",
+      "1.2.4": "na",
+      "1.2.5": "na",
+      "1.3.1": "pass",
+      "1.3.2": "pass",
+      "1.3.3": "pass",
+      "1.3.4": "na",
+      "1.3.5": "na",
+      "1.4.1": "pass",
+      "1.4.2": "na",
+      "1.4.3": "pass",
+      "1.4.4": "not-verified",
+      "1.4.5": "pass",
+      "1.4.10": "fail",
+      "1.4.11": "fail",
+      "1.4.12": "not-verified",
+      "1.4.13": "fail"
+    },
+    "operable": {
+      "2.1.1": "pass",
+      "2.1.2": "pass",
+      "2.1.4": "na",
+      "2.2.1": "na",
+      "2.2.2": "pass",
+      "2.3.1": "pass",
+      "2.4.1": "pass",
+      "2.4.2": "pass",
+      "2.4.3": "pass",
+      "2.4.4": "pass",
+      "2.4.5": "pass",
+      "2.4.6": "pass",
+      "2.4.7": "pass",
+      "2.5.1": "na",
+      "2.5.2": "pass",
+      "2.5.3": "pass",
+      "2.5.4": "na"
+    },
+    "understandable": {
+      "3.1.1": "pass",
+      "3.1.2": "pass",
+      "3.2.1": "pass",
+      "3.2.2": "pass",
+      "3.2.3": "pass",
+      "3.2.4": "pass",
+      "3.3.1": "pass",
+      "3.3.2": "pass",
+      "3.3.3": "pass",
+      "3.3.4": "pass"
+    },
+    "robust": {
+      "4.1.1": "pass",
+      "4.1.2": "pass",
+      "4.1.3": "pass"
+    }
+  },
+  "remeasured_final": {
+    "pages": 9,
+    "text_nodes_swept": 2009,
+    "contrast_fails_left": 1,
+    "contrast_fails_note": "仅剩禁用态按钮 rgba(0,0,0,.25) 压 #ebebeb 1.81:1，属 SC 1.4.3 对非活动组件的豁免",
+    "unlabeled_controls": 0,
+    "unlabeled_svg": 0,
+    "live_regions": 1,
+    "console": "除 Babel 开发期提示外无告警（切页签 aria-hidden 焦点告警已消失）",
+    "measured_at": "2026-10-31",
+    "chart_role_img_with_label": {
+      "概览": 3,
+      "趋势分析": 8,
+      "节点推荐": 1
+    }
+  },
+  "fix_rounds": 12,
+  "self_inflicted_regressions": [
+    "第 10 轮把「危险按钮」并进品牌蓝文字规则，导致删除按钮变蓝（语义错误）——第 11 轮拆出独立规则改用墨值红；",
+    "同轮给空态插画包 aria-hidden 容器时写死 height:40px，把原本 100px 的插画压小——第 10 轮内改为 height:100% 并让 svg 继承 AntD 自身的 sizing；",
+    "第 7 轮按三元签名写 rc-table 的 renderCell，触发 React #130 整树白屏——改为四元 (checked, record, index, originNode) 并复测 0 错误。"
+  ],
+  "post_audit_mask_2026_10_31": {
+    "reason": "REQ-023 同日改为整窗遮罩（Q-30），审计快照（5407 行）未覆盖新形态，需在浏览器内复测",
+    "verified_in": "Chrome（browser-use 真实按键，非静态推断）",
+    "criteria": {
+      "4.1.2": "role=dialog + aria-modal=true + aria-labelledby=fro-title（读出「第一次检查，三步搞定」）",
+      "2.4.3": "打开即聚焦卡内；Tab 4 跳全部留在遮罩卡内",
+      "2.1.1": "遮罩外可见可聚焦元素 55 个，落在 inert 子树外的 0 个；.app-shell / .global-fab 同时 aria-hidden=true",
+      "2.4.7": "焦点环 2px solid #0958d9（对白底 4.58:1，满足 1.4.11 的 3:1）",
+      "2.1.2": "Esc = 跳过引导：遮罩卸载、inert 释放、概览出现 FirstRunEntry（重新打开 / 不再提示）",
+      "1.4.3": "卡内标题 15.9:1；正文与备注 rgba(0,0,0,.65) 合成 6.98:1（11–13px 亦 ≥4.5）",
+      "1.4.13": "点遮罩空白不关闭，退出只走跳过 / Esc",
+      "console": "无新增 aria-hidden 焦点告警，仅 Babel 固有提示"
+    },
+    "not_verified": [
+      "VoiceOver 朗读遮罩（桌面壳另议，Web 范本不能代替）",
+      "768 档下遮罩卡内滚动与焦点顺序（≤576 已随 Q-33 出支持范围）",
+      "「不再提示」后再启动的冷启动路径"
+    ],
+    "specimen_lines_now": 5549
+  },
+  "deliberate_nonconformance": [
+    {
+      "criterion": "1.4.10 Reflow",
+      "level": "AA",
+      "reason": "2026-10-31 Q-33：面板支持范围收敛为 768–1440，body 最小宽度 768，窗口窄于 768 时整页横向滚动而不回流。1.4.10 要求 320px 宽仍可回流，因此确定不满足。",
+      "evidence": "768 档实测无页面级横向溢出（遮罩卡 680 / 视口 768、端点输入框 422px）；600 宽实测为「内容锁 768 + 整页横向滚动」。",
+      "revisit_if": "对外发布安装包或分发服务面向他人使用（REQ-015）"
+    }
+  ],
+  "updated_at": "2026-10-31T20:22:13+08:00",
+  "post_audit_shell_readout_2026_10_31": {
+    "reason": "壳层样张在审计时只按通用清单看过；补做真实键盘 + 真实无障碍树验证",
+    "verified_in": "Chrome + Playwright 1.58（CDP 原生按键 + ariaSnapshot；browser-use 的 press_key 实测到不了页面，已弃用）",
+    "surfaces": {
+      "launch": "具名 group；role=status 活区读「第 1 段 本地服务 进行中」→「启动完成」；秒数不进活区；10 秒后补播「已等待超过 10 秒，出现重试按钮」",
+      "launch-fail": "读「第 1 段 本地服务 失败」+ 图标「失败」+ button「失败 · 点击查看原因」；Enter 后 toast 与活区同步播原因；后续段读「等待中」",
+      "gate": "系统弹窗为具名 group + heading level 2；随后 App 侧 role=alert + heading「无法打开 IPCheck 体检台」",
+      "error-sheet": "alert 内 heading level 2「本地服务未能启动」；重试 / 打开日志目录 / 查看已知问题均具名",
+      "menu-bar": "具名 group；五个系统菜单项 aria-hidden + sr-only 说明；仅 App 图标为 button",
+      "tray": "group「托盘菜单（示意）」7 个具名 button；真 Tab 可达；Esc 收起并归位到「打开菜单栏菜单」",
+      "exit-ask": "alertdialog + aria-labelledby / aria-describedby；初始焦点「取消」；Esc 取消并退回托盘菜单",
+      "full-preview": "dialog + aria-modal=true；焦点先到「关闭（Esc）」；Tab / Shift+Tab 在预览内循环；Esc 关闭后回到触发按钮；背景 37 个可聚焦元素被键盘陷阱隔离",
+      "console": "两轮脚本 page-errors 均为空"
+    },
+    "fixed_in_specimen": [
+      "托盘 7 行 div→button（2.1.1）",
+      "失败行「点击查看原因」由不可点文字改为真按钮",
+      "失败态状态机改为失败即停：后续段保持「等待中」，不再双图标 / 假进行中",
+      "启动活区只播阶段与 10 秒超时，不播每秒秒数",
+      "退出确认 alertdialog + 初始焦点；全屏预览 dialog + Tab 陷阱 + 关闭归位",
+      "菜单栏 / 窗口外框补具名 group，红绿灯与演示注记 aria-hidden",
+      "托盘行 hover 由 #1677ff（白字 3.6:1）改为 #0958d9（6.16:1）"
+    ],
+    "not_verified": [
+      "真实 Electron 壳的可访问性树（窗口标题 / 原生 NSMenu / 系统通知 / Dock 菜单）",
+      "macOS VoiceOver 实际朗读与「只听不看」完整走查",
+      "Gatekeeper 系统弹窗与系统通知的读屏",
+      "单实例二次启动把窗口带到前台"
+    ],
+    "specimen_lines_now": 5616
+  }
+}

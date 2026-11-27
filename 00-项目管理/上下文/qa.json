@@ -1,0 +1,160 @@
+{
+  "skill": "qa",
+  "generated_at": "2026-10-29T23:20:51+08:00",
+  "project_name": "IPCheck 节点体检台",
+  "target": "03-原型开发/ipcheck-panel.html",
+  "review_mode": "auto",
+  "deviations": [
+    {
+      "id": "qa-1",
+      "dimension": "accessibility",
+      "severity": "major",
+      "design_source": "方案 §3.10「Ant Design 5 默认语言」；WCAG 2.1 AA 正文 4.5:1",
+      "implementation": "`.muted` / `--c-text-3` 为 rgba(0,0,0,.45)、12px；`.brand-sub` 11px rgba(255,255,255,.42)；`.sider-foot` 第二行 11px rgba(255,255,255,.35)",
+      "delta": "实测 3.35:1（白卡）/ 3.31:1（#f5f7fa）/ 4.06:1（侧栏 42%）/ 3.19:1（侧栏 35%），均 < 4.5:1",
+      "suggestion": "次要文字提到 rgba(0,0,0,.6)（白底约 5.0:1）或加大到 13px；侧栏次级文字提到 rgba(255,255,255,.6) 以上；图表 11px 轴标签同步调整",
+      "location": "03-原型开发/ipcheck-panel.html:14、36、40、65",
+      "relates_to_check_finding": "check-11"
+    },
+    {
+      "id": "qa-2",
+      "dimension": "accessibility",
+      "severity": "major",
+      "design_source": "方案 §3.10 主色 #1677ff；AA 正文 4.5:1",
+      "implementation": "`.ant-btn-primary` 背景 rgb(22,119,255)、白字 14px/400，实测对比度 4.1:1",
+      "delta": "4.1:1 < 4.5:1（14px 常规字重不适用大字豁免）",
+      "suggestion": "文字型主按钮改用深一档 #0958d9（约 6.3:1），#1677ff 保留给图标/强调；或为按钮单独定义 colorPrimary",
+      "location": "03-原型开发/ipcheck-panel.html:16、1790",
+      "relates_to_check_finding": null
+    },
+    {
+      "id": "qa-3",
+      "dimension": "accessibility",
+      "severity": "major",
+      "design_source": "方案 §3.10「指标卡点击跳转对应页」；AA 2.1.1 键盘可达",
+      "implementation": "概览 4 个 `.stat-card` 为 Card+div 绑定 onClick；实测 role=null、tabindex=null、cursor=pointer",
+      "delta": "Tab 无法聚焦，Enter/Space 无响应，读屏不播报可点击",
+      "suggestion": "补 role=\"link\"、tabIndex=0、onKeyDown(Enter/Space)，并加 focus-visible 环；或改成语义化链接包裹整卡",
+      "location": "03-原型开发/ipcheck-panel.html:542、561、580、599",
+      "relates_to_check_finding": "check-30"
+    },
+    {
+      "id": "qa-4",
+      "dimension": "accessibility",
+      "severity": "minor",
+      "design_source": "AA 4.1.2 Name, Role, Value；方案 §3.10 图标均伴随文本",
+      "implementation": "`Ico` 输出的 svg 实测 aria-hidden=null、focusable=null；当前所有图标按钮均有文本，暂无独立图标按钮",
+      "delta": "读屏可能额外播报无名图形节点",
+      "suggestion": "`Ico` 默认加 aria-hidden=\"true\" focusable=\"false\"；将来若出现纯图标按钮，单独补 aria-label",
+      "location": "03-原型开发/ipcheck-panel.html:160-167",
+      "relates_to_check_finding": null
+    },
+    {
+      "id": "qa-5",
+      "dimension": "state-coverage",
+      "severity": "major",
+      "design_source": "方案 §3.10 趋势页 4 图；QA 7.1 空态实际渲染",
+      "implementation": "删除全部对比节点后实测两张折线图 series 为空、速度/热力图 0 数据点，页面无 `.ant-empty`、无提示或恢复入口，只剩坐标轴",
+      "delta": "空数据渲染为空白坐标系，用户不知道是没选节点还是加载失败",
+      "suggestion": "无选中节点时渲染 Empty + “选择至少 1 个节点查看趋势” + “恢复默认 4 个节点”按钮；热力图无数据时给相同兜底",
+      "location": "03-原型开发/ipcheck-panel.html:1031、1116-1143",
+      "relates_to_check_finding": "check-5"
+    },
+    {
+      "id": "qa-6",
+      "dimension": "state-coverage",
+      "severity": "major",
+      "design_source": "方案 §3.9 任务状态含 failed + SSE 重连；QA 7.2/7.3",
+      "implementation": "全文件未引入 Spin/Skeleton/Result，Empty 仅 import 未使用；运行卡只有进度与日志，无排队位置/失败分支；复制失败是唯一 message.error",
+      "delta": "慢网、接口失败、SSE 断线时界面无任何反馈或恢复路径",
+      "suggestion": "任务卡/历史表/导出校验补 loading 与 error 分支（Result status=error + 重试）；SSE 断线显示“重连中”并保留最后进度；Empty 换成真实空态",
+      "location": "03-原型开发/ipcheck-panel.html（全局；RunsPage 953-982）",
+      "relates_to_check_finding": "check-6"
+    },
+    {
+      "id": "qa-7",
+      "dimension": "state-coverage",
+      "severity": "minor",
+      "design_source": "方案 §3.10 中文界面；AntD 中文场景默认文案",
+      "implementation": "节点搜索输入不存在关键词后，`.ant-empty-description` 实测为 “No data”；ConfigProvider 未设置 locale 或 renderEmpty",
+      "delta": "中文界面出现英文空态，且未说明下一步",
+      "suggestion": "ConfigProvider 增加 zhCN locale 或 renderEmpty 自定义中文空态；搜索无结果时给“没有匹配的节点，清除筛选试试”",
+      "location": "03-原型开发/ipcheck-panel.html:1790、784-790",
+      "relates_to_check_finding": null
+    },
+    {
+      "id": "qa-8",
+      "dimension": "interaction-states",
+      "severity": "major",
+      "design_source": "方案 §3.8 校验失败不允许下载；§3.9 任务需范围与检查项",
+      "implementation": "清空导出节点后 YAML 仅 “# 请先选择节点”，校验仍提示通过、下载可用；节点页 0 选中点“检查所选”弹成功；新建检查空节点+空检查项可启动",
+      "delta": "disabled 态缺失，危险操作无拦截，成功反馈与真实状态相反",
+      "suggestion": "三个入口统一 disabled={invalid} 并给行内原因；校验按钮做成状态机（未校验/校验中/通过/失败），失败时禁用下载",
+      "location": "03-原型开发/ipcheck-panel.html:734、777、1282、1310、1318、1628-1647",
+      "relates_to_check_finding": "check-8"
+    },
+    {
+      "id": "qa-9",
+      "dimension": "radius-shadow",
+      "severity": "minor",
+      "design_source": "方案 §3.10「白色卡片 + 10px 圆角 + 极轻投影」；原型声明 --shadow-card",
+      "implementation": "`.panel` 实测阴影为 rgba(0,0,0,.03) 0 1px 2px + rgba(0,0,0,.02) 0 1px 6px -1px + rgba(0,0,0,.02) 0 2px 4px，而非 --shadow-card 的 rgba(16,24,40,.05) 0 8px 24px",
+      "delta": "声明的扩散阴影未生效，实际为 AntD 默认紧凑阴影；视觉仍符合“极轻”，但 token 失效",
+      "suggestion": "改用 ConfigProvider theme token（boxShadow/boxShadowSecondary）或提高 `.panel` 选择器权重；否则删除失效变量避免误导",
+      "location": "03-原型开发/ipcheck-panel.html:19、52",
+      "relates_to_check_finding": null
+    },
+    {
+      "id": "qa-10",
+      "dimension": "color",
+      "severity": "minor",
+      "design_source": "方案 §3.10 主色 #1677ff；设计令牌应单一来源",
+      "implementation": "CSS `--c-primary:#1677ff` 与 JS `C.primary:'#1677ff'` 各写一份；`.tone-*` 背景、日志/代码面板色均为裸 hex",
+      "delta": "同一语义色多处定义，修改主色需同步两处以上",
+      "suggestion": "以 JS palette 为单一来源，运行时写入 CSS 变量；tone 背景收为变量或 AntD 预设",
+      "location": "03-原型开发/ipcheck-panel.html:16、61-64、139-140",
+      "relates_to_check_finding": null
+    },
+    {
+      "id": "qa-11",
+      "dimension": "typography",
+      "severity": "minor",
+      "design_source": "方案 §3.10 AntD 默认排版语言",
+      "implementation": "`.score-big` 与推荐总分使用 font-weight:650，其余数字为 600；AI 可用性图例 10px、轴标签 11px",
+      "delta": "同类数字字重不一致；图例/轴标签 10–11px 低于常用 12px 可读下限",
+      "suggestion": "数字统一 600（强强调用 700）；图表图例与轴标签 ≥12px，必要时减少图例项而非缩字",
+      "location": "03-原型开发/ipcheck-panel.html:94、511、523、625",
+      "relates_to_check_finding": null
+    },
+    {
+      "id": "qa-12",
+      "dimension": "spacing",
+      "severity": "minor",
+      "design_source": "AntD 8px 网格；方案 §3.10 表格中等密度",
+      "implementation": "`.stat-foot` margin-top 7px、`.breakdown-row` margin-bottom 9px、`.header-actions` gap 14px、`.brand` padding 0 18px；全文件 119 个 inline style 对象",
+      "delta": "7/9/14/18px 不在 4/8 网格上，同类间距不可预测",
+      "suggestion": "收敛到 4/8/12/16/20/24；抽 spacing 变量或 utility class，内联样式迁到 className",
+      "location": "03-原型开发/ipcheck-panel.html:33、40、47、59、95",
+      "relates_to_check_finding": null
+    }
+  ],
+  "summary": {
+    "total": 12,
+    "blocker": 0,
+    "major": 6,
+    "minor": 6,
+    "pass_dimensions": [
+      "assets",
+      "responsive"
+    ],
+    "check_findings_resolved": 0,
+    "check_findings_unresolved": 30,
+    "check_findings_reverified": [
+      "check-11",
+      "check-30",
+      "check-5",
+      "check-6",
+      "check-8"
+    ]
+  }
+}

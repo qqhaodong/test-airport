@@ -1,0 +1,839 @@
+<!DOCTYPE html>
+
+<html class="h-full" lang="zh-CN"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>IPCheck Pro - 节点管理</title>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=SF+Pro+Text,+Inter:wght@100..900&display=swap" rel="stylesheet"/>
+<script id="tailwind-config">
+    tailwind.config = {
+      darkMode: "class",
+      theme: {
+        extend: {
+          "colors": {
+            "error-container": "#ffdad6",
+            "on-tertiary-fixed": "#351000",
+            "on-tertiary-fixed-variant": "#7c2e00",
+            "primary": "#0058bc",
+            "on-tertiary": "#ffffff",
+            "surface-dim": "#e5e5ea",
+            "tertiary-fixed": "#ffdbcc",
+            "secondary-container": "#eeedfb",
+            "inverse-on-surface": "rgba(255, 255, 255, 0.92)",
+            "primary-container": "#0070eb",
+            "surface-container-highest": "#e0e2ed",
+            "surface-container": "#e8e8ed",
+            "background": "#f9f9ff",
+            "on-surface": "#1c1c1e",
+            "on-secondary": "#ffffff",
+            "on-error-container": "#c91b1b",
+            "error": "#ff3b30",
+            "on-error": "#ffffff",
+            "surface-container-high": "#e6e8f3",
+            "on-surface-variant": "rgba(60, 60, 67, 0.74)",
+            "on-tertiary-container": "#fffbff",
+            "tertiary-container": "#c64f00",
+            "surface": "#f5f5f7",
+            "on-background": "#181c23",
+            "surface-variant": "#e0e2ed",
+            "inverse-primary": "#0051d5",
+            "secondary-fixed-dim": "#c2c1ff",
+            "on-secondary-fixed": "#0c006a",
+            "surface-container-lowest": "#ffffff",
+            "on-primary-container": "#0051d5",
+            "tertiary-fixed-dim": "#ffb595",
+            "surface-tint": "#0071e3",
+            "secondary-fixed": "#e2dfff",
+            "on-secondary-container": "#3634a3",
+            "surface-bright": "#ffffff",
+            "primary-fixed-dim": "#adc6ff",
+            "on-primary-fixed": "#001a41",
+            "outline-variant": "rgba(60, 60, 67, 0.14)",
+            "on-primary": "#ffffff",
+            "surface-container-low": "#f1f3fe",
+            "tertiary": "#28c840",
+            "secondary": "#4c4aca",
+            "inverse-surface": "#1c1c1e",
+            "on-secondary-fixed-variant": "#3631b4",
+            "primary-fixed": "#d8e2ff",
+            "on-primary-fixed-variant": "#004493",
+            "outline": "#8c8c8c"
+          },
+          "borderRadius": {
+            "DEFAULT": "0.125rem",
+            "lg": "0.25rem",
+            "xl": "0.5rem",
+            "full": "0.75rem"
+          },
+          "spacing": {
+            "space-md": "0.75rem",
+            "space-xl": "1.75rem",
+            "margin": "1.25rem",
+            "space-xs": "0.25rem",
+            "space-lg": "1.25rem",
+            "gutter": "1rem",
+            "space-sm": "0.5rem"
+          },
+          "fontFamily": {
+            "headline-sm": ["\"SF Pro Text, Inter\""],
+            "window-title": ["\"SF Pro Text, Inter\""],
+            "body-medium": ["\"SF Pro Text, Inter\""],
+            "telemetry-sm": ["\"SF Mono, monospace\""],
+            "telemetry-bold": ["\"SF Mono, monospace\""],
+            "telemetry-data": ["\"SF Mono, monospace\""],
+            "body-default": ["\"SF Pro Text, Inter\""],
+            "headline-lg": ["\"SF Pro Text, Inter\""],
+            "caption": ["\"SF Pro Text, Inter\""]
+          },
+          "fontSize": {
+            "headline-sm": ["15px", { "lineHeight": "20px", "letterSpacing": "-0.16px", "fontWeight": "600" }],
+            "window-title": ["13px", { "lineHeight": "16px", "letterSpacing": "-0.08px", "fontWeight": "600" }],
+            "body-medium": ["13px", { "lineHeight": "18px", "letterSpacing": "-0.08px", "fontWeight": "500" }],
+            "telemetry-sm": ["11px", { "lineHeight": "14px", "letterSpacing": "0px", "fontWeight": "400" }],
+            "telemetry-bold": ["12px", { "lineHeight": "16px", "letterSpacing": "-0.12px", "fontWeight": "600" }],
+            "telemetry-data": ["12px", { "lineHeight": "16px", "letterSpacing": "-0.12px", "fontWeight": "400" }],
+            "body-default": ["13px", { "lineHeight": "18px", "letterSpacing": "-0.08px", "fontWeight": "400" }],
+            "headline-lg": ["22px", { "lineHeight": "28px", "letterSpacing": "-0.26px", "fontWeight": "700" }],
+            "caption": ["11px", { "lineHeight": "14px", "letterSpacing": "0.06px", "fontWeight": "500" }]
+          }
+        }
+      }
+    }
+  </script>
+<style>
+    .material-symbols-outlined {
+      font-variation-settings: 'FILL' 0, 'wght' 400, 'GRAD' 0, 'opsz' 20;
+      font-size: 18px;
+      line-height: 1;
+      display: inline-block;
+      vertical-align: middle;
+    }
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: rgba(60, 60, 67, 0.2);
+      border-radius: 9999px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: rgba(60, 60, 67, 0.35);
+    }
+  </style>
+</head>
+<body class="h-full bg-surface text-on-surface font-body-default text-body-default antialiased select-none flex flex-col overflow-hidden">
+<!-- macOS Top Toolbar (Unified Titlebar) -->
+<header class="h-[52px] bg-surface-container-lowest border-b border-outline-variant flex items-center justify-between px-4 shrink-0 z-30 select-none">
+<!-- Left: Traffic Lights & Title -->
+<div class="flex items-center gap-4">
+<!-- Traffic Light Controls -->
+<div class="flex items-center gap-2 pr-2">
+<button class="w-3 h-3 rounded-full bg-[#ff5f56] border border-[#e0443e] hover:brightness-90 transition-all"></button>
+<button class="w-3 h-3 rounded-full bg-[#ffbd2e] border border-[#dea123] hover:brightness-90 transition-all"></button>
+<button class="w-3 h-3 rounded-full bg-[#27c93f] border border-[#1aab29] hover:brightness-90 transition-all"></button>
+</div>
+<div class="h-4 w-[1px] bg-outline-variant"></div>
+<!-- App / Window Breadcrumb -->
+<div class="flex items-baseline gap-2">
+<h1 class="font-window-title text-window-title text-on-surface">节点管理</h1>
+<span class="font-caption text-caption text-on-surface-variant font-normal">分组总账 · 订阅节点与出口健康度</span>
+</div>
+</div>
+<!-- Center Navigation Links (from TopNavBar JSON) -->
+<nav class="hidden md:flex items-center gap-6">
+<a class="font-headline-sm text-headline-sm text-primary border-b-2 border-primary pb-1" href="#">Diagnostic View</a>
+<a class="font-body-default text-body-default text-on-surface-variant hover:text-on-surface transition-colors pb-1" href="#">Metrics Matrix</a>
+<a class="font-body-default text-body-default text-on-surface-variant hover:text-on-surface transition-colors pb-1" href="#">Traffic Logs</a>
+</nav>
+<!-- Right Actions & Controls -->
+<div class="flex items-center gap-2.5">
+<!-- Segmented Theme Switcher -->
+<div class="flex items-center bg-surface-container p-0.5 rounded border border-outline-variant">
+<button class="px-2 py-0.5 text-[11px] font-caption rounded bg-surface-container-lowest text-on-surface font-semibold shadow-xs">浅色</button>
+<button class="px-2 py-0.5 text-[11px] font-caption text-on-surface-variant hover:text-on-surface">深色</button>
+<button class="px-2 py-0.5 text-[11px] font-caption text-on-surface-variant hover:text-on-surface">自动</button>
+</div>
+<!-- Core Engine Status Capsule -->
+<div class="flex items-center gap-1.5 px-2.5 py-1 bg-surface-container rounded border border-outline-variant font-telemetry-sm text-telemetry-sm text-on-surface">
+<span class="w-2 h-2 rounded-full bg-tertiary animate-pulse"></span>
+<span>引擎空间</span>
+<span class="text-on-surface-variant">mihomo v1.19.2</span>
+</div>
+<div class="h-4 w-[1px] bg-outline-variant mx-1"></div>
+<!-- Action Buttons -->
+<button class="flex items-center gap-1.5 px-2.5 py-1 rounded bg-surface-container-lowest border border-outline-variant hover:bg-surface-container text-body-default font-body-medium transition-colors text-on-surface">
+<span class="material-symbols-outlined text-[16px] text-on-surface-variant">link</span>
+<span>订阅管理</span>
+</button>
+<button class="flex items-center gap-1.5 px-2.5 py-1 rounded bg-surface-container-lowest border border-outline-variant hover:bg-surface-container text-body-default font-body-medium transition-colors text-on-surface">
+<span class="material-symbols-outlined text-[16px] text-on-surface-variant">add</span>
+<span>导入订阅</span>
+</button>
+<button class="flex items-center gap-1.5 px-3 py-1 rounded bg-primary text-on-primary hover:bg-primary-container font-body-medium text-body-default transition-all shadow-xs disabled:opacity-50">
+<span class="material-symbols-outlined text-[16px]">play_circle</span>
+<span>检查所选 (0)</span>
+</button>
+<!-- Profile Avatar -->
+<div class="w-7 h-7 rounded-full bg-surface-container-high border border-outline-variant flex items-center justify-center ml-1 text-primary">
+<span class="material-symbols-outlined text-[18px]">account_circle</span>
+</div>
+</div>
+</header>
+<!-- Main Body Shell: Sidebar + Content Area -->
+<div class="flex-1 flex overflow-hidden">
+<!-- Left Sidebar (Desktop Sidebar as per JSON) -->
+<aside class="w-64 h-full flex flex-col justify-between p-space-md bg-surface-container-low border-r border-outline-variant shrink-0 select-none">
+<!-- Top Group: Logo & Nav -->
+<div class="flex flex-col gap-3">
+<!-- Brand Header -->
+<div class="flex items-center gap-2.5 px-2 py-1.5 rounded-lg bg-surface-container-lowest border border-outline-variant">
+<div class="w-8 h-8 rounded bg-primary text-on-primary flex items-center justify-center font-bold">
+<span class="material-symbols-outlined text-[20px]">verified_user</span>
+</div>
+<div class="flex flex-col leading-tight">
+<div class="font-headline-sm text-headline-sm font-bold text-on-surface">IPCheck Pro</div>
+<div class="font-telemetry-sm text-telemetry-sm text-on-surface-variant">Telemetry Core v2.4</div>
+</div>
+</div>
+<!-- Main Navigation Items -->
+<nav class="flex flex-col gap-0.5 mt-2">
+<!-- 1. 概览 -->
+<a class="flex items-center justify-between px-2.5 py-1.5 rounded-lg text-on-surface-variant hover:bg-surface-container hover:text-on-surface transition-all font-body-medium text-body-medium" href="#">
+<div class="flex items-center gap-2.5">
+<span class="material-symbols-outlined text-[18px]">dashboard</span>
+<span>概览</span>
+</div>
+</a>
+<!-- 2. 节点管理 (ACTIVE) -->
+<a class="flex items-center justify-between px-2.5 py-1.5 rounded-lg bg-surface-container-highest text-primary font-headline-sm text-headline-sm transition-all shadow-xs" href="#">
+<div class="flex items-center gap-2.5">
+<span class="material-symbols-outlined text-[18px] text-primary" style="font-variation-settings: 'FILL' 1;">hub</span>
+<span>节点管理</span>
+</div>
+<span class="px-1.5 py-0.5 rounded text-[10px] font-telemetry-bold bg-primary text-on-primary font-bold">48</span>
+</a>
+<!-- 3. 检查任务 -->
+<a class="flex items-center justify-between px-2.5 py-1.5 rounded-lg text-on-surface-variant hover:bg-surface-container hover:text-on-surface transition-all font-body-medium text-body-medium" href="#">
+<div class="flex items-center gap-2.5">
+<span class="material-symbols-outlined text-[18px]">task_alt</span>
+<span>检查任务</span>
+</div>
+</a>
+<!-- 4. 趋势分析 -->
+<a class="flex items-center justify-between px-2.5 py-1.5 rounded-lg text-on-surface-variant hover:bg-surface-container hover:text-on-surface transition-all font-body-medium text-body-medium" href="#">
+<div class="flex items-center gap-2.5">
+<span class="material-symbols-outlined text-[18px]">analytics</span>
+<span>趋势分析</span>
+</div>
+</a>
+<!-- 5. 节点推荐 -->
+<a class="flex items-center justify-between px-2.5 py-1.5 rounded-lg text-on-surface-variant hover:bg-surface-container hover:text-on-surface transition-all font-body-medium text-body-medium" href="#">
+<div class="flex items-center gap-2.5">
+<span class="material-symbols-outlined text-[18px]">insights</span>
+<span>节点推荐</span>
+</div>
+<span class="px-1.5 py-0.5 rounded text-[10px] font-telemetry-bold bg-surface-container-highest text-on-surface-variant">14</span>
+</a>
+<!-- 6. 配置导出 -->
+<a class="flex items-center justify-between px-2.5 py-1.5 rounded-lg text-on-surface-variant hover:bg-surface-container hover:text-on-surface transition-all font-body-medium text-body-medium" href="#">
+<div class="flex items-center gap-2.5">
+<span class="material-symbols-outlined text-[18px]">ios_share</span>
+<span>配置导出</span>
+</div>
+</a>
+<!-- 7. 设置 -->
+<a class="flex items-center justify-between px-2.5 py-1.5 rounded-lg text-on-surface-variant hover:bg-surface-container hover:text-on-surface transition-all font-body-medium text-body-medium" href="#">
+<div class="flex items-center gap-2.5">
+<span class="material-symbols-outlined text-[18px]">settings</span>
+<span>设置</span>
+</div>
+</a>
+</nav>
+</div>
+<!-- Bottom Sidebar Area -->
+<div class="flex flex-col gap-3 pt-3 border-t border-outline-variant">
+<!-- Diagnostics status info -->
+<div class="p-2.5 rounded-lg bg-surface-container-lowest border border-outline-variant flex flex-col gap-1.5">
+<div class="flex items-center justify-between">
+<span class="font-caption text-caption text-on-surface-variant">引擎核心链路</span>
+<span class="flex items-center gap-1 font-telemetry-sm text-telemetry-sm text-tertiary">
+<span class="w-1.5 h-1.5 rounded-full bg-tertiary"></span>正常
+            </span>
+</div>
+<div class="font-telemetry-sm text-telemetry-sm text-on-surface font-semibold tracking-tight">127.0.0.1:19090</div>
+<div class="font-caption text-caption text-on-surface-variant">mihomo RESTful API 连接已保持</div>
+</div>
+<!-- Sidebar Trigger CTA -->
+<button class="w-full py-1.5 px-3 rounded-lg bg-surface-container-highest hover:bg-surface-container-high border border-outline-variant text-on-surface font-body-medium text-body-medium flex items-center justify-center gap-2 transition-colors">
+<span class="material-symbols-outlined text-[16px] text-primary">speed</span>
+<span>Trigger Audit</span>
+</button>
+<!-- Secondary Footnotes -->
+<div class="flex items-center justify-between px-1 text-on-surface-variant font-caption text-caption">
+<a class="flex items-center gap-1 hover:text-on-surface" href="#">
+<span class="material-symbols-outlined text-[14px]">help</span>
+<span>文档手册</span>
+</a>
+<span class="font-telemetry-sm">v2.4.1</span>
+</div>
+</div>
+</aside>
+<!-- Main Content Canvas (Scrollable Desktop Workspace) -->
+<main class="flex-1 bg-surface flex flex-col overflow-y-auto px-6 py-5 gap-4 relative">
+<!-- Top Notification Banner (macOS update alert) -->
+<div class="flex items-center justify-between px-3.5 py-2 bg-surface-container-lowest border border-outline-variant rounded-lg text-body-default">
+<div class="flex items-center gap-2">
+<span class="material-symbols-outlined text-primary text-[18px]">download_for_offline</span>
+<span class="font-body-medium">发现新版本 <strong class="font-semibold text-primary">v1.1.0</strong>。可以现在更新，也可以继续用当前版本。</span>
+</div>
+<div class="flex items-center gap-3">
+<a class="text-primary hover:underline font-body-medium text-[12px]" href="#">查看更新内容</a>
+<button class="text-on-surface-variant hover:text-on-surface">
+<span class="material-symbols-outlined text-[16px]">close</span>
+</button>
+</div>
+</div>
+<!-- Integrated Filter Bar -->
+<div class="h-[46px] bg-surface-container-lowest rounded-lg border border-outline-variant flex items-center justify-between px-3.5 gap-3 shadow-xs shrink-0">
+<!-- Search & Dropdown Filters -->
+<div class="flex items-center gap-2.5 flex-1">
+<!-- Search Box -->
+<div class="relative w-[280px]">
+<span class="material-symbols-outlined absolute left-2.5 top-1/2 -translate-y-1/2 text-[16px] text-on-surface-variant">search</span>
+<input class="w-full h-8 pl-8 pr-12 text-body-default bg-surface-container-low border border-outline-variant rounded text-on-surface placeholder:text-on-surface-variant focus:outline-none focus:border-primary text-[12px]" placeholder="搜索节点、IP 或域名" type="text"/>
+<kbd class="absolute right-2 top-1/2 -translate-y-1/2 px-1 py-0.2 rounded bg-surface-container border border-outline-variant text-[10px] font-telemetry-sm text-on-surface-variant">⌘F</kbd>
+</div>
+<!-- Region Filter -->
+<div class="relative">
+<select class="h-8 pl-2.5 pr-7 text-[12px] bg-surface-container-lowest border border-outline-variant rounded text-on-surface font-body-default appearance-none focus:outline-none focus:border-primary cursor-pointer hover:bg-surface-container-low">
+<option>全部地区 (All)</option>
+<option>🇭🇰 香港 (HK)</option>
+<option>🇯🇵 日本 (JP)</option>
+<option>🇸🇬 新加坡 (SG)</option>
+<option>🇺🇸 美国 (US)</option>
+<option>🇩🇪 德国 (DE)</option>
+</select>
+<span class="material-symbols-outlined absolute right-1.5 top-1/2 -translate-y-1/2 text-[16px] text-on-surface-variant pointer-events-none">expand_more</span>
+</div>
+<!-- Protocol Filter -->
+<div class="relative">
+<select class="h-8 pl-2.5 pr-7 text-[12px] bg-surface-container-lowest border border-outline-variant rounded text-on-surface font-body-default appearance-none focus:outline-none focus:border-primary cursor-pointer hover:bg-surface-container-low">
+<option>全部协议</option>
+<option>Shadowsocks (SS)</option>
+<option>VMess</option>
+<option>Trojan</option>
+<option>Hysteria2</option>
+</select>
+<span class="material-symbols-outlined absolute right-1.5 top-1/2 -translate-y-1/2 text-[16px] text-on-surface-variant pointer-events-none">expand_more</span>
+</div>
+<!-- AI Status Filter -->
+<div class="relative">
+<select class="h-8 pl-2.5 pr-7 text-[12px] bg-surface-container-lowest border border-outline-variant rounded text-on-surface font-body-default appearance-none focus:outline-none focus:border-primary cursor-pointer hover:bg-surface-container-low">
+<option>全部 AI 状态</option>
+<option>AI 全通 (GPT+CLD+GEM)</option>
+<option>ChatGPT 可用</option>
+<option>Claude 拦截</option>
+<option>Gemini 拦截</option>
+</select>
+<span class="material-symbols-outlined absolute right-1.5 top-1/2 -translate-y-1/2 text-[16px] text-on-surface-variant pointer-events-none">expand_more</span>
+</div>
+</div>
+<!-- Telemetry Count -->
+<div class="flex items-center gap-3">
+<span class="font-telemetry-sm text-telemetry-sm text-on-surface-variant font-medium">共 48 个节点 · 2 个订阅</span>
+<button class="p-1 text-on-surface-variant hover:text-on-surface rounded hover:bg-surface-container" title="刷新指标">
+<span class="material-symbols-outlined text-[18px]">refresh</span>
+</button>
+</div>
+</div>
+<!-- Main Inset Grouped Table (NSTableView macOS Style) -->
+<div class="flex flex-col gap-4 pb-20">
+<!-- ================= SUBSCRIPTION GROUP 1 ================= -->
+<div class="bg-surface-container-lowest rounded-lg border border-outline-variant overflow-hidden shadow-xs">
+<!-- Subscription Accordion Header -->
+<div class="px-3.5 py-2.5 bg-surface-container-low border-b border-outline-variant flex items-center justify-between">
+<div class="flex items-center gap-3">
+<span class="material-symbols-outlined text-primary text-[18px] cursor-pointer">expand_circle_down</span>
+<div class="flex items-center gap-2">
+<span class="w-2 h-2 rounded-full bg-primary"></span>
+<span class="font-headline-sm text-headline-sm text-on-surface">CatNet 主订阅</span>
+<span class="px-1.5 py-0.2 rounded text-[11px] font-telemetry-bold bg-primary-fixed text-on-primary-fixed font-semibold">36 节点</span>
+</div>
+<span class="font-telemetry-sm text-telemetry-sm text-on-surface-variant truncate max-w-sm">https://sub.catnet.io/api/v1/client/subscribe?token=dem••••8f2a</span>
+</div>
+<!-- Group Meta & Actions -->
+<div class="flex items-center gap-3">
+<span class="font-caption text-caption text-on-surface-variant">更新时间: 今天 21:10 (每天 02:00 自动拉取)</span>
+<div class="flex items-center gap-1.5">
+<button class="flex items-center gap-1 px-2 py-0.5 rounded bg-surface-container-lowest border border-outline-variant hover:bg-surface-container text-body-default font-body-medium text-[11px]">
+<span class="material-symbols-outlined text-[14px]">sync</span>
+<span>拉取</span>
+</button>
+<button class="flex items-center gap-1 px-2 py-0.5 rounded bg-surface-container-lowest border border-outline-variant hover:bg-surface-container text-primary font-body-medium text-[11px]">
+<span class="material-symbols-outlined text-[14px]">play_arrow</span>
+<span>检查本组</span>
+</button>
+</div>
+</div>
+</div>
+<!-- Table Header -->
+<div class="grid grid-cols-[36px_2.4fr_60px_1.4fr_1.1fr_1.8fr_1.3fr_1.1fr_1fr_60px] items-center px-3 py-1.5 bg-surface-container border-b border-outline-variant font-caption text-caption text-on-surface-variant font-semibold select-none">
+<div class="flex items-center justify-center">
+<input class="rounded border-outline text-primary focus:ring-0 w-3.5 h-3.5" type="checkbox"/>
+</div>
+<div>节点名称与接入端</div>
+<div>协议</div>
+<div>出口 IP</div>
+<div class="flex items-center gap-0.5">Google 延迟 <span class="material-symbols-outlined text-[12px]">unfold_more</span></div>
+<div>AI 可用性 (GPT / CLD / GEM)</div>
+<div class="flex items-center gap-0.5">纯净分 <span class="material-symbols-outlined text-[12px]">unfold_more</span></div>
+<div class="flex items-center gap-0.5">下载测速 <span class="material-symbols-outlined text-[12px]">unfold_more</span></div>
+<div>健康状态</div>
+<div class="text-right pr-2">操作</div>
+</div>
+<!-- Table Rows Container -->
+<div class="divide-y divide-outline-variant text-[12px]">
+<!-- Row 1: 香港 01 -->
+<div class="grid grid-cols-[36px_2.4fr_60px_1.4fr_1.1fr_1.8fr_1.3fr_1.1fr_1fr_60px] items-center px-3 py-1.5 hover:bg-surface-container-low transition-colors">
+<div class="flex items-center justify-center">
+<input class="rounded border-outline text-primary focus:ring-0 w-3.5 h-3.5" type="checkbox"/>
+</div>
+<div class="flex items-center gap-2 truncate">
+<span class="text-[14px]">🇭🇰</span>
+<span class="font-body-medium text-on-surface font-medium truncate">香港 01 专线</span>
+<span class="font-telemetry-sm text-telemetry-sm text-on-surface-variant truncate">catnet-hk.kunlun04dns.com:28001</span>
+</div>
+<div>
+<span class="px-1.5 py-0.5 rounded bg-surface-container text-on-surface-variant font-telemetry-sm uppercase text-[10px]">SS</span>
+</div>
+<div class="font-telemetry-data text-telemetry-data text-on-surface">103.97.128.176</div>
+<div class="font-telemetry-bold text-telemetry-bold text-tertiary">43 <span class="text-[10px] font-normal text-on-surface-variant">ms</span></div>
+<!-- AI Badge Triple -->
+<div class="flex items-center gap-1 font-telemetry-bold text-[10px]">
+<span class="px-1 py-0.5 rounded bg-tertiary/10 text-tertiary border border-tertiary/20">GPT ✓</span>
+<span class="px-1 py-0.5 rounded bg-tertiary/10 text-tertiary border border-tertiary/20">CLD ✓</span>
+<span class="px-1 py-0.5 rounded bg-tertiary/10 text-tertiary border border-tertiary/20">GEM ✓</span>
+</div>
+<!-- Purity Score Bar -->
+<div class="flex items-center gap-2">
+<div class="w-16 h-1.5 bg-surface-container rounded-full overflow-hidden">
+<div class="bg-tertiary-container h-full w-[45%]"></div>
+</div>
+<span class="font-telemetry-bold text-telemetry-bold text-on-surface">45</span>
+</div>
+<!-- Speed -->
+<div class="font-telemetry-data text-telemetry-data text-on-surface">23 <span class="text-[10px] text-on-surface-variant">Mbps</span></div>
+<!-- State Badge -->
+<div>
+<span class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-tertiary/10 text-tertiary font-body-medium text-[11px]">
+<span class="w-1.5 h-1.5 rounded-full bg-tertiary"></span>可用
+                </span>
+</div>
+<div class="text-right pr-2">
+<button class="text-primary hover:underline font-body-medium text-[11px]">详情 ›</button>
+</div>
+</div>
+<!-- Row 2: 香港 03 (漂移) -->
+<div class="grid grid-cols-[36px_2.4fr_60px_1.4fr_1.1fr_1.8fr_1.3fr_1.1fr_1fr_60px] items-center px-3 py-1.5 hover:bg-surface-container-low transition-colors">
+<div class="flex items-center justify-center">
+<input class="rounded border-outline text-primary focus:ring-0 w-3.5 h-3.5" type="checkbox"/>
+</div>
+<div class="flex items-center gap-2 truncate">
+<span class="text-[14px]">🇭🇰</span>
+<span class="font-body-medium text-on-surface font-medium truncate">香港 03 专线</span>
+<span class="px-1 py-0.2 rounded bg-tertiary-fixed text-on-tertiary-fixed-variant text-[10px] font-caption">漂移</span>
+<span class="font-telemetry-sm text-telemetry-sm text-on-surface-variant truncate">catnet-hk.kunlun04dns.com:28003</span>
+</div>
+<div>
+<span class="px-1.5 py-0.5 rounded bg-surface-container text-on-surface-variant font-telemetry-sm uppercase text-[10px]">SS</span>
+</div>
+<div class="font-telemetry-data text-telemetry-data text-on-surface">103.97.128.46</div>
+<div class="font-telemetry-bold text-telemetry-bold text-tertiary">33 <span class="text-[10px] font-normal text-on-surface-variant">ms</span></div>
+<!-- AI Badge Triple (GEM warn) -->
+<div class="flex items-center gap-1 font-telemetry-bold text-[10px]">
+<span class="px-1 py-0.5 rounded bg-tertiary/10 text-tertiary border border-tertiary/20">GPT ✓</span>
+<span class="px-1 py-0.5 rounded bg-tertiary/10 text-tertiary border border-tertiary/20">CLD ✓</span>
+<span class="px-1 py-0.5 rounded bg-error-container text-on-error-container border border-error/20">GEM ✕</span>
+</div>
+<!-- Purity Score Bar -->
+<div class="flex items-center gap-2">
+<div class="w-16 h-1.5 bg-surface-container rounded-full overflow-hidden">
+<div class="bg-error h-full w-[35%]"></div>
+</div>
+<span class="font-telemetry-bold text-telemetry-bold text-on-surface">35</span>
+</div>
+<!-- Speed -->
+<div class="font-telemetry-data text-telemetry-data text-on-surface">20 <span class="text-[10px] text-on-surface-variant">Mbps</span></div>
+<!-- State Badge -->
+<div>
+<span class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-tertiary/10 text-tertiary font-body-medium text-[11px]">
+<span class="w-1.5 h-1.5 rounded-full bg-tertiary"></span>可用
+                </span>
+</div>
+<div class="text-right pr-2">
+<button class="text-primary hover:underline font-body-medium text-[11px]">详情 ›</button>
+</div>
+</div>
+<!-- Row 3: 日本 01 -->
+<div class="grid grid-cols-[36px_2.4fr_60px_1.4fr_1.1fr_1.8fr_1.3fr_1.1fr_1fr_60px] items-center px-3 py-1.5 hover:bg-surface-container-low transition-colors">
+<div class="flex items-center justify-center">
+<input class="rounded border-outline text-primary focus:ring-0 w-3.5 h-3.5" type="checkbox"/>
+</div>
+<div class="flex items-center gap-2 truncate">
+<span class="text-[14px]">🇯🇵</span>
+<span class="font-body-medium text-on-surface font-medium truncate">日本 01 专线</span>
+<span class="font-telemetry-sm text-telemetry-sm text-on-surface-variant truncate">catnet-jp.kunlun04dns.com:28011</span>
+</div>
+<div>
+<span class="px-1.5 py-0.5 rounded bg-surface-container text-on-surface-variant font-telemetry-sm uppercase text-[10px]">SS</span>
+</div>
+<div class="font-telemetry-data text-telemetry-data text-on-surface">103.5.140.233</div>
+<div class="font-telemetry-bold text-telemetry-bold text-tertiary">88 <span class="text-[10px] font-normal text-on-surface-variant">ms</span></div>
+<div class="flex items-center gap-1 font-telemetry-bold text-[10px]">
+<span class="px-1 py-0.5 rounded bg-tertiary/10 text-tertiary border border-tertiary/20">GPT ✓</span>
+<span class="px-1 py-0.5 rounded bg-tertiary/10 text-tertiary border border-tertiary/20">CLD ✓</span>
+<span class="px-1 py-0.5 rounded bg-tertiary/10 text-tertiary border border-tertiary/20">GEM ✓</span>
+</div>
+<!-- Purity Score Bar (75 green) -->
+<div class="flex items-center gap-2">
+<div class="w-16 h-1.5 bg-surface-container rounded-full overflow-hidden">
+<div class="bg-tertiary h-full w-[75%]"></div>
+</div>
+<span class="font-telemetry-bold text-telemetry-bold text-tertiary">75</span>
+</div>
+<div class="font-telemetry-data text-telemetry-data text-on-surface">74 <span class="text-[10px] text-on-surface-variant">Mbps</span></div>
+<div>
+<span class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-tertiary/10 text-tertiary font-body-medium text-[11px]">
+<span class="w-1.5 h-1.5 rounded-full bg-tertiary"></span>可用
+                </span>
+</div>
+<div class="text-right pr-2">
+<button class="text-primary hover:underline font-body-medium text-[11px]">详情 ›</button>
+</div>
+</div>
+<!-- Row 4: 日本 02 -->
+<div class="grid grid-cols-[36px_2.4fr_60px_1.4fr_1.1fr_1.8fr_1.3fr_1.1fr_1fr_60px] items-center px-3 py-1.5 hover:bg-surface-container-low transition-colors">
+<div class="flex items-center justify-center">
+<input class="rounded border-outline text-primary focus:ring-0 w-3.5 h-3.5" type="checkbox"/>
+</div>
+<div class="flex items-center gap-2 truncate">
+<span class="text-[14px]">🇯🇵</span>
+<span class="font-body-medium text-on-surface font-medium truncate">日本 02 专线</span>
+<span class="font-telemetry-sm text-telemetry-sm text-on-surface-variant truncate">catnet-jp.kunlun04dns.com:28012</span>
+</div>
+<div>
+<span class="px-1.5 py-0.5 rounded bg-surface-container text-on-surface-variant font-telemetry-sm uppercase text-[10px]">SS</span>
+</div>
+<div class="font-telemetry-data text-telemetry-data text-on-surface">103.5.140.152</div>
+<div class="font-telemetry-bold text-telemetry-bold text-tertiary">76 <span class="text-[10px] font-normal text-on-surface-variant">ms</span></div>
+<div class="flex items-center gap-1 font-telemetry-bold text-[10px]">
+<span class="px-1 py-0.5 rounded bg-tertiary/10 text-tertiary border border-tertiary/20">GPT ✓</span>
+<span class="px-1 py-0.5 rounded bg-tertiary/10 text-tertiary border border-tertiary/20">CLD ✓</span>
+<span class="px-1 py-0.5 rounded bg-tertiary/10 text-tertiary border border-tertiary/20">GEM ✓</span>
+</div>
+<div class="flex items-center gap-2">
+<div class="w-16 h-1.5 bg-surface-container rounded-full overflow-hidden">
+<div class="bg-tertiary h-full w-[75%]"></div>
+</div>
+<span class="font-telemetry-bold text-telemetry-bold text-tertiary">75</span>
+</div>
+<div class="font-telemetry-data text-telemetry-data text-on-surface">51 <span class="text-[10px] text-on-surface-variant">Mbps</span></div>
+<div>
+<span class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-tertiary/10 text-tertiary font-body-medium text-[11px]">
+<span class="w-1.5 h-1.5 rounded-full bg-tertiary"></span>可用
+                </span>
+</div>
+<div class="text-right pr-2">
+<button class="text-primary hover:underline font-body-medium text-[11px]">详情 ›</button>
+</div>
+</div>
+<!-- Row 5: 新加坡 01 (Trojan) -->
+<div class="grid grid-cols-[36px_2.4fr_60px_1.4fr_1.1fr_1.8fr_1.3fr_1.1fr_1fr_60px] items-center px-3 py-1.5 hover:bg-surface-container-low transition-colors">
+<div class="flex items-center justify-center">
+<input class="rounded border-outline text-primary focus:ring-0 w-3.5 h-3.5" type="checkbox"/>
+</div>
+<div class="flex items-center gap-2 truncate">
+<span class="text-[14px]">🇸🇬</span>
+<span class="font-body-medium text-on-surface font-medium truncate">新加坡 01 专线</span>
+<span class="font-telemetry-sm text-telemetry-sm text-on-surface-variant truncate">catnet-sg.kunlun04dns.com:28020</span>
+</div>
+<div>
+<span class="px-1.5 py-0.5 rounded bg-secondary-container text-on-secondary-container font-telemetry-sm font-semibold uppercase text-[10px]">Trojan</span>
+</div>
+<div class="font-telemetry-data text-telemetry-data text-on-surface">47.241.12.22</div>
+<div class="font-telemetry-bold text-telemetry-bold text-tertiary">83 <span class="text-[10px] font-normal text-on-surface-variant">ms</span></div>
+<div class="flex items-center gap-1 font-telemetry-bold text-[10px]">
+<span class="px-1 py-0.5 rounded bg-tertiary/10 text-tertiary border border-tertiary/20">GPT ✓</span>
+<span class="px-1 py-0.5 rounded bg-tertiary/10 text-tertiary border border-tertiary/20">CLD ✓</span>
+<span class="px-1 py-0.5 rounded bg-tertiary/10 text-tertiary border border-tertiary/20">GEM ✓</span>
+</div>
+<div class="flex items-center gap-2">
+<div class="w-16 h-1.5 bg-surface-container rounded-full overflow-hidden">
+<div class="bg-tertiary-container h-full w-[45%]"></div>
+</div>
+<span class="font-telemetry-bold text-telemetry-bold text-on-surface">45</span>
+</div>
+<div class="font-telemetry-data text-telemetry-data text-on-surface">38 <span class="text-[10px] text-on-surface-variant">Mbps</span></div>
+<div>
+<span class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-tertiary/10 text-tertiary font-body-medium text-[11px]">
+<span class="w-1.5 h-1.5 rounded-full bg-tertiary"></span>可用
+                </span>
+</div>
+<div class="text-right pr-2">
+<button class="text-primary hover:underline font-body-medium text-[11px]">详情 ›</button>
+</div>
+</div>
+<!-- Row 6: 美国 01 (Claude 拦截) -->
+<div class="grid grid-cols-[36px_2.4fr_60px_1.4fr_1.1fr_1.8fr_1.3fr_1.1fr_1fr_60px] items-center px-3 py-1.5 hover:bg-surface-container-low transition-colors">
+<div class="flex items-center justify-center">
+<input class="rounded border-outline text-primary focus:ring-0 w-3.5 h-3.5" type="checkbox"/>
+</div>
+<div class="flex items-center gap-2 truncate">
+<span class="text-[14px]">🇺🇸</span>
+<span class="font-body-medium text-on-surface font-medium truncate">美国 01 专线</span>
+<span class="font-telemetry-sm text-telemetry-sm text-on-surface-variant truncate">catnet-us.kunlun04dns.com:28040</span>
+</div>
+<div>
+<span class="px-1.5 py-0.5 rounded bg-surface-container text-on-surface-variant font-telemetry-sm uppercase text-[10px]">SS</span>
+</div>
+<div class="font-telemetry-data text-telemetry-data text-on-surface">45.32.10.51</div>
+<div class="font-telemetry-bold text-telemetry-bold text-tertiary-container">172 <span class="text-[10px] font-normal text-on-surface-variant">ms</span></div>
+<div class="flex items-center gap-1 font-telemetry-bold text-[10px]">
+<span class="px-1 py-0.5 rounded bg-tertiary/10 text-tertiary border border-tertiary/20">GPT ✓</span>
+<span class="px-1 py-0.5 rounded bg-error-container text-on-error-container border border-error/20">CLD ✕</span>
+<span class="px-1 py-0.5 rounded bg-tertiary/10 text-tertiary border border-tertiary/20">GEM ✓</span>
+</div>
+<div class="flex items-center gap-2">
+<div class="w-16 h-1.5 bg-surface-container rounded-full overflow-hidden">
+<div class="bg-tertiary h-full w-[75%]"></div>
+</div>
+<span class="font-telemetry-bold text-telemetry-bold text-tertiary">75</span>
+</div>
+<div class="font-telemetry-data text-telemetry-data text-on-surface">74 <span class="text-[10px] text-on-surface-variant">Mbps</span></div>
+<div>
+<span class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-tertiary/10 text-tertiary font-body-medium text-[11px]">
+<span class="w-1.5 h-1.5 rounded-full bg-tertiary"></span>可用
+                </span>
+</div>
+<div class="text-right pr-2">
+<button class="text-primary hover:underline font-body-medium text-[11px]">详情 ›</button>
+</div>
+</div>
+<!-- Row 7: 德国 01 -->
+<div class="grid grid-cols-[36px_2.4fr_60px_1.4fr_1.1fr_1.8fr_1.3fr_1.1fr_1fr_60px] items-center px-3 py-1.5 hover:bg-surface-container-low transition-colors">
+<div class="flex items-center justify-center">
+<input class="rounded border-outline text-primary focus:ring-0 w-3.5 h-3.5" type="checkbox"/>
+</div>
+<div class="flex items-center gap-2 truncate">
+<span class="text-[14px]">🇩🇪</span>
+<span class="font-body-medium text-on-surface font-medium truncate">德国 01 专线</span>
+<span class="font-telemetry-sm text-telemetry-sm text-on-surface-variant truncate">catnet-de.kunlun04dns.com:28060</span>
+</div>
+<div>
+<span class="px-1.5 py-0.5 rounded bg-surface-container text-on-surface-variant font-telemetry-sm uppercase text-[10px]">SS</span>
+</div>
+<div class="font-telemetry-data text-telemetry-data text-on-surface">88.198.20.73</div>
+<div class="font-telemetry-bold text-telemetry-bold text-tertiary-container">198 <span class="text-[10px] font-normal text-on-surface-variant">ms</span></div>
+<div class="flex items-center gap-1 font-telemetry-bold text-[10px]">
+<span class="px-1 py-0.5 rounded bg-tertiary/10 text-tertiary border border-tertiary/20">GPT ✓</span>
+<span class="px-1 py-0.5 rounded bg-tertiary/10 text-tertiary border border-tertiary/20">CLD ✓</span>
+<span class="px-1 py-0.5 rounded bg-tertiary/10 text-tertiary border border-tertiary/20">GEM ✓</span>
+</div>
+<div class="flex items-center gap-2">
+<div class="w-16 h-1.5 bg-surface-container rounded-full overflow-hidden">
+<div class="bg-tertiary h-full w-[75%]"></div>
+</div>
+<span class="font-telemetry-bold text-telemetry-bold text-tertiary">75</span>
+</div>
+<div class="font-telemetry-data text-telemetry-data text-on-surface">45 <span class="text-[10px] text-on-surface-variant">Mbps</span></div>
+<div>
+<span class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-tertiary/10 text-tertiary font-body-medium text-[11px]">
+<span class="w-1.5 h-1.5 rounded-full bg-tertiary"></span>可用
+                </span>
+</div>
+<div class="text-right pr-2">
+<button class="text-primary hover:underline font-body-medium text-[11px]">详情 ›</button>
+</div>
+</div>
+</div>
+</div>
+<!-- ================= SUBSCRIPTION GROUP 2 ================= -->
+<div class="bg-surface-container-lowest rounded-lg border border-outline-variant overflow-hidden shadow-xs">
+<!-- Subscription Accordion Header -->
+<div class="px-3.5 py-2.5 bg-surface-container-low border-b border-outline-variant flex items-center justify-between">
+<div class="flex items-center gap-3">
+<span class="material-symbols-outlined text-secondary text-[18px] cursor-pointer">expand_circle_down</span>
+<div class="flex items-center gap-2">
+<span class="w-2 h-2 rounded-full bg-secondary"></span>
+<span class="font-headline-sm text-headline-sm text-on-surface">Aurora 备用订阅</span>
+<span class="px-1.5 py-0.2 rounded text-[11px] font-telemetry-bold bg-secondary-fixed text-on-secondary-fixed font-semibold">12 节点</span>
+</div>
+<span class="font-telemetry-sm text-telemetry-sm text-on-surface-variant truncate max-w-sm">https://aurora.example.com/api/v1/client/sub...•7c31</span>
+</div>
+<!-- Group Meta & Actions -->
+<div class="flex items-center gap-3">
+<span class="font-caption text-caption text-on-surface-variant">更新时间: 今天 09:30</span>
+<div class="flex items-center gap-1.5">
+<button class="flex items-center gap-1 px-2 py-0.5 rounded bg-surface-container-lowest border border-outline-variant hover:bg-surface-container text-body-default font-body-medium text-[11px]">
+<span class="material-symbols-outlined text-[14px]">sync</span>
+<span>拉取</span>
+</button>
+<button class="flex items-center gap-1 px-2 py-0.5 rounded bg-surface-container-lowest border border-outline-variant hover:bg-surface-container text-primary font-body-medium text-[11px]">
+<span class="material-symbols-outlined text-[14px]">play_arrow</span>
+<span>检查本组</span>
+</button>
+</div>
+</div>
+</div>
+<!-- Table Header -->
+<div class="grid grid-cols-[36px_2.4fr_60px_1.4fr_1.1fr_1.8fr_1.3fr_1.1fr_1fr_60px] items-center px-3 py-1.5 bg-surface-container border-b border-outline-variant font-caption text-caption text-on-surface-variant font-semibold select-none">
+<div class="flex items-center justify-center">
+<input class="rounded border-outline text-primary focus:ring-0 w-3.5 h-3.5" type="checkbox"/>
+</div>
+<div>节点名称与接入端</div>
+<div>协议</div>
+<div>出口 IP</div>
+<div class="flex items-center gap-0.5">Google 延迟</div>
+<div>AI 可用性 (GPT / CLD / GEM)</div>
+<div class="flex items-center gap-0.5">纯净分</div>
+<div class="flex items-center gap-0.5">下载测速</div>
+<div>健康状态</div>
+<div class="text-right pr-2">操作</div>
+</div>
+<!-- Table Rows Container -->
+<div class="divide-y divide-outline-variant text-[12px]">
+<!-- Row 1: 日本 04 -->
+<div class="grid grid-cols-[36px_2.4fr_60px_1.4fr_1.1fr_1.8fr_1.3fr_1.1fr_1fr_60px] items-center px-3 py-1.5 hover:bg-surface-container-low transition-colors">
+<div class="flex items-center justify-center">
+<input class="rounded border-outline text-primary focus:ring-0 w-3.5 h-3.5" type="checkbox"/>
+</div>
+<div class="flex items-center gap-2 truncate">
+<span class="text-[14px]">🇯🇵</span>
+<span class="font-body-medium text-on-surface font-medium truncate">日本 04 专线</span>
+<span class="font-telemetry-sm text-telemetry-sm text-on-surface-variant truncate">aurora-jp04.meshnet.internal:443</span>
+</div>
+<div>
+<span class="px-1.5 py-0.5 rounded bg-surface-container text-on-surface-variant font-telemetry-sm uppercase text-[10px]">SS</span>
+</div>
+<div class="font-telemetry-data text-telemetry-data text-on-surface">103.5.140.52</div>
+<div class="font-telemetry-bold text-telemetry-bold text-tertiary">69 <span class="text-[10px] font-normal text-on-surface-variant">ms</span></div>
+<div class="flex items-center gap-1 font-telemetry-bold text-[10px]">
+<span class="px-1 py-0.5 rounded bg-tertiary/10 text-tertiary border border-tertiary/20">GPT ✓</span>
+<span class="px-1 py-0.5 rounded bg-tertiary/10 text-tertiary border border-tertiary/20">CLD ✓</span>
+<span class="px-1 py-0.5 rounded bg-tertiary/10 text-tertiary border border-tertiary/20">GEM ✓</span>
+</div>
+<div class="flex items-center gap-2">
+<div class="w-16 h-1.5 bg-surface-container rounded-full overflow-hidden">
+<div class="bg-tertiary h-full w-[75%]"></div>
+</div>
+<span class="font-telemetry-bold text-telemetry-bold text-tertiary">75</span>
+</div>
+<div class="font-telemetry-data text-telemetry-data text-on-surface">68 <span class="text-[10px] text-on-surface-variant">Mbps</span></div>
+<div>
+<span class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-tertiary/10 text-tertiary font-body-medium text-[11px]">
+<span class="w-1.5 h-1.5 rounded-full bg-tertiary"></span>可用
+                </span>
+</div>
+<div class="text-right pr-2">
+<button class="text-primary hover:underline font-body-medium text-[11px]">详情 ›</button>
+</div>
+</div>
+<!-- Row 2: 新加坡 02 -->
+<div class="grid grid-cols-[36px_2.4fr_60px_1.4fr_1.1fr_1.8fr_1.3fr_1.1fr_1fr_60px] items-center px-3 py-1.5 hover:bg-surface-container-low transition-colors">
+<div class="flex items-center justify-center">
+<input class="rounded border-outline text-primary focus:ring-0 w-3.5 h-3.5" type="checkbox"/>
+</div>
+<div class="flex items-center gap-2 truncate">
+<span class="text-[14px]">🇸🇬</span>
+<span class="font-body-medium text-on-surface font-medium truncate">新加坡 02 专线</span>
+<span class="font-telemetry-sm text-telemetry-sm text-on-surface-variant truncate">aurora-sg02.meshnet.internal:443</span>
+</div>
+<div>
+<span class="px-1.5 py-0.5 rounded bg-surface-container text-on-surface-variant font-telemetry-sm uppercase text-[10px]">SS</span>
+</div>
+<div class="font-telemetry-data text-telemetry-data text-on-surface">47.241.12.160</div>
+<div class="font-telemetry-bold text-telemetry-bold text-tertiary">94 <span class="text-[10px] font-normal text-on-surface-variant">ms</span></div>
+<div class="flex items-center gap-1 font-telemetry-bold text-[10px]">
+<span class="px-1 py-0.5 rounded bg-tertiary/10 text-tertiary border border-tertiary/20">GPT ✓</span>
+<span class="px-1 py-0.5 rounded bg-tertiary/10 text-tertiary border border-tertiary/20">CLD ✓</span>
+<span class="px-1 py-0.5 rounded bg-tertiary/10 text-tertiary border border-tertiary/20">GEM ✓</span>
+</div>
+<div class="flex items-center gap-2">
+<div class="w-16 h-1.5 bg-surface-container rounded-full overflow-hidden">
+<div class="bg-tertiary h-full w-[75%]"></div>
+</div>
+<span class="font-telemetry-bold text-telemetry-bold text-tertiary">75</span>
+</div>
+<div class="font-telemetry-data text-telemetry-data text-on-surface">61 <span class="text-[10px] text-on-surface-variant">Mbps</span></div>
+<div>
+<span class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-tertiary/10 text-tertiary font-body-medium text-[11px]">
+<span class="w-1.5 h-1.5 rounded-full bg-tertiary"></span>可用
+                </span>
+</div>
+<div class="text-right pr-2">
+<button class="text-primary hover:underline font-body-medium text-[11px]">详情 ›</button>
+</div>
+</div>
+<!-- Row 3: 柬埔寨 01 (异常/超时) -->
+<div class="grid grid-cols-[36px_2.4fr_60px_1.4fr_1.1fr_1.8fr_1.3fr_1.1fr_1fr_60px] items-center px-3 py-1.5 hover:bg-surface-container-low transition-colors bg-error-container/20">
+<div class="flex items-center justify-center">
+<input class="rounded border-outline text-primary focus:ring-0 w-3.5 h-3.5" type="checkbox"/>
+</div>
+<div class="flex items-center gap-2 truncate">
+<span class="text-[14px]">🇰🇭</span>
+<span class="font-body-medium text-on-surface font-medium truncate">柬埔寨 01 专线</span>
+<span class="font-telemetry-sm text-telemetry-sm text-on-surface-variant truncate">aurora-kh01.meshnet.internal:8080</span>
+</div>
+<div>
+<span class="px-1.5 py-0.5 rounded bg-surface-container text-on-surface-variant font-telemetry-sm uppercase text-[10px]">VMess</span>
+</div>
+<div class="font-telemetry-data text-telemetry-data text-on-surface">118.107.12.9</div>
+<div class="font-telemetry-bold text-telemetry-bold text-error">超时 <span class="text-[10px] font-normal text-on-surface-variant">(Timeout)</span></div>
+<div class="flex items-center gap-1 font-telemetry-bold text-[10px]">
+<span class="px-1 py-0.5 rounded bg-error-container text-on-error-container border border-error/20">GPT ✕</span>
+<span class="px-1 py-0.5 rounded bg-error-container text-on-error-container border border-error/20">CLD ✕</span>
+<span class="px-1 py-0.5 rounded bg-error-container text-on-error-container border border-error/20">GEM ✕</span>
+</div>
+<div class="flex items-center gap-2">
+<div class="w-16 h-1.5 bg-surface-container rounded-full overflow-hidden">
+<div class="bg-error h-full w-[10%]"></div>
+</div>
+<span class="font-telemetry-bold text-telemetry-bold text-error">10</span>
+</div>
+<div class="font-telemetry-data text-telemetry-data text-error">0.0 <span class="text-[10px] text-on-surface-variant">Mbps</span></div>
+<div>
+<span class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-error-container text-on-error-container font-body-medium text-[11px]">
+<span class="w-1.5 h-1.5 rounded-full bg-error"></span>熔断
+                </span>
+</div>
+<div class="text-right pr-2">
+<button class="text-primary hover:underline font-body-medium text-[11px]">详情 ›</button>
+</div>
+</div>
+</div>
+</div>
+</div>
+<!-- Bottom Floating Action Button (+ 新建检查) & macOS Status Capsule -->
+<div class="fixed bottom-5 right-8 z-40 flex items-center gap-3">
+<!-- Status summary chip -->
+<div class="px-3 py-1.5 rounded-full bg-surface-container-lowest/90 backdrop-blur-md border border-outline-variant shadow-md flex items-center gap-2 font-telemetry-sm text-telemetry-sm text-on-surface">
+<span class="w-2 h-2 rounded-full bg-tertiary"></span>
+<span>47 / 48 节点正常运行</span>
+<span class="text-on-surface-variant">· 耗时 2分48秒</span>
+</div>
+<!-- Primary Action Trigger -->
+<button class="h-10 px-4 rounded-full bg-primary hover:bg-primary-container text-on-primary font-body-medium text-body-medium flex items-center gap-2 shadow-lg transition-transform active:scale-95">
+<span class="material-symbols-outlined text-[18px]">add</span>
+<span>新建检查</span>
+<kbd class="px-1.5 py-0.5 rounded bg-white/20 text-[10px] font-telemetry-bold text-white">⌘N</kbd>
+</button>
+</div>
+</main>
+</div>
+</body></html>

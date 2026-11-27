@@ -1,0 +1,76 @@
+{
+  "current_skill": "prd",
+  "workspace_path": "/Users/quhao/Documents/AI 生成的需求/test-airport",
+  "original_workspace_path": "/Users/quhao/Documents/AI 生成的需求/test-airport",
+  "completed_skills": [
+    "access",
+    "brief",
+    "chart",
+    "check",
+    "edge",
+    "flow-web",
+    "journey",
+    "pitch",
+    "prd",
+    "qa",
+    "retro",
+    "scope",
+    "sitemap",
+    "stories"
+  ],
+  "current_phase": "完成（R6：按研发阶段重组 + 版本号落地）",
+  "updated_at": "2026-10-31T23:59:00+08:00",
+  "prototype_lines": 5616,
+  "docs": {
+    "prd": "v1.9 / 1456 行",
+    "spec": "v12 / 718 行",
+    "prototype": "5616 行"
+  },
+  "last_change": "R6：按研发阶段重组目录（38 文件迁入 00-…/99-归档），并建立产品版本体系——VERSION=0.1、CHANGELOG.md、05-版本发布/v0.1.md；校验器入库为 00-项目管理/工具/prd_check.mjs（相对脚本定位，行数与 wc -l 对齐：5616/1456，203 锚点，issues []）。文档版本（PRD v1.9 / 方案 v12）与产品版本分开维护，映射见 05-版本发布/v0.1.md。",
+  "anchor_refs": "203 处 / 126 组（anchor_truth_r5.py：difflib 映射 + 逐锚点内容断言，0 处需人工针脚）",
+  "layout": {
+    "00-项目管理": [
+      "已知问题清单.md",
+      "dashboard.html",
+      "上下文/",
+      "工具/",
+      "复盘/"
+    ],
+    "01-需求分析": [
+      "IP节点批量检测方案.md",
+      "需求文档/",
+      "需求解读/"
+    ],
+    "02-设计": [
+      "简报/",
+      "旅程/",
+      "故事/",
+      "信息架构/",
+      "异常态/",
+      "图表/",
+      "决策叙事/",
+      "令牌与资产/"
+    ],
+    "03-原型开发": [
+      "ipcheck-panel.html"
+    ],
+    "04-测试验证": [
+      "走查/",
+      "无障碍/",
+      "验收/"
+    ],
+    "99-归档": [
+      "IP节点批量检测方案-v1.md"
+    ],
+    "context_exception": "设计链 Skill 默认读 spark-output/context/；本仓库改读 00-项目管理/上下文/，重跑前 mkdir -p spark-output && ln -s ../00-项目管理/上下文 spark-output/context，跑完删链接",
+    "05-版本发布": [
+      "v0.1.md"
+    ],
+    "根目录": [
+      "README.md",
+      "VERSION",
+      "CHANGELOG.md"
+    ]
+  },
+  "version": "0.1"
+}

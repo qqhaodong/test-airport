@@ -1,0 +1,399 @@
+{
+  "skill": "journey",
+  "generated_at": "2026-10-30T20:59:23+08:00",
+  "project_name": "IPCheck 节点体检台",
+  "persona": {
+    "name": "老周",
+    "description": "35 岁后端工程师，自管 mihomo 订阅，主力机 macOS，手上 49 个节点，不会为体检换命令行（PRD §3 标注为推断）",
+    "jtbd": "当一个节点看起来延迟很低但服务打不开时，老周想一次性知道每个出口的真实可用性和风控程度，从而固定少数几个真正能用的节点做主力。"
+  },
+  "secondary_persona": {
+    "name": "小林",
+    "weight_note": "D-05 选自用收敛后权重下调，但 REQ-015 分发服务仍为 P1，驱动 stage 6"
+  },
+  "journey_type": "end-to-end",
+  "stages": [
+    {
+      "name": "听说与获取",
+      "emoji": "👀",
+      "order": 1,
+      "user_goal": "确认有没有工具能直接告诉我哪个节点真能用",
+      "touchpoints": [
+        "机场自带面板",
+        "社群 / 群聊",
+        "搜索引擎",
+        "本产品的 README（尚不存在）"
+      ],
+      "actions": [
+        "在机场面板与群里问一句",
+        "搜「节点 测速 AI 可用性」",
+        "对比继续手动试的时间成本",
+        "决定装一个体检台"
+      ],
+      "thoughts": [
+        "延迟低不等于能用，我不想再一个个试了",
+        "这工具还得我自己装、自己签名？"
+      ],
+      "emotion": "🙂",
+      "pain_level": 2,
+      "quotes": [],
+      "pain_points": [
+        "本 stage 无一手调研，persona 在 PRD §3 明确标注为「推断」",
+        "无对外分发渠道（D-05 自用收敛 + D-18 不签名），别人拿不到也装不上"
+      ],
+      "opportunities": [
+        "若将来给同事用，需要一份「为什么可信」的说明，与 E-1 失败态文案同源"
+      ],
+      "evidence": "PRD §2.2 workaround / §3（标推断）/ D-05 D-18"
+    },
+    {
+      "name": "安装与首启",
+      "emoji": "📥",
+      "order": 2,
+      "user_goal": "双击装好，打开就能看到面板，不要终端",
+      "touchpoints": [
+        "macOS Gatekeeper 弹窗",
+        "启动加载页（原型不存在，本轮新增）",
+        "后端错误页（本轮新增）",
+        "菜单栏托盘图标"
+      ],
+      "actions": [
+        "下载 .dmg 并拖入 Applications",
+        "首次双击打开",
+        "等本地服务健康检查通过",
+        "在侧栏底部确认内核版本"
+      ],
+      "thoughts": [
+        "为什么说无法验证开发者？是不是有毒",
+        "转圈二十秒了，是死在里面了吗"
+      ],
+      "emotion": "😞",
+      "pain_level": 4,
+      "quotes": [],
+      "pain_points": [
+        "D-18 不签名 → Gatekeeper 每次重新下载都拦，E-1 文案本轮才补",
+        "REQ-019 的启动 / 错误 / 托盘三屏在原型中完全不存在",
+        "check-6 全站无加载态，启动态只能白屏",
+        "REQ-003 内核 sha256 校验失败无界面反馈（E-3 本轮补）"
+      ],
+      "opportunities": [
+        "启动页显示「本地服务 → 内核校验 → 面板就绪」三段进度",
+        "错误页固定四段：标题 / 原因 / 下一步 / 日志入口"
+      ],
+      "evidence": "D-18 / REQ-019 / check-6 / E-1 E-2 E-3"
+    },
+    {
+      "name": "导入订阅",
+      "emoji": "📦",
+      "order": 3,
+      "user_goal": "把订阅变成一份可检测的节点清单",
+      "touchpoints": [
+        "设置 · 订阅管理（导入入口）",
+        "SubscriptionModal 三 Tab（原型 :1448）",
+        "节点管理分组落地（:1018）"
+      ],
+      "actions": [
+        "打开导入弹窗",
+        "选订阅链接 / 本地 YAML / 粘贴",
+        "确认解析结果",
+        "看到按订阅分组的节点"
+      ],
+      "thoughts": [
+        "49 个都在，说明解析对了",
+        "我的密码会不会被传到哪儿去"
+      ],
+      "emotion": "🙂",
+      "pain_level": 2,
+      "quotes": [],
+      "pain_points": [
+        "check-14 已修复：导入生成节点并跳转，不再只弹 toast",
+        "REQ-001 缺字段的 INVALID 原因展示仍待实现",
+        "URL token 脱敏目前只在原型层（maskUrl :474）"
+      ],
+      "opportunities": [
+        "导入成功后不跳页，改为在整窗遮罩内推进到第 2 步（REQ-023 第 1 步 · Q-30）"
+      ],
+      "evidence": "check-14 已修复 / REQ-001 / REQ-023"
+    },
+    {
+      "name": "首次检查",
+      "emoji": "⏱",
+      "order": 4,
+      "user_goal": "一次跑完，别再让我手动试节点",
+      "touchpoints": [
+        "全局悬浮按钮（:295 .global-fab）",
+        "新建检查弹窗（:3752）",
+        "检查任务运行卡与日志（:2294）",
+        "顶栏引擎状态 + 托盘状态行"
+      ],
+      "actions": [
+        "点右下角悬浮「新建检查」",
+        "选范围与检查项",
+        "提交并盯进度",
+        "可能中途中止"
+      ],
+      "thoughts": [
+        "要跑多久？会不会很费流量",
+        "卡在 63% 是断了吗",
+        "我可以先去干别的吗"
+      ],
+      "emotion": "😞",
+      "pain_level": 4,
+      "quotes": [],
+      "pain_points": [
+        "check-6 / qa-6 全站无加载、错误、SSE 断线态",
+        "check-28 任务卡缺排队位置、当前节点、预计剩余",
+        "check-27 运行模拟与所选范围、检查项脱节",
+        "全量测速约 540MB 的流量顾虑（PRD §3.6）",
+        "D-02 关窗常驻已定，但托盘状态行要承载「正在检查 37%」"
+      ],
+      "opportunities": [
+        "开跑前显示「共 49 个 · 预计 2–3 分钟 · 额外流量约 0 MB」（REQ-023 第 2 步；6–9 分钟系早期估算，已按方案 §6 更正）",
+        "跑完自动跳转节点推荐（第 3 步）",
+        "进度区 aria-live 播报第 N / 共 M"
+      ],
+      "evidence": "check-6 qa-6 check-27 check-28 / PRD §3.6 / D-02 REQ-023"
+    },
+    {
+      "name": "看结论与自证",
+      "emoji": "🎯",
+      "order": 5,
+      "user_goal": "相信这份结论，并知道它为什么成立",
+      "touchpoints": [
+        "节点推荐页（:2527）",
+        "检查报告八维度（:1927）",
+        "节点详情抽屉（:1329）",
+        "概览四服务卡（:825）"
+      ],
+      "actions": [
+        "看 Top 3 与评分拆解",
+        "下钻节点详情四个 Tab",
+        "核对状态码与采样次数",
+        "对不确信的节点重测一次"
+      ],
+      "thoughts": [
+        "原来这三个 HK 是区域受限，不是坏了",
+        "扣分扣在哪看得见的，我就敢信"
+      ],
+      "emotion": "😊",
+      "pain_level": 1,
+      "quotes": [],
+      "pain_points": [
+        "check-12 纯净度拆解缺 Tor / 滥用 / 国家一致性三项",
+        "check-13 未测速权重回填只有文案没有实现",
+        "check-3 候选第 4 名起徽标不可见",
+        "D-11 不设度量 → 判定一致率永远不会被验证，关键假设悬空"
+      ],
+      "opportunities": [
+        "六态 + 未检查各配专属图标（D-08），色觉异常也能读",
+        "「重新检查该节点」就近入口，结论可自证"
+      ],
+      "evidence": "check-12 check-13 check-3 / D-08 D-11 / PRD §4.3 关键假设"
+    },
+    {
+      "name": "换主力与导出",
+      "emoji": "🚚",
+      "order": 6,
+      "user_goal": "把结论变成客户端里立刻能用的配置",
+      "touchpoints": [
+        "配置导出三 Tab（:2685 / :3052 / :3212）",
+        "双栏节点选择（:2874）",
+        "订阅地址与二维码",
+        "客户端订阅填入界面"
+      ],
+      "actions": [
+        "用快选预设圈节点",
+        "点校验",
+        "复制或下载 / 另存为",
+        "或启动分发服务把地址给同事"
+      ],
+      "thoughts": [
+        "校验通过是不是就真能用",
+        "令牌给同事会不会泄露",
+        "端口变了同事怎么知道"
+      ],
+      "emotion": "😕",
+      "pain_level": 3,
+      "quotes": [],
+      "pain_points": [
+        "check-16 proxies-only 仍输出 mixed-port / mode，合并会覆盖用户配置",
+        "check-26 导出固定 mixed-port 7890 且无冲突提示",
+        "D-15 端口自动顺延 → 已分发地址静默失效，须新增「订阅地址已变更」告警",
+        "check-7 已修复：凭据警告随开关即时变化"
+      ],
+      "opportunities": [
+        "顺延后一键复制新地址；已选顺序与 YAML proxies 顺序一致（原型实测 17=17）",
+        "导出默认占位凭据，关闭时二次警告（REQ-022）"
+      ],
+      "evidence": "check-16 check-26 check-7 / D-15 / REQ-022"
+    },
+    {
+      "name": "长期依赖",
+      "emoji": "🔁",
+      "order": 7,
+      "user_goal": "不用惦记它，节点坏了能自己告诉我",
+      "touchpoints": [
+        "设置 · 定时任务（:3293）",
+        "设置 · 订阅管理",
+        "节点表「已漂移」标记",
+        "趋势分析（:2405）",
+        "托盘「检查更新」"
+      ],
+      "actions": [
+        "设定时任务与订阅更新频率",
+        "看出口 IP 漂移告警",
+        "查趋势判断节点稳不稳",
+        "接受版本更新"
+      ],
+      "thoughts": [
+        "它自己会跑吗，机器睡眠了怎么办",
+        "IP 换了我要重新测吗",
+        "更新会不会把订阅和历史弄丢"
+      ],
+      "emotion": "😕",
+      "pain_level": 3,
+      "quotes": [],
+      "pain_points": [
+        "check-10 定时「立即执行」忽略任务自身范围",
+        "check-15 不支持自定义 cron 与表达式校验",
+        "check-23 启用后「下次运行」写死明天 09:00",
+        "check-25 历史运行统计与实际条数不一致",
+        "D-16 改本机时区 → 面板须显示实际时区与下次时间"
+      ],
+      "opportunities": [
+        "漂移标记在报告未通过维度可筛出",
+        "下次运行按 cron 实算并标注时区；错过执行合并为一次并记入历史"
+      ],
+      "evidence": "check-10 check-15 check-23 check-25 / D-16"
+    }
+  ],
+  "emotion_curve": [
+    {
+      "stage_order": 1,
+      "pain_level": 2
+    },
+    {
+      "stage_order": 2,
+      "pain_level": 4
+    },
+    {
+      "stage_order": 3,
+      "pain_level": 2
+    },
+    {
+      "stage_order": 4,
+      "pain_level": 4
+    },
+    {
+      "stage_order": 5,
+      "pain_level": 1
+    },
+    {
+      "stage_order": 6,
+      "pain_level": 3
+    },
+    {
+      "stage_order": 7,
+      "pain_level": 3
+    }
+  ],
+  "key_moments": [
+    {
+      "stage_order": 2,
+      "type": "dropout-risk",
+      "stage": "安装与首启",
+      "description": "未签名包被 Gatekeeper 拦截（D-18）+ 启动 / 错误 / 托盘三屏在原型中不存在（REQ-019）+ 全站无加载态（check-6）——首次接触产品的前 60 秒里没有任何东西告诉用户发生了什么。"
+    },
+    {
+      "stage_order": 3,
+      "type": "recovery",
+      "stage": "导入订阅",
+      "description": "check-14 已修复——导入即生成节点并落到分组，是安装挫折后的第一次正向反馈。"
+    },
+    {
+      "stage_order": 4,
+      "type": "dropout-risk",
+      "stage": "首次检查",
+      "description": "2–6 分钟等待无进度语义（check-28 缺排队位置 / 当前节点 / 预计剩余）、SSE 断线无态（check-6 / qa-6）、540MB 流量顾虑（PRD §3.6）；关窗常驻已定（D-02），但用户离开界面时的状态承接只剩托盘一行。"
+    },
+    {
+      "stage_order": 5,
+      "type": "moment-of-truth",
+      "stage": "看结论与自证",
+      "description": "关键假设（PRD §4.3）在此兑现或崩塌：用户是否相信面板给出的「可用 / 区域受限」并据此换主力。"
+    },
+    {
+      "stage_order": 5,
+      "type": "delight",
+      "stage": "看结论与自证",
+      "description": "全旅程唯一 pain=1 的节点，也是产品存在的理由。"
+    },
+    {
+      "stage_order": 6,
+      "type": "dropout-risk",
+      "stage": "换主力与导出",
+      "description": "价值兑现的最后一步口径最脏：proxies-only 仍输出全局段（check-16）、mixed-port 固定 7890 无冲突提示（check-26）、端口自动顺延导致已分发地址静默失效（D-15 须新增变更告警）。"
+    }
+  ],
+  "hypothesis_flag": {
+    "is_hypothesis_journey": true,
+    "reason": "未跑 Probe / Signal，零一手用户语料；persona 与 JTBD 在 PRD §3 标注为推断",
+    "evidence_basis": "设计走查 check-1…30、验收 qa-1…12、PRD §2.2 workaround、本轮 D-01…D-19 拍板结论",
+    "quotes_policy": "留空，不按推断伪造引语；建议跑 /probe 5–8 人深访后回校曲线",
+    "html_mark": "顶部红章「假设性旅程」已写入 HTML"
+  },
+  "curve_reading": "两次跌到 pain 4（stage 2 安装首启、stage 4 首次检查），中间 stage 3 因 check-14 已修复回升到 2；stage 5 看结论是唯一 pain 1 峰值，紧接 stage 6 回到 3——断点集中在「等待与反馈缺失」和「导出口径脏」两处，不在结论本身。",
+  "dropout_total": 3,
+  "moment_of_truth": 1,
+  "delight": 1,
+  "recovery": 1,
+  "brief_alignment": [
+    {
+      "stage": "安装与首启",
+      "brief_dim": "交互设计（状态穷举不留白）",
+      "criterion": "每屏五类状态齐全（含断线）"
+    },
+    {
+      "stage": "首次检查",
+      "brief_dim": "用户引导（装好到拿到推荐 3 步）",
+      "criterion": "首检引导 ≤3 步到推荐"
+    },
+    {
+      "stage": "看结论与自证",
+      "brief_dim": "数据可视化（状态由符号承载）",
+      "criterion": "结论可下钻自证；不靠颜色单独传达状态"
+    },
+    {
+      "stage": "换主力与导出",
+      "brief_dim": "交互设计（代价前置）",
+      "criterion": "凭据与流量警告在动作前"
+    }
+  ],
+  "downstream": [
+    {
+      "to": "Stories",
+      "use": "3 个 dropout-risk + 1 个 moment-of-truth 共 4 组修复型故事来源；stage 4 与 5 的机会点即 REQ-023 的第 2、3 步"
+    },
+    {
+      "to": "Edge",
+      "use": "stage 2 的启动中 / 后端不可用 / 内核校验失败，stage 4 的断线 / 中止 / 排队，stage 6 的地址变更 / 校验未通过——对应 error_copy E-1…E-5"
+    },
+    {
+      "to": "Sitemap",
+      "use": "触点行含 4 个壳层新屏（启动 / 错误 / 托盘 / 更新提示）+ 面板 7 页，可直接转页面节点"
+    },
+    {
+      "to": "Brief",
+      "use": "高优先级 opportunity 已回填 brief_alignment，strategy_dimensions 无需再改"
+    }
+  ],
+  "stats": {
+    "stage_count": 7,
+    "touchpoint_count": 28,
+    "pain_point_count": 27,
+    "opportunity_count": 13,
+    "key_moment_count": 6,
+    "quote_count": 0
+  },
+  "journey_file": "02-设计/旅程/用户旅程地图.html"
+}

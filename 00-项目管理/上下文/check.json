@@ -1,0 +1,224 @@
+{
+  "skill": "check",
+  "generated_at": "2026-10-29T21:29:40+08:00",
+  "project_name": "IPCheck 节点体检台",
+  "target": "03-原型开发/ipcheck-panel.html",
+  "findings": [
+    {
+      "category": "flow-continuity",
+      "severity": "blocker",
+      "description": "节点页检查入口「假成功」，无法发起任务：「检查所选」和选中后的「批量检查」只弹成功提示（实测 0 选中也提示“已创建检查任务”），不创建任务、不跳转、不显示进度；用户从节点页出发的检查路径到此中断，且成功文案与实际行为相反。",
+      "suggestion": "复用 startRun（scope=manual + 选中节点 id）并跳转检查任务页；无选中时禁用按钮并提示“请先选择节点”；批量检查与全局新建检查共用同一套任务创建逻辑。",
+      "location": "03-原型开发/ipcheck-panel.html:734、777"
+    },
+    {
+      "category": "flow-continuity",
+      "severity": "major",
+      "description": "「查看 / 结果对比」无运行上下文，永远打开同一对比：实测点击运行历史 R-1039 行的「查看」，打开的是固定标题「对比：R-1042 与 R-1041」；页面级「结果对比」与卡片入口也复用同一弹窗，弹窗内没有两次运行的选择器，无法比较用户真正想看的两条记录。",
+      "suggestion": "把 runId 传入弹窗；弹窗顶部提供“运行 A / 运行 B”两个选择器（默认当前与上一次），无对比对象时禁用并给出说明。",
+      "location": "03-原型开发/ipcheck-panel.html:950、1005、1012"
+    },
+    {
+      "category": "components",
+      "severity": "major",
+      "description": "推荐候选表第 4 名起名次不可见：`.rank-badge` 只有 rank-1/2/3 三个背景类，候选表却对每一行都套用 rank-badge。实测 13 行候选中第 4–13 行的徽标背景为 rgba(0,0,0,0)、文字为白色，整列看起来是空白（截图可见第 4 名起左侧无数字）。",
+      "suggestion": "为 4 名以后定义中性徽标（如背景 #f0f0f0、文字 #595959），或仅前三名用彩色徽标、其余改为普通序号文本。",
+      "location": "03-原型开发/ipcheck-panel.html:91-93、1156"
+    },
+    {
+      "category": "edge-states",
+      "severity": "major",
+      "description": "新建检查缺少最小校验，可启动空任务：实测选择「手动选择」但不选节点、取消全部检查项后仍可点「开始检查」，任务照常启动，日志为“检查项 ·”，并继续模拟跑 48 个节点。空范围、空检查项、测速体积与范围不匹配都没有拦截。",
+      "suggestion": "提交前校验：范围非空、检查项至少 1 项、手动选择至少 1 个节点；不满足时禁用主按钮并给行内错误。测速流量按当前范围实时估算。",
+      "location": "03-原型开发/ipcheck-panel.html:1628-1647、1751-1765"
+    },
+    {
+      "category": "edge-states",
+      "severity": "major",
+      "description": "趋势页清空节点后四张图全空白，无空态：实测删除全部对比节点后，两张折线图 series 为空、速度与热力图 0 数据点，页面只剩坐标轴；没有任何空态文案或恢复入口（`.ant-empty` 数量为 0）。",
+      "suggestion": "selectedNodes 为空时用 Empty + “选择节点开始对比”CTA 替换图表，或保留默认 3 个节点并禁止清空到 0。",
+      "location": "03-原型开发/ipcheck-panel.html:1031、1116-1143"
+    },
+    {
+      "category": "edge-states",
+      "severity": "major",
+      "description": "全站无加载态、错误态与 SSE 断线态：代码中没有 Spin / Skeleton / Result，也没有任务 failed 状态（只有 running / canceled / succeeded）。接口失败、图表加载、任务失败、SSE 断线重连都没有界面定义，与方案 §3.9 “断线重连不丢状态”的要求不匹配。",
+      "suggestion": "补充：表格 skeleton、图表 loading、全局错误 Result、任务 failed 卡片（失败节点数与原因）、SSE 断开横幅+重连状态；为慢网络首屏加载加占位。",
+      "location": "03-原型开发/ipcheck-panel.html（全局；RunsPage 953-982）"
+    },
+    {
+      "category": "copy",
+      "severity": "major",
+      "description": "“含真实凭据”与实际占位密码矛盾，警告不随状态变化：关闭占位符后 YAML 头写「含真实凭据」，实测 password 仍是 demo-password-0000；抽屉里的警告在占位符开启/关闭两种状态下都是同一句“配置含代理凭据”，既在安全状态下制造恐慌，又在真实凭据状态下没有升级提醒。",
+      "suggestion": "文案随 mask 三态变化：占位符 / 演示凭据（示例数据）/ 真实凭据；真实凭据需二次确认，并将警告升级为 danger；演示数据明确标“示例密码，不可用”。",
+      "location": "03-原型开发/ipcheck-panel.html:433、1252"
+    },
+    {
+      "category": "feedback",
+      "severity": "major",
+      "description": "导出“校验配置”不是状态机，空内容也提示校验通过：实测清空节点后 YAML 仅剩「# 请先选择节点」，三个按钮（下载配置 / 下载 / 校验配置）仍全部可用；点「校验配置」仍提示“已通过 mihomo 配置校验”。与页面说明“通过后才允许下载”直接冲突。",
+      "suggestion": "引入 idle/validating/valid/failed 四态：0 节点禁用校验与下载；校验中 loading；成功后才启用下载；失败展示 mihomo 错误摘要并保持禁用。",
+      "location": "03-原型开发/ipcheck-panel.html:1282、1310、1318、430"
+    },
+    {
+      "category": "feedback",
+      "severity": "major",
+      "description": "设置保存不联动推荐，权重合计不校验：设置页的门槛与权重只存在组件本地 state，保存仅弹 toast；推荐结果 RECOMMENDED 是模块级常量，不受门槛/权重影响，也不会在检查完成后刷新。权重合计≠100 时界面显示“需为 100”，但保存仍然成功；推荐页 Alert 承诺的“下次检查完成时自动刷新”不成立。",
+      "suggestion": "用全局 settings 驱动 recScore；合计≠100 时阻止保存并高亮差额；保存后立即重算，顶部 Banner 标明“门槛已更新，需重新检查后生效”。",
+      "location": "03-原型开发/ipcheck-panel.html:1481-1486、329-332、1189"
+    },
+    {
+      "category": "feedback",
+      "severity": "major",
+      "description": "定时任务“立即执行”忽略任务自身的检查项与范围：实测对「每周一深度检查」（AI / 流媒体 / 纯净度 / 测速）点「立即执行」，运行卡显示“检查项：AI / 纯净度”，测速与流媒体被丢弃；立即执行应复用该任务的配置，而不是硬编码。",
+      "suggestion": "onRunNow 传入 r.checks / r.scope / speed_size_mb；运行卡显示任务名与完整配置；如需覆盖参数，先弹确认。",
+      "location": "03-原型开发/ipcheck-panel.html:1433、1783"
+    },
+    {
+      "category": "accessibility",
+      "severity": "major",
+      "description": "关键文字对比度不足（AA 未达标）：实测计算：45% 黑（#8c8c8c）白底 3.36:1，用于 11–12px 的说明/次要信息；主色 #1677ff 配白字 4.1:1，用于 13–14px 按钮与选中菜单；侧栏 35%/42% 白字分别 3.2/4.05:1。均低于正文 4.5:1。",
+      "suggestion": "次要文字提高到 ≥rgba(0,0,0,.58)（约 4.7:1）；关键按钮/选中态改用更深主色（如 #0958d9）或增大字号；侧栏辅助文字提亮到 ≥4.5:1。",
+      "location": "03-原型开发/ipcheck-panel.html:14、65、36、40；AntD 主色 #1677ff"
+    },
+    {
+      "category": "brief-consistency",
+      "severity": "major",
+      "description": "纯净度拆解缺 Tor / 滥用 / 国家一致性三项：抽屉“评分拆解”只列机房 ASN、代理/VPN、DNSBL 三类扣分；方案定义的 Tor 出口 −70、滥用记录 −20、国家一致性 −10 没有出现，也没有显示基线 100。作为评分口径的实现依据不完整，容易被实现成三项模型。",
+      "suggestion": "六项全列（未命中显示 0 分并置灰），展示“基线 100 → 各项扣分 → 最终得分”的完整计算链，与方案 §3.3 一一对应。",
+      "location": "03-原型开发/ipcheck-panel.html:801-806；方案 §3.3"
+    },
+    {
+      "category": "brief-consistency",
+      "severity": "major",
+      "description": "未测速时的权重回填规则未实现：推荐页 Alert 写明“速度未测时该维度权重按比例回填”，但 recScore 固定按 40/25/25/10 计算，速度未测按 0 计；新建检查默认不勾选测速，推荐页却仍显示速度分和 ≥2Mbps 门槛，规则自相矛盾。",
+      "suggestion": "增加 speedMeasured 状态；未测速时按方案回填 40/28/32，速度列显示“未测”，速度门槛标注“未启用”，并在推荐页说明当前评分口径。",
+      "location": "03-原型开发/ipcheck-panel.html:1189、319-327、1624；方案 §3.7"
+    },
+    {
+      "category": "brief-consistency",
+      "severity": "major",
+      "description": "订阅导入只有 toast，F1 主入口无交互定义：点击「导入订阅」只弹“原型演示：接入后支持上传 YAML 或填写订阅地址”。文件/URL 二选一、UA、解析预览、INVALID 原因、订阅流量头信息、重复节点合并结果都没有界面，实现阶段没有可对照的交互规格。",
+      "suggestion": "增加导入 Modal：文件/URL 切换、解析预览（有效/无效/重复三组）、失败原因、订阅流量信息与确认导入；导入完成后回到节点表并高亮新增项。",
+      "location": "03-原型开发/ipcheck-panel.html:733"
+    },
+    {
+      "category": "brief-consistency",
+      "severity": "major",
+      "description": "定时任务不支持自定义 cron 与表达式校验：编辑弹窗的“执行频率”是只有 3 个预设的 Select（每天 09:00 / 每 6 小时 / 每周一），没有 cron 输入框、格式校验或未来执行时间预览；方案要求“支持自定义 cron 表达式并校验”。",
+      "suggestion": "预设 + 自定义两种模式：自定义时输入 5 段 cron，实时校验并展示未来 3 次执行时间；非法表达式禁止保存。",
+      "location": "03-原型开发/ipcheck-panel.html:1451-1458；方案 §3.9"
+    },
+    {
+      "category": "brief-consistency",
+      "severity": "major",
+      "description": "proxies-only 模板仍输出 mixed-port / mode，合并会覆盖端口：实测选择「仅代理节点（合并进现有配置）」后，YAML 前四行仍是 mixed-port: 7890 / mode: rule。用户把这段合并进现有配置时会连带覆盖运行端口，与模板用途冲突（方案定义为仅 proxies）。",
+      "suggestion": "proxies-only 只输出 proxies 段（或以注释形式给出端口但不生效）；slim/full 才输出运行参数。导出预览顶部标注“本模板不会覆盖现有端口”。",
+      "location": "03-原型开发/ipcheck-panel.html:429-435；方案 §3.8"
+    },
+    {
+      "category": "flow-continuity",
+      "severity": "minor",
+      "description": "概览“最近运行”不可查看详情：最近运行表没有操作列，行 cursor 为 auto、无点击行为；方案 §3.10 明确“最近运行行可查看详情”。用户只能再进检查任务页查找同一条记录。",
+      "suggestion": "加操作列或 onRow 打开该次运行详情，行 hover 与指针样式同步。",
+      "location": "03-原型开发/ipcheck-panel.html:634-641、924-936"
+    },
+    {
+      "category": "flow-continuity",
+      "severity": "minor",
+      "description": "趋势多选超过 4 个时静默丢弃：onChange 直接 slice(0,4)，选第 5 个节点时没有任何提示，表现为“点了没反应”。",
+      "suggestion": "使用 maxCount={4} 并在达到上限时提示“最多对比 4 个节点”。",
+      "location": "03-原型开发/ipcheck-panel.html:1107"
+    },
+    {
+      "category": "ia",
+      "severity": "minor",
+      "description": "两处导航入口落点不符合预期：面包屑“首页”是纯 span，不可点击返回概览；推荐页“调整门槛”跳到设置页后落在默认“运行参数”Tab，而非“评分与推荐”。",
+      "suggestion": "首页改为可点击导航；设置页支持 tab 深链（如 /settings?tab=score），跳转时定位到对应 Tab。",
+      "location": "03-原型开发/ipcheck-panel.html:1819、1183、1489"
+    },
+    {
+      "category": "components",
+      "severity": "minor",
+      "description": "卡片与颜色 token 未完全收口：部分 Card 用 bordered={false}（无边框），其他用 panel 的边框+阴影，同一套卡片出现两种外观；排名/图表颜色与圆角以硬编码 hex 散落在组件里，未走 CSS 变量或 AntD token。",
+      "suggestion": "统一 panel 变体（边框、圆角、阴影只保留一套）；把图表与徽标颜色收敛为语义 token（success/warning/rank-gold 等）。",
+      "location": "03-原型开发/ipcheck-panel.html:542、738、1200、91-93"
+    },
+    {
+      "category": "visual-hierarchy",
+      "severity": "minor",
+      "description": "同屏出现两个主按钮：全局 Header 的「新建检查」在所有页面都是 primary；节点页「检查所选」、定时任务「新建任务」、配置导出「校验配置/下载」同样是 primary，一屏出现两个同权重主操作，视觉入口不唯一。",
+      "suggestion": "全局 CTA 在非检查相关页面降为 default 或收进下拉；每页只保留一个 primary，其余用 ghost/default。",
+      "location": "03-原型开发/ipcheck-panel.html:734、1410、1310/1318、1825"
+    },
+    {
+      "category": "edge-states",
+      "severity": "minor",
+      "description": "SKIPPED 本地节点被标成“住宅 IP”：实测打开本地节点「防失联 catnetfabu.com」的纯净度 Tab，数据全为“—”，但仍显示“住宅 IP”和 warning 色标签；NAT 类型也由纯净度推导（≥70→NAT1），并非真实检测结果。",
+      "suggestion": "ipType 为 local/unknown 时显示“本机 / 未检测”；无纯净分时隐藏等级标签；NAT 类型标注“示例”或改为真实 STUN 检测字段。",
+      "location": "03-原型开发/ipcheck-panel.html:852、245"
+    },
+    {
+      "category": "edge-states",
+      "severity": "minor",
+      "description": "启用定时任务后“下次运行”时间写死：toggle 启用时统一把 next 设为“明天 09:00”，新建任务也固定“明天 09:00”；对“每 6 小时”“每周一 10:00”的任务都不正确。",
+      "suggestion": "按 cron 表达式计算 next_run_at，并与上次运行时间一起由后端返回。",
+      "location": "03-原型开发/ipcheck-panel.html:1379、1398"
+    },
+    {
+      "category": "copy",
+      "severity": "minor",
+      "description": "流媒体“全解锁”口径过大，纯净度命名不统一：流媒体标签使用“全解锁”，与方案“无 Cookie 只判地区级、不夸大为解锁”的边界冲突；同时“纯净分 / 纯净度 / 纯净 75”三种叫法混用，表格中的“纯净 75”不易判断是维度还是分数。",
+      "suggestion": "改为“地区内可用（未验证账号）”或“疑似可用”；统一为“纯净度（维度）/ 纯净分（0–100 分）”，标签写成“纯净分 75”。",
+      "location": "03-原型开发/ipcheck-panel.html:236、317、830-832、696、1231"
+    },
+    {
+      "category": "copy",
+      "severity": "minor",
+      "description": "运行历史条数与“历史运行 42”不一致：运行历史表固定 5 条且无分页/加载更多，设置页却显示“历史运行 42”；检查完成 toast 写死“44 个节点可用”，与实际结果无关。",
+      "suggestion": "历史表显示总数并分页/加载更多；完成 toast 使用本次结果统计（可用数/总数）。",
+      "location": "03-原型开发/ipcheck-panel.html:1002、1575、1747"
+    },
+    {
+      "category": "copy",
+      "severity": "minor",
+      "description": "导出 YAML 固定 mixed-port 7890 且无冲突提示：生成的配置固定 mixed-port: 7890，与用户当前运行的 CatNet 实例端口相同；直接启动会端口冲突，界面没有任何提醒。",
+      "suggestion": "导出设置提供端口字段（默认 7890），YAML 顶部加注释提示与现有实例的端口冲突风险。",
+      "location": "03-原型开发/ipcheck-panel.html:434"
+    },
+    {
+      "category": "feedback",
+      "severity": "minor",
+      "description": "运行模拟与所选范围/检查项脱节：实测“手动选择 + 0 检查项”启动后仍遍历全部 48 个节点；测速流量估算始终按全部有效节点计算，切换地区/手动范围不变；完成数写死 44。",
+      "suggestion": "按 cfg 过滤节点与检查项；流量/耗时按当前范围估算；完成数与可用数来自模拟结果状态。",
+      "location": "03-原型开发/ipcheck-panel.html:1662、1723、1747"
+    },
+    {
+      "category": "feedback",
+      "severity": "minor",
+      "description": "任务卡缺少排队位置、当前节点与预计剩余时间：运行卡只有百分比与滚动日志，没有“队列第 n 位 / 当前节点 / 已用时间 / 预计剩余”；方案 §3.9 要求队列忙时显示排队位置，并允许取消排队任务。",
+      "suggestion": "补齐队列位置、当前节点、已用/预计时间；排队任务提供“取消排队”，运行中提供“中止”。",
+      "location": "03-原型开发/ipcheck-panel.html:953-982"
+    },
+    {
+      "category": "accessibility",
+      "severity": "minor",
+      "description": "可点击卡片与表格开关缺少键盘/读屏支持：概览四个指标卡是可点击 DIV，实测 tabindex=null、role=null、无 aria-label，键盘无法聚焦；定时任务表格里的 Switch 无 aria-label；ECharts canvas 没有可访问文本摘要。",
+      "suggestion": "指标卡改为 button 或补 role=button/tabIndex/onKeyDown；Switch 加 aria-label（如“启用 每日体检”）；图表容器加 aria-label 并提供数据表/文字摘要入口。",
+      "location": "03-原型开发/ipcheck-panel.html:542、1427、366-383"
+    },
+    {
+      "category": "brief-consistency",
+      "severity": "minor",
+      "description": "与方案的次要交互差异未标注：节点行点击开详情未实现（只能点“详情”按钮）；节点批量操作缺“导出”；导出节点来源缺“所有通过门槛的节点”；NAT 类型由纯净度推导，方案未定义 NAT 检测。这些若被当作实现规格会漏功能。",
+      "suggestion": "能补则补齐；暂不补的在原型与 §12 明确标注“未覆盖”，避免下游误读为已定交互。",
+      "location": "03-原型开发/ipcheck-panel.html:722、771-781、1297-1302、245"
+    }
+  ],
+  "summary": {
+    "blocker": 1,
+    "major": 15,
+    "minor": 14,
+    "pass": 1
+  }
+}

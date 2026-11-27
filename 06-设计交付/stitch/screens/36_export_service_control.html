@@ -1,0 +1,195 @@
+<!DOCTYPE html>
+<html class="h-full" lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta content="width=device-width, initial-scale=1.0" name="viewport">
+  <title>IPCheck - 导出服务 · 控制面板</title>
+  <link href="https://fonts.googleapis.com" rel="preconnect">
+  <link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            surface: "#f5f5f7",
+            "surface-container-lowest": "#ffffff",
+            "surface-container-low": "#f0f0f4",
+            "surface-container": "#e8e8ed",
+            "surface-container-high": "#e1e1e6",
+            "surface-container-highest": "#d8d8de",
+            "on-surface": "#1d1d1f",
+            "on-surface-variant": "#6e6e73",
+            "outline-variant": "rgba(60, 60, 67, 0.14)",
+            primary: "#0071e3",
+            "primary-container": "#e1f0ff",
+            "on-primary": "#ffffff",
+            success: "#28cd41",
+            warning: "#ff9500",
+            danger: "#ff3b30",
+          },
+          fontFamily: {
+            sans: ["Inter", "-apple-system", "BlinkMacSystemFont", "PingFang SC", "sans-serif"],
+            mono: ["JetBrains Mono", "SF Mono", "monospace"],
+          }
+        }
+      }
+    };
+  </script>
+  <style>
+    body { font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", "PingFang SC", sans-serif; }
+    .mono { font-family: "JetBrains Mono", "SF Mono", monospace; }
+    .squircle { border-radius: 12px; }
+  </style>
+</head>
+<body class="bg-surface text-on-surface h-full flex flex-col overflow-hidden select-none antialiased">
+  <!-- macOS Standard 46px Clean Titlebar -->
+  <header class="h-[46px] bg-white/80 backdrop-blur-md border-b border-outline-variant flex items-center justify-between px-4 shrink-0 z-30">
+    <div class="flex items-center gap-3">
+      <div class="flex items-center gap-2 pr-1">
+        <span class="w-3 h-3 rounded-full bg-[#ff5f56] border border-[#e0443e] inline-block"></span>
+        <span class="w-3 h-3 rounded-full bg-[#ffbd2e] border border-[#dea123] inline-block"></span>
+        <span class="w-3 h-3 rounded-full bg-[#27c93f] border border-[#1aab29] inline-block"></span>
+      </div>
+      <div class="h-4 w-[1px] bg-outline-variant"></div>
+      <h1 class="text-[13px] font-semibold text-on-surface tracking-tight">导出服务 · 控制面板</h1>
+    </div>
+    
+    <div class="flex items-center gap-2">
+      
+    </div>
+  </header>
+
+  <div class="flex-1 flex overflow-hidden">
+    <!-- Sidebar -->
+    <aside class="w-56 bg-surface-container-low/70 backdrop-blur-xl border-r border-outline-variant flex flex-col justify-between p-3 shrink-0">
+      <div class="flex flex-col gap-5">
+        <div class="flex items-center gap-2.5 px-2 pt-1">
+          <div class="w-6 h-6 rounded-md bg-primary flex items-center justify-center text-white shadow-xs">
+            <span class="material-symbols-outlined text-[15px]">hub</span>
+          </div>
+          <span class="font-bold text-xs tracking-tight text-on-surface">IPCheck 体检台</span>
+        </div>
+        <nav class="flex flex-col gap-1">
+          
+            <a class="text-on-surface-variant font-body-default hover:bg-surface-container-high hover:text-on-surface rounded-lg flex items-center gap-2.5 px-3 py-1.5 transition-colors" href="#">
+              <span class="material-symbols-outlined text-[18px]">dashboard</span>
+              <span class="text-body-medium font-body-medium">概览</span>
+            </a>
+
+            <a class="text-on-surface-variant font-body-default hover:bg-surface-container-high hover:text-on-surface rounded-lg flex items-center gap-2.5 px-3 py-1.5 transition-colors" href="#">
+              <span class="material-symbols-outlined text-[18px]">lan</span>
+              <span class="text-body-medium font-body-medium">节点管理</span>
+            </a>
+
+            <a class="text-on-surface-variant font-body-default hover:bg-surface-container-high hover:text-on-surface rounded-lg flex items-center gap-2.5 px-3 py-1.5 transition-colors" href="#">
+              <span class="material-symbols-outlined text-[18px]">history</span>
+              <span class="text-body-medium font-body-medium">检查任务</span>
+            </a>
+
+            <a class="text-on-surface-variant font-body-default hover:bg-surface-container-high hover:text-on-surface rounded-lg flex items-center gap-2.5 px-3 py-1.5 transition-colors" href="#">
+              <span class="material-symbols-outlined text-[18px]">trending_up</span>
+              <span class="text-body-medium font-body-medium">趋势分析</span>
+            </a>
+
+            <a class="text-on-surface-variant font-body-default hover:bg-surface-container-high hover:text-on-surface rounded-lg flex items-center gap-2.5 px-3 py-1.5 transition-colors" href="#">
+              <span class="material-symbols-outlined text-[18px]">stars</span>
+              <span class="text-body-medium font-body-medium">节点推荐</span>
+            </a>
+
+            <a class="bg-surface-container-highest text-primary font-headline-sm rounded-lg flex items-center justify-between px-3 py-1.5 transition-all shadow-xs" href="#">
+              <div class="flex items-center gap-2.5">
+                <span class="material-symbols-outlined text-[18px]" style="font-variation-settings: 'FILL' 1;">ios_share</span>
+                <span class="text-body-medium font-body-medium font-medium">配置导出</span>
+              </div>
+              <span class="w-1.5 h-1.5 rounded-full bg-primary"></span>
+            </a>
+
+            <a class="text-on-surface-variant font-body-default hover:bg-surface-container-high hover:text-on-surface rounded-lg flex items-center gap-2.5 px-3 py-1.5 transition-colors" href="#">
+              <span class="material-symbols-outlined text-[18px]">settings</span>
+              <span class="text-body-medium font-body-medium">设置</span>
+            </a>
+        </nav>
+      </div>
+
+      <div class="p-2.5 bg-surface-container-lowest/80 rounded-xl border border-outline-variant/60 flex items-center justify-between text-xs shadow-xs">
+        <div class="flex items-center gap-2">
+          <span class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
+          <span class="text-[11px] font-medium text-on-surface">内核运行中</span>
+        </div>
+        <span class="text-[10px] text-on-surface-variant mono">v1.19.2</span>
+      </div>
+    </aside>
+
+    <!-- Main Content Area -->
+        <main class="flex-1 bg-surface overflow-y-auto p-6 relative">
+      <div class="flex flex-col gap-4 max-w-[1180px] mx-auto">
+        <div class="flex flex-col gap-1">
+          <h2 class="text-[15px] font-bold tracking-tight text-on-surface">分发服务 · 控制面板</h2>
+          <p class="text-[11px] text-on-surface-variant leading-relaxed">把当前导出草稿暴露为带令牌的订阅地址，供其他代理客户端直接拉取。</p>
+        </div>
+
+        <div class="grid grid-cols-2 gap-4">
+          <div class="bg-white rounded-xl border border-outline-variant p-4 flex flex-col gap-3 h-full">
+            <div class="flex items-center justify-between">
+              <span class="text-[12px] font-bold text-on-surface">服务状态</span>
+              <span class="flex items-center gap-1.5 px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 text-[10px] font-semibold"><span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>运行中 · 127.0.0.1:18080</span>
+            </div>
+          <div class="flex flex-col gap-1">
+            <span class="text-[10px] font-semibold text-on-surface-variant">订阅地址</span>
+            <div class="flex items-center gap-2">
+              <div class="flex-1 min-w-0 px-2.5 py-1.5 rounded-lg border border-outline-variant bg-surface-container-low/70 mono text-[10px] text-on-surface truncate">http://127.0.0.1:18080/sub/clash?token=ipcheck_sec_8a7c</div>
+              <div class="px-2.5 py-1.5 rounded-lg text-[10px] shrink-0 bg-white border border-outline-variant text-on-surface">复制</div>
+            </div>
+          </div>
+            <span class="text-[10px] text-on-surface-variant leading-relaxed">客户端填入该地址即可拉取当前勾选节点生成的配置。</span>
+            <div class="flex items-center justify-between pt-1 border-t border-outline-variant">
+              <span class="text-[10px] text-on-surface-variant">服务启动后地址立即可拉取，拉取行为逐条进入记录。</span>
+              <div class="flex items-center gap-2"><div class="px-2.5 py-1.5 rounded-lg text-[10px] shrink-0 bg-white border border-red-300 text-red-600 font-semibold">停止服务</div></div>
+            </div>
+          </div>
+
+          <div class="bg-white rounded-xl border border-outline-variant p-4 flex flex-col gap-3">
+            <div class="flex items-center justify-between">
+              <span class="text-[12px] font-bold text-on-surface">访问控制</span>
+              <span class="text-[10px] text-on-surface-variant">变更后旧地址立即失效</span>
+            </div>
+          <div class="flex flex-col gap-1">
+            <span class="text-[10px] font-semibold text-on-surface-variant">分发令牌</span>
+            <div class="flex items-center gap-2">
+              <div class="flex-1 min-w-0 px-2.5 py-1.5 rounded-lg border border-outline-variant bg-surface-container-low/70 mono text-[10px] text-on-surface">ipcheck_sec_8a7c</div>
+              <div class="px-2.5 py-1.5 rounded-lg text-[10px] shrink-0 bg-white border border-outline-variant text-on-surface">重置</div>
+            </div>
+          </div>
+            <div class="grid grid-cols-2 gap-x-6 gap-y-1 items-start">
+              <div class="flex flex-col gap-1">
+                <span class="text-[10px] font-semibold text-on-surface-variant">监听端口</span>
+                <div class="flex items-center gap-2"><div class="w-[92px] px-2.5 py-1.5 rounded-lg border border-outline-variant bg-surface-container-low/70 mono text-[10px] text-on-surface text-center">18080</div><span class="text-[9px] text-on-surface-variant">运行中只读</span></div>
+              </div>
+              <div class="flex flex-col gap-1">
+                <span class="text-[10px] font-semibold text-on-surface-variant">局域网访问</span>
+                <div class="flex items-center gap-2">
+                  <span class="px-1.5 py-1 rounded-md bg-surface-container-high text-[10px] text-on-surface-variant">仅本机 127.0.0.1</span>
+                  <span class="text-[10px] text-primary font-semibold">前往设置 · 安全</span>
+                </div>
+              </div>
+            </div>
+            <span class="text-[10px] text-on-surface-variant leading-relaxed">开启局域网访问后，其他设备可用本机局域网地址拉取；关闭时只监听 127.0.0.1。</span>
+          </div>
+        </div>
+
+        <div class="bg-white rounded-xl border border-outline-variant p-4 flex gap-4 items-center">
+          <div class="bg-white p-2 rounded-lg border border-outline-variant shrink-0"><svg width="96" height="96" viewBox="0 0 96 96" fill="#111" xmlns="http://www.w3.org/2000/svg"><rect x="0.0" y="0.0" width="4.57" height="4.57"/><rect x="4.6" y="0.0" width="4.57" height="4.57"/><rect x="13.7" y="0.0" width="4.57" height="4.57"/><rect x="22.9" y="0.0" width="4.57" height="4.57"/><rect x="27.4" y="0.0" width="4.57" height="4.57"/><rect x="36.6" y="0.0" width="4.57" height="4.57"/><rect x="41.1" y="0.0" width="4.57" height="4.57"/><rect x="45.7" y="0.0" width="4.57" height="4.57"/><rect x="50.3" y="0.0" width="4.57" height="4.57"/><rect x="54.9" y="0.0" width="4.57" height="4.57"/><rect x="64.0" y="0.0" width="4.57" height="4.57"/><rect x="68.6" y="0.0" width="4.57" height="4.57"/><rect x="86.9" y="0.0" width="4.57" height="4.57"/><rect x="0.0" y="4.6" width="4.57" height="4.57"/><rect x="9.1" y="4.6" width="4.57" height="4.57"/><rect x="13.7" y="4.6" width="4.57" height="4.57"/><rect x="18.3" y="4.6" width="4.57" height="4.57"/><rect x="22.9" y="4.6" width="4.57" height="4.57"/><rect x="32.0" y="4.6" width="4.57" height="4.57"/><rect x="45.7" y="4.6" width="4.57" height="4.57"/><rect x="54.9" y="4.6" width="4.57" height="4.57"/><rect x="59.4" y="4.6" width="4.57" height="4.57"/><rect x="64.0" y="4.6" width="4.57" height="4.57"/><rect x="73.1" y="4.6" width="4.57" height="4.57"/><rect x="77.7" y="4.6" width="4.57" height="4.57"/><rect x="86.9" y="4.6" width="4.57" height="4.57"/><rect x="91.4" y="4.6" width="4.57" height="4.57"/><rect x="9.1" y="9.1" width="4.57" height="4.57"/><rect x="32.0" y="9.1" width="4.57" height="4.57"/><rect x="41.1" y="9.1" width="4.57" height="4.57"/><rect x="45.7" y="9.1" width="4.57" height="4.57"/><rect x="54.9" y="9.1" width="4.57" height="4.57"/><rect x="64.0" y="9.1" width="4.57" height="4.57"/><rect x="86.9" y="9.1" width="4.57" height="4.57"/><rect x="9.1" y="13.7" width="4.57" height="4.57"/><rect x="32.0" y="13.7" width="4.57" height="4.57"/><rect x="54.9" y="13.7" width="4.57" height="4.57"/><rect x="59.4" y="13.7" width="4.57" height="4.57"/><rect x="68.6" y="13.7" width="4.57" height="4.57"/><rect x="77.7" y="13.7" width="4.57" height="4.57"/><rect x="82.3" y="13.7" width="4.57" height="4.57"/><rect x="86.9" y="13.7" width="4.57" height="4.57"/><rect x="0.0" y="18.3" width="4.57" height="4.57"/><rect x="4.6" y="18.3" width="4.57" height="4.57"/><rect x="9.1" y="18.3" width="4.57" height="4.57"/><rect x="18.3" y="18.3" width="4.57" height="4.57"/><rect x="22.9" y="18.3" width="4.57" height="4.57"/><rect x="45.7" y="18.3" width="4.57" height="4.57"/><rect x="50.3" y="18.3" width="4.57" height="4.57"/><rect x="54.9" y="18.3" width="4.57" height="4.57"/><rect x="68.6" y="18.3" width="4.57" height="4.57"/><rect x="73.1" y="18.3" width="4.57" height="4.57"/><rect x="77.7" y="18.3" width="4.57" height="4.57"/><rect x="82.3" y="18.3" width="4.57" height="4.57"/><rect x="0.0" y="22.9" width="4.57" height="4.57"/><rect x="4.6" y="22.9" width="4.57" height="4.57"/><rect x="9.1" y="22.9" width="4.57" height="4.57"/><rect x="13.7" y="22.9" width="4.57" height="4.57"/><rect x="45.7" y="22.9" width="4.57" height="4.57"/><rect x="68.6" y="22.9" width="4.57" height="4.57"/><rect x="73.1" y="22.9" width="4.57" height="4.57"/><rect x="77.7" y="22.9" width="4.57" height="4.57"/><rect x="86.9" y="22.9" width="4.57" height="4.57"/><rect x="91.4" y="22.9" width="4.57" height="4.57"/><rect x="0.0" y="27.4" width="4.57" height="4.57"/><rect x="4.6" y="27.4" width="4.57" height="4.57"/><rect x="9.1" y="27.4" width="4.57" height="4.57"/><rect x="13.7" y="27.4" width="4.57" height="4.57"/><rect x="18.3" y="27.4" width="4.57" height="4.57"/><rect x="22.9" y="27.4" width="4.57" height="4.57"/><rect x="27.4" y="27.4" width="4.57" height="4.57"/><rect x="32.0" y="27.4" width="4.57" height="4.57"/><rect x="36.6" y="27.4" width="4.57" height="4.57"/><rect x="50.3" y="27.4" width="4.57" height="4.57"/><rect x="54.9" y="27.4" width="4.57" height="4.57"/><rect x="59.4" y="27.4" width="4.57" height="4.57"/><rect x="64.0" y="27.4" width="4.57" height="4.57"/><rect x="68.6" y="27.4" width="4.57" height="4.57"/><rect x="91.4" y="27.4" width="4.57" height="4.57"/><rect x="0.0" y="32.0" width="4.57" height="4.57"/><rect x="4.6" y="32.0" width="4.57" height="4.57"/><rect x="9.1" y="32.0" width="4.57" height="4.57"/><rect x="18.3" y="32.0" width="4.57" height="4.57"/><rect x="22.9" y="32.0" width="4.57" height="4.57"/><rect x="36.6" y="32.0" width="4.57" height="4.57"/><rect x="45.7" y="32.0" width="4.57" height="4.57"/><rect x="68.6" y="32.0" width="4.57" height="4.57"/><rect x="73.1" y="32.0" width="4.57" height="4.57"/><rect x="77.7" y="32.0" width="4.57" height="4.57"/><rect x="0.0" y="36.6" width="4.57" height="4.57"/><rect x="4.6" y="36.6" width="4.57" height="4.57"/><rect x="36.6" y="36.6" width="4.57" height="4.57"/><rect x="45.7" y="36.6" width="4.57" height="4.57"/><rect x="50.3" y="36.6" width="4.57" height="4.57"/><rect x="54.9" y="36.6" width="4.57" height="4.57"/><rect x="59.4" y="36.6" width="4.57" height="4.57"/><rect x="64.0" y="36.6" width="4.57" height="4.57"/><rect x="77.7" y="36.6" width="4.57" height="4.57"/><rect x="0.0" y="41.1" width="4.57" height="4.57"/><rect x="4.6" y="41.1" width="4.57" height="4.57"/><rect x="9.1" y="41.1" width="4.57" height="4.57"/><rect x="13.7" y="41.1" width="4.57" height="4.57"/><rect x="18.3" y="41.1" width="4.57" height="4.57"/><rect x="50.3" y="41.1" width="4.57" height="4.57"/><rect x="77.7" y="41.1" width="4.57" height="4.57"/><rect x="86.9" y="41.1" width="4.57" height="4.57"/><rect x="4.6" y="45.7" width="4.57" height="4.57"/><rect x="9.1" y="45.7" width="4.57" height="4.57"/><rect x="22.9" y="45.7" width="4.57" height="4.57"/><rect x="27.4" y="45.7" width="4.57" height="4.57"/><rect x="32.0" y="45.7" width="4.57" height="4.57"/><rect x="45.7" y="45.7" width="4.57" height="4.57"/><rect x="64.0" y="45.7" width="4.57" height="4.57"/><rect x="73.1" y="45.7" width="4.57" height="4.57"/><rect x="77.7" y="45.7" width="4.57" height="4.57"/><rect x="4.6" y="50.3" width="4.57" height="4.57"/><rect x="18.3" y="50.3" width="4.57" height="4.57"/><rect x="22.9" y="50.3" width="4.57" height="4.57"/><rect x="27.4" y="50.3" width="4.57" height="4.57"/><rect x="32.0" y="50.3" width="4.57" height="4.57"/><rect x="41.1" y="50.3" width="4.57" height="4.57"/><rect x="45.7" y="50.3" width="4.57" height="4.57"/><rect x="50.3" y="50.3" width="4.57" height="4.57"/><rect x="59.4" y="50.3" width="4.57" height="4.57"/><rect x="64.0" y="50.3" width="4.57" height="4.57"/><rect x="77.7" y="50.3" width="4.57" height="4.57"/><rect x="4.6" y="54.9" width="4.57" height="4.57"/><rect x="9.1" y="54.9" width="4.57" height="4.57"/><rect x="13.7" y="54.9" width="4.57" height="4.57"/><rect x="18.3" y="54.9" width="4.57" height="4.57"/><rect x="27.4" y="54.9" width="4.57" height="4.57"/><rect x="45.7" y="54.9" width="4.57" height="4.57"/><rect x="64.0" y="54.9" width="4.57" height="4.57"/><rect x="73.1" y="54.9" width="4.57" height="4.57"/><rect x="77.7" y="54.9" width="4.57" height="4.57"/><rect x="9.1" y="59.4" width="4.57" height="4.57"/><rect x="32.0" y="59.4" width="4.57" height="4.57"/><rect x="64.0" y="59.4" width="4.57" height="4.57"/><rect x="82.3" y="59.4" width="4.57" height="4.57"/><rect x="86.9" y="59.4" width="4.57" height="4.57"/><rect x="91.4" y="59.4" width="4.57" height="4.57"/><rect x="0.0" y="64.0" width="4.57" height="4.57"/><rect x="4.6" y="64.0" width="4.57" height="4.57"/><rect x="9.1" y="64.0" width="4.57" height="4.57"/><rect x="27.4" y="64.0" width="4.57" height="4.57"/><rect x="41.1" y="64.0" width="4.57" height="4.57"/><rect x="54.9" y="64.0" width="4.57" height="4.57"/><rect x="64.0" y="64.0" width="4.57" height="4.57"/><rect x="82.3" y="64.0" width="4.57" height="4.57"/><rect x="86.9" y="64.0" width="4.57" height="4.57"/><rect x="0.0" y="68.6" width="4.57" height="4.57"/><rect x="4.6" y="68.6" width="4.57" height="4.57"/><rect x="9.1" y="68.6" width="4.57" height="4.57"/><rect x="18.3" y="68.6" width="4.57" height="4.57"/><rect x="27.4" y="68.6" width="4.57" height="4.57"/><rect x="32.0" y="68.6" width="4.57" height="4.57"/><rect x="36.6" y="68.6" width="4.57" height="4.57"/><rect x="50.3" y="68.6" width="4.57" height="4.57"/><rect x="68.6" y="68.6" width="4.57" height="4.57"/><rect x="73.1" y="68.6" width="4.57" height="4.57"/><rect x="77.7" y="68.6" width="4.57" height="4.57"/><rect x="86.9" y="68.6" width="4.57" height="4.57"/><rect x="91.4" y="68.6" width="4.57" height="4.57"/><rect x="0.0" y="73.1" width="4.57" height="4.57"/><rect x="13.7" y="73.1" width="4.57" height="4.57"/><rect x="18.3" y="73.1" width="4.57" height="4.57"/><rect x="36.6" y="73.1" width="4.57" height="4.57"/><rect x="41.1" y="73.1" width="4.57" height="4.57"/><rect x="50.3" y="73.1" width="4.57" height="4.57"/><rect x="54.9" y="73.1" width="4.57" height="4.57"/><rect x="73.1" y="73.1" width="4.57" height="4.57"/><rect x="82.3" y="73.1" width="4.57" height="4.57"/><rect x="91.4" y="73.1" width="4.57" height="4.57"/><rect x="0.0" y="77.7" width="4.57" height="4.57"/><rect x="13.7" y="77.7" width="4.57" height="4.57"/><rect x="18.3" y="77.7" width="4.57" height="4.57"/><rect x="27.4" y="77.7" width="4.57" height="4.57"/><rect x="32.0" y="77.7" width="4.57" height="4.57"/><rect x="36.6" y="77.7" width="4.57" height="4.57"/><rect x="41.1" y="77.7" width="4.57" height="4.57"/><rect x="45.7" y="77.7" width="4.57" height="4.57"/><rect x="50.3" y="77.7" width="4.57" height="4.57"/><rect x="54.9" y="77.7" width="4.57" height="4.57"/><rect x="64.0" y="77.7" width="4.57" height="4.57"/><rect x="73.1" y="77.7" width="4.57" height="4.57"/><rect x="77.7" y="77.7" width="4.57" height="4.57"/><rect x="82.3" y="77.7" width="4.57" height="4.57"/><rect x="86.9" y="77.7" width="4.57" height="4.57"/><rect x="91.4" y="77.7" width="4.57" height="4.57"/><rect x="9.1" y="82.3" width="4.57" height="4.57"/><rect x="22.9" y="82.3" width="4.57" height="4.57"/><rect x="32.0" y="82.3" width="4.57" height="4.57"/><rect x="45.7" y="82.3" width="4.57" height="4.57"/><rect x="64.0" y="82.3" width="4.57" height="4.57"/><rect x="82.3" y="82.3" width="4.57" height="4.57"/><rect x="86.9" y="82.3" width="4.57" height="4.57"/><rect x="91.4" y="82.3" width="4.57" height="4.57"/><rect x="0.0" y="86.9" width="4.57" height="4.57"/><rect x="4.6" y="86.9" width="4.57" height="4.57"/><rect x="13.7" y="86.9" width="4.57" height="4.57"/><rect x="18.3" y="86.9" width="4.57" height="4.57"/><rect x="22.9" y="86.9" width="4.57" height="4.57"/><rect x="41.1" y="86.9" width="4.57" height="4.57"/><rect x="45.7" y="86.9" width="4.57" height="4.57"/><rect x="50.3" y="86.9" width="4.57" height="4.57"/><rect x="54.9" y="86.9" width="4.57" height="4.57"/><rect x="59.4" y="86.9" width="4.57" height="4.57"/><rect x="64.0" y="86.9" width="4.57" height="4.57"/><rect x="68.6" y="86.9" width="4.57" height="4.57"/><rect x="86.9" y="86.9" width="4.57" height="4.57"/><rect x="0.0" y="91.4" width="4.57" height="4.57"/><rect x="4.6" y="91.4" width="4.57" height="4.57"/><rect x="9.1" y="91.4" width="4.57" height="4.57"/><rect x="13.7" y="91.4" width="4.57" height="4.57"/><rect x="27.4" y="91.4" width="4.57" height="4.57"/><rect x="36.6" y="91.4" width="4.57" height="4.57"/><rect x="41.1" y="91.4" width="4.57" height="4.57"/><rect x="45.7" y="91.4" width="4.57" height="4.57"/><rect x="50.3" y="91.4" width="4.57" height="4.57"/><rect x="54.9" y="91.4" width="4.57" height="4.57"/><rect x="59.4" y="91.4" width="4.57" height="4.57"/><rect x="64.0" y="91.4" width="4.57" height="4.57"/><rect x="68.6" y="91.4" width="4.57" height="4.57"/><rect x="0.0" y="0.0" width="32.00" height="32.00" fill="none" stroke="#111" stroke-width="4.57"/><rect x="9.1" y="9.1" width="13.71" height="13.71"/><rect x="64.0" y="0.0" width="32.00" height="32.00" fill="none" stroke="#111" stroke-width="4.57"/><rect x="73.1" y="9.1" width="13.71" height="13.71"/><rect x="0.0" y="64.0" width="32.00" height="32.00" fill="none" stroke="#111" stroke-width="4.57"/><rect x="9.1" y="73.1" width="13.71" height="13.71"/></svg></div>
+          <div class="flex flex-col gap-1 min-w-0">
+            <span class="text-[12px] font-bold text-on-surface">扫码接入</span>
+            <span class="text-[10px] text-on-surface-variant leading-relaxed">扫码内容为当前订阅地址。客户端只需订阅地址，不需要面板登录态；令牌写在 URL 路径里，请勿截图外发。</span>
+          </div>
+          <div class="ml-auto flex items-center gap-2 shrink-0"><div class="px-2.5 py-1.5 rounded-lg text-[10px] shrink-0 bg-primary text-white font-semibold border border-primary">复制地址</div></div>
+        </div>
+      </div>
+    </main>
+  </div>
+</body>
+</html>

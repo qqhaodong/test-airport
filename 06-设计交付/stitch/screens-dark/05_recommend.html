@@ -1,0 +1,451 @@
+<!DOCTYPE html>
+<html class="h-full" lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta content="width=device-width, initial-scale=1.0" name="viewport">
+  <title>IPCheck - 节点推荐</title>
+  <link href="https://fonts.googleapis.com" rel="preconnect">
+  <link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+                    colors: {
+            surface: "rgb(var(--c-surface) / <alpha-value>)",
+            "surface-container-lowest": "rgb(var(--c-lowest) / <alpha-value>)",
+            "surface-container-low": "rgb(var(--c-low) / <alpha-value>)",
+            "surface-container": "rgb(var(--c-container) / <alpha-value>)",
+            "surface-container-high": "rgb(var(--c-high) / <alpha-value>)",
+            "surface-container-highest": "rgb(var(--c-highest) / <alpha-value>)",
+            "on-surface": "rgb(var(--c-on-surface) / <alpha-value>)",
+            "on-surface-variant": "rgb(var(--c-on-surface-variant) / <alpha-value>)",
+            "outline-variant": "rgb(var(--c-outline) / <alpha-value>)",
+            primary: "rgb(var(--c-primary) / <alpha-value>)",
+            "primary-container": "rgb(var(--c-primary-container) / <alpha-value>)",
+            "on-primary": "rgb(255 255 255 / <alpha-value>)",
+            success: "rgb(var(--c-success) / <alpha-value>)",
+            warning: "rgb(var(--c-warning) / <alpha-value>)",
+            danger: "rgb(var(--c-danger) / <alpha-value>)",
+          },
+          fontFamily: {
+            sans: ["Inter", "-apple-system", "BlinkMacSystemFont", "PingFang SC", "sans-serif"],
+            mono: ["JetBrains Mono", "SF Mono", "monospace"],
+          }
+        }
+      }
+    };
+  </script>
+  <style>
+    body { font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", "PingFang SC", sans-serif; }
+    .mono { font-family: "JetBrains Mono", "SF Mono", monospace; }
+    .squircle { border-radius: 12px; }
+  </style>
+
+  <style id="dark-skin">
+    :root {
+      --c-surface: 22 22 24;
+      --c-lowest: 28 28 31;
+      --c-low: 32 32 36;
+      --c-container: 38 38 43;
+      --c-high: 44 44 49;
+      --c-highest: 53 53 59;
+      --c-on-surface: 245 245 247;
+      --c-on-surface-variant: 161 161 166;
+      --c-outline: 255 255 255;
+      --c-primary: 10 132 255;
+      --c-primary-container: 10 42 74;
+      --c-success: 48 209 88;
+      --c-warning: 255 159 10;
+      --c-danger: 255 69 58;
+      color-scheme: dark;
+    }
+    html { background: rgb(var(--c-surface)); }
+    ::-webkit-scrollbar { width: 0; height: 0; }
+
+    /* 浅色调色板 → 深色等值 */
+    .bg-emerald-50 { background-color: rgba(48,209,88,.14) !important; }
+    .bg-emerald-50\/60 { background-color: rgba(48,209,88,.08) !important; }
+    .text-emerald-600 { color: #30d158 !important; }
+    .text-emerald-700 { color: #4ade80 !important; }
+    .text-emerald-800 { color: #6ee7a0 !important; }
+    .text-emerald-900 { color: #86efac !important; }
+    .border-emerald-200 { border-color: rgba(48,209,88,.32) !important; }
+    .border-emerald-300 { border-color: rgba(48,209,88,.45) !important; }
+
+    .bg-amber-50 { background-color: rgba(255,159,10,.16) !important; }
+    .bg-amber-50\/40 { background-color: rgba(255,159,10,.08) !important; }
+    .bg-amber-50\/60 { background-color: rgba(255,159,10,.10) !important; }
+    .text-amber-600 { color: #ff9f0a !important; }
+    .text-amber-700 { color: #ffb340 !important; }
+    .text-amber-800 { color: #ffc266 !important; }
+    .text-amber-900 { color: #ffd08a !important; }
+    .border-amber-200 { border-color: rgba(255,159,10,.32) !important; }
+
+    .bg-red-50 { background-color: rgba(255,69,58,.15) !important; }
+    .bg-red-100 { background-color: rgba(255,69,58,.22) !important; }
+    .text-red-600 { color: #ff453a !important; }
+    .text-red-700 { color: #ff6b63 !important; }
+    .text-red-800 { color: #ff8a80 !important; }
+    .text-red-900 { color: #ffa8a0 !important; }
+    .border-red-200 { border-color: rgba(255,69,58,.32) !important; }
+    .border-red-300 { border-color: rgba(255,69,58,.45) !important; }
+
+    .bg-blue-50 { background-color: rgba(10,132,255,.16) !important; }
+    .text-blue-700 { color: #64b5ff !important; }
+    .text-blue-800 { color: #8ecbff !important; }
+    .border-blue-200 { border-color: rgba(10,132,255,.32) !important; }
+
+    .bg-purple-50 { background-color: rgba(191,90,242,.16) !important; }
+    .text-purple-700 { color: #d8a3ff !important; }
+
+    .bg-gray-100 { background-color: #26262b !important; }
+    .bg-gray-200 { background-color: #2e2e33 !important; }
+    .bg-gray-400 { background-color: #6b6b70 !important; }
+    .bg-gray-500 { background-color: #7a7a80 !important; }
+    .text-gray-400 { color: #8e8e93 !important; }
+    .text-gray-500 { color: #98989d !important; }
+    .text-gray-700 { color: #c7c7cc !important; }
+    .border-gray-200 { border-color: rgba(255,255,255,.12) !important; }
+
+    /* 白色卡片底在深色下压暗一档，保持层级 */
+    .shadow-xs { box-shadow: 0 1px 2px rgba(0,0,0,.5) !important; }
+    .shadow-sm { box-shadow: 0 1px 3px rgba(0,0,0,.55) !important; }
+      /* 深色下黑色半透明几乎不可见 → 换白色半透明描边/轨道 */
+    .bg-black\/5 { background-color: rgba(255,255,255,.07) !important; }
+    .bg-black\/10 { background-color: rgba(255,255,255,.14) !important; }
+    .bg-black\/15 { background-color: rgba(255,255,255,.18) !important; }
+    .border-black\/15 { border-color: rgba(255,255,255,.18) !important; }
+    .border-black\/10 { border-color: rgba(255,255,255,.14) !important; }
+</style>
+</head>
+<body class="bg-surface text-on-surface h-full flex flex-col overflow-hidden select-none antialiased">
+  <!-- Standard macOS 46px Clean Titlebar -->
+  <header class="h-[46px] bg-surface-container-lowest/80 backdrop-blur-md border-b border-outline-variant/12 flex items-center justify-between px-4 shrink-0 z-30">
+    <div class="flex items-center gap-3">
+      <div class="flex items-center gap-2 pr-1">
+        <span class="w-3 h-3 rounded-full bg-[#ff5f56] border border-[#e0443e] inline-block"></span>
+        <span class="w-3 h-3 rounded-full bg-[#ffbd2e] border border-[#dea123] inline-block"></span>
+        <span class="w-3 h-3 rounded-full bg-[#27c93f] border border-[#1aab29] inline-block"></span>
+      </div>
+      <div class="h-4 w-[1px] bg-outline-variant/12"></div>
+      <h1 class="text-[13px] font-semibold text-on-surface tracking-tight">节点推荐</h1>
+    </div>
+    
+    <div class="flex items-center gap-2">
+      
+<button class="flex items-center gap-1.5 px-3 py-1 rounded bg-primary text-white hover:bg-primary/90 text-xs font-medium shadow-xs">
+  <span class="material-symbols-outlined text-[15px]">auto_fix_high</span>
+  <span>重新测算评分</span>
+</button>
+
+    </div>
+  </header>
+
+  <div class="flex flex-1 overflow-hidden">
+    <!-- Sidebar -->
+    <aside class="flex flex-col justify-between w-60 h-full p-3 bg-surface-container-low/70 border-r border-outline-variant/12 shrink-0">
+      <div class="flex flex-col gap-3">
+        <div class="flex items-center gap-2.5 px-2 py-1">
+          <div class="w-7 h-7 rounded-lg bg-primary flex items-center justify-center text-white shadow-xs">
+            <span class="material-symbols-outlined text-[17px]">hub</span>
+          </div>
+          <div class="flex flex-col">
+            <span class="text-xs font-bold text-on-surface tracking-tight">IPCheck</span>
+            <span class="text-[10px] text-on-surface-variant font-mono">Version 1.0.0</span>
+          </div>
+        </div>
+        
+        <nav class="flex flex-col gap-1">
+          
+            <a class="text-on-surface-variant font-body-default hover:bg-surface-container-high hover:text-on-surface rounded-lg flex items-center gap-2.5 px-3 py-1.5 transition-colors" href="#">
+              <span class="material-symbols-outlined text-[18px]">dashboard</span>
+              <span class="text-body-medium font-body-medium">概览</span>
+            </a>
+
+            <a class="text-on-surface-variant font-body-default hover:bg-surface-container-high hover:text-on-surface rounded-lg flex items-center gap-2.5 px-3 py-1.5 transition-colors" href="#">
+              <span class="material-symbols-outlined text-[18px]">lan</span>
+              <span class="text-body-medium font-body-medium">节点管理</span>
+            </a>
+
+            <a class="text-on-surface-variant font-body-default hover:bg-surface-container-high hover:text-on-surface rounded-lg flex items-center gap-2.5 px-3 py-1.5 transition-colors" href="#">
+              <span class="material-symbols-outlined text-[18px]">history</span>
+              <span class="text-body-medium font-body-medium">检查任务</span>
+            </a>
+
+            <a class="text-on-surface-variant font-body-default hover:bg-surface-container-high hover:text-on-surface rounded-lg flex items-center gap-2.5 px-3 py-1.5 transition-colors" href="#">
+              <span class="material-symbols-outlined text-[18px]">trending_up</span>
+              <span class="text-body-medium font-body-medium">趋势分析</span>
+            </a>
+
+            <a class="bg-surface-container-highest text-primary font-headline-sm rounded-lg flex items-center justify-between px-3 py-1.5 transition-all shadow-xs" href="#">
+              <div class="flex items-center gap-2.5">
+                <span class="material-symbols-outlined text-[18px]" style="font-variation-settings: 'FILL' 1;">stars</span>
+                <span class="text-body-medium font-body-medium font-medium">节点推荐</span>
+              </div>
+              <span class="w-1.5 h-1.5 rounded-full bg-primary"></span>
+            </a>
+
+            <a class="text-on-surface-variant font-body-default hover:bg-surface-container-high hover:text-on-surface rounded-lg flex items-center gap-2.5 px-3 py-1.5 transition-colors" href="#">
+              <span class="material-symbols-outlined text-[18px]">ios_share</span>
+              <span class="text-body-medium font-body-medium">配置导出</span>
+            </a>
+
+            <a class="text-on-surface-variant font-body-default hover:bg-surface-container-high hover:text-on-surface rounded-lg flex items-center gap-2.5 px-3 py-1.5 transition-colors" href="#">
+              <span class="material-symbols-outlined text-[18px]">settings</span>
+              <span class="text-body-medium font-body-medium">设置</span>
+            </a>
+        </nav>
+      </div>
+      
+      <!-- Footer Kernel Status -->
+      <div class="p-2 rounded-lg bg-surface-container-lowest/60 border border-outline-variant/60 flex items-center justify-between text-xs">
+        <div class="flex items-center gap-2">
+          <span class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
+          <div class="flex flex-col">
+            <span class="text-[11px] font-medium text-on-surface">mihomo v1.19.2</span>
+            <span class="text-[9px] text-on-surface-variant mono">127.0.0.1:19090</span>
+          </div>
+        </div>
+        <span class="text-emerald-600 font-bold text-xs">✓</span>
+      </div>
+    </aside>
+
+    <!-- Main Workspace -->
+        <main class="flex-1 bg-surface overflow-y-auto p-6 relative">
+      <div class="flex flex-col gap-4 max-w-[1180px] mx-auto">
+
+        <div class="flex items-end justify-between">
+          <div class="flex flex-col gap-1">
+            <h2 class="text-[15px] font-bold tracking-tight text-on-surface">节点推荐</h2>
+            <p class="text-[11px] text-on-surface-variant leading-relaxed">按综合分降序排列，同分按纯净分；凡通过门槛的节点全部入选，不按地区去重。</p>
+          </div>
+          <div class="px-3 py-1.5 rounded-lg text-[11px] border border-outline-variant/12 text-on-surface inline-flex items-center gap-1">
+            <span class="material-symbols-outlined text-[14px]">tune</span>调整门槛
+          </div>
+        </div>
+
+        <div class="rounded-xl border border-primary/20 bg-primary/5 px-3.5 py-2.5 flex items-center justify-between gap-3">
+          <div class="flex items-center gap-2 min-w-0">
+            <span class="material-symbols-outlined text-[16px] text-primary shrink-0">filter_alt</span>
+            <span class="text-[11px] text-on-surface leading-snug">当前门槛　<span class="mono">AI 可用 ≥ 2 / 3 · Google 延迟 ≤ 300 ms · 纯净分 ≥ 70 · 下载速度 ≥ 2 Mbps</span>　（取自「设置 · 评分与推荐」）</span>
+          </div>
+          <span class="text-[11px] mono font-semibold text-primary shrink-0">14 个达标</span>
+        </div>
+
+        <div class="grid grid-cols-3 gap-3">
+      <div class="bg-surface-container-lowest rounded-2xl border border-primary/60 shadow-[0_2px_10px_rgba(0,113,227,0.12)] p-4 flex flex-col gap-3">
+        <div class="flex items-center justify-between"><span class="px-1.5 py-0.5 rounded bg-primary text-white text-[9px] font-bold">第 1 名 · 主力首选</span><span class="text-[10px] mono text-on-surface-variant">AS2516</span></div>
+        <div class="flex flex-col gap-0.5">
+          <span class="text-[13px] font-bold text-on-surface tracking-tight">日本 01 专线</span>
+          <span class="text-[10px] mono text-on-surface-variant">103.4.16.88 · 日本东京 · 原生住宅</span>
+        </div>
+        <div class="flex items-baseline gap-1"><span class="text-[26px] leading-none font-bold mono text-primary">94</span><span class="text-[10px] text-on-surface-variant">综合分</span></div>
+        <div class="grid grid-cols-2 gap-x-3 gap-y-2">
+          <div class="flex flex-col gap-1">
+            <div class="flex items-center justify-between text-[10px] text-on-surface-variant"><span>AI 可用性</span><span class="mono font-semibold text-on-surface">96</span></div>
+            <div class="h-1 rounded-full bg-surface-container-high overflow-hidden"><div class="h-full bg-primary/70" style="width: 96%"></div></div>
+          </div>
+          <div class="flex flex-col gap-1">
+            <div class="flex items-center justify-between text-[10px] text-on-surface-variant"><span>延迟表现</span><span class="mono font-semibold text-on-surface">88</span></div>
+            <div class="h-1 rounded-full bg-surface-container-high overflow-hidden"><div class="h-full bg-primary/70" style="width: 88%"></div></div>
+          </div>
+          <div class="flex flex-col gap-1">
+            <div class="flex items-center justify-between text-[10px] text-on-surface-variant"><span>纯净度</span><span class="mono font-semibold text-on-surface">95</span></div>
+            <div class="h-1 rounded-full bg-surface-container-high overflow-hidden"><div class="h-full bg-primary/70" style="width: 95%"></div></div>
+          </div>
+          <div class="flex flex-col gap-1">
+            <div class="flex items-center justify-between text-[10px] text-on-surface-variant"><span>下载速度</span><span class="mono font-semibold text-on-surface">92</span></div>
+            <div class="h-1 rounded-full bg-surface-container-high overflow-hidden"><div class="h-full bg-primary/70" style="width: 92%"></div></div>
+          </div>
+        </div>
+        <div class="flex flex-wrap gap-1"><span class="px-1.5 py-0.5 rounded bg-blue-50 text-blue-700 mono text-[10px]">62 ms</span><span class="px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 text-[10px]">住宅 IP</span><span class="px-1.5 py-0.5 rounded bg-purple-50 text-purple-700 text-[10px]">AI 全通</span><span class="px-1.5 py-0.5 rounded bg-surface-container-high text-on-surface-variant text-[10px]">丢包 0%</span></div>
+        <div class="px-3 py-1.5 rounded-lg text-[11px] text-center bg-primary text-white font-semibold">导出此节点配置</div>
+      </div>
+      <div class="bg-surface-container-lowest rounded-2xl border border-outline-variant/12 p-4 flex flex-col gap-3">
+        <div class="flex items-center justify-between"><span class="px-1.5 py-0.5 rounded bg-surface-container-high text-on-surface-variant text-[9px] font-bold">第 2 名</span><span class="text-[10px] mono text-on-surface-variant">AS14061</span></div>
+        <div class="flex flex-col gap-0.5">
+          <span class="text-[13px] font-bold text-on-surface tracking-tight">新加坡 02 专线</span>
+          <span class="text-[10px] mono text-on-surface-variant">128.199.204.31 · 新加坡 · 原生住宅</span>
+        </div>
+        <div class="flex items-baseline gap-1"><span class="text-[26px] leading-none font-bold mono text-primary">92</span><span class="text-[10px] text-on-surface-variant">综合分</span></div>
+        <div class="grid grid-cols-2 gap-x-3 gap-y-2">
+          <div class="flex flex-col gap-1">
+            <div class="flex items-center justify-between text-[10px] text-on-surface-variant"><span>AI 可用性</span><span class="mono font-semibold text-on-surface">95</span></div>
+            <div class="h-1 rounded-full bg-surface-container-high overflow-hidden"><div class="h-full bg-primary/70" style="width: 95%"></div></div>
+          </div>
+          <div class="flex flex-col gap-1">
+            <div class="flex items-center justify-between text-[10px] text-on-surface-variant"><span>延迟表现</span><span class="mono font-semibold text-on-surface">86</span></div>
+            <div class="h-1 rounded-full bg-surface-container-high overflow-hidden"><div class="h-full bg-primary/70" style="width: 86%"></div></div>
+          </div>
+          <div class="flex flex-col gap-1">
+            <div class="flex items-center justify-between text-[10px] text-on-surface-variant"><span>纯净度</span><span class="mono font-semibold text-on-surface">93</span></div>
+            <div class="h-1 rounded-full bg-surface-container-high overflow-hidden"><div class="h-full bg-primary/70" style="width: 93%"></div></div>
+          </div>
+          <div class="flex flex-col gap-1">
+            <div class="flex items-center justify-between text-[10px] text-on-surface-variant"><span>下载速度</span><span class="mono font-semibold text-on-surface">94</span></div>
+            <div class="h-1 rounded-full bg-surface-container-high overflow-hidden"><div class="h-full bg-primary/70" style="width: 94%"></div></div>
+          </div>
+        </div>
+        <div class="flex flex-wrap gap-1"><span class="px-1.5 py-0.5 rounded bg-blue-50 text-blue-700 mono text-[10px]">78 ms</span><span class="px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 text-[10px]">住宅 IP</span><span class="px-1.5 py-0.5 rounded bg-purple-50 text-purple-700 text-[10px]">AI 全通</span><span class="px-1.5 py-0.5 rounded bg-amber-50 text-amber-700 text-[10px]">流媒体全解</span></div>
+        <div class="px-3 py-1.5 rounded-lg text-[11px] text-center border border-outline-variant/12 text-on-surface">导出此节点配置</div>
+      </div>
+      <div class="bg-surface-container-lowest rounded-2xl border border-outline-variant/12 p-4 flex flex-col gap-3">
+        <div class="flex items-center justify-between"><span class="px-1.5 py-0.5 rounded bg-surface-container-high text-on-surface-variant text-[9px] font-bold">第 3 名</span><span class="text-[10px] mono text-on-surface-variant">AS45102</span></div>
+        <div class="flex flex-col gap-0.5">
+          <span class="text-[13px] font-bold text-on-surface tracking-tight">香港 04 专线</span>
+          <span class="text-[10px] mono text-on-surface-variant">203.198.72.145 · 中国香港 · 原生住宅</span>
+        </div>
+        <div class="flex items-baseline gap-1"><span class="text-[26px] leading-none font-bold mono text-primary">91</span><span class="text-[10px] text-on-surface-variant">综合分</span></div>
+        <div class="grid grid-cols-2 gap-x-3 gap-y-2">
+          <div class="flex flex-col gap-1">
+            <div class="flex items-center justify-between text-[10px] text-on-surface-variant"><span>AI 可用性</span><span class="mono font-semibold text-on-surface">92</span></div>
+            <div class="h-1 rounded-full bg-surface-container-high overflow-hidden"><div class="h-full bg-primary/70" style="width: 92%"></div></div>
+          </div>
+          <div class="flex flex-col gap-1">
+            <div class="flex items-center justify-between text-[10px] text-on-surface-variant"><span>延迟表现</span><span class="mono font-semibold text-on-surface">98</span></div>
+            <div class="h-1 rounded-full bg-surface-container-high overflow-hidden"><div class="h-full bg-primary/70" style="width: 98%"></div></div>
+          </div>
+          <div class="flex flex-col gap-1">
+            <div class="flex items-center justify-between text-[10px] text-on-surface-variant"><span>纯净度</span><span class="mono font-semibold text-on-surface">88</span></div>
+            <div class="h-1 rounded-full bg-surface-container-high overflow-hidden"><div class="h-full bg-primary/70" style="width: 88%"></div></div>
+          </div>
+          <div class="flex flex-col gap-1">
+            <div class="flex items-center justify-between text-[10px] text-on-surface-variant"><span>下载速度</span><span class="mono font-semibold text-on-surface">86</span></div>
+            <div class="h-1 rounded-full bg-surface-container-high overflow-hidden"><div class="h-full bg-primary/70" style="width: 86%"></div></div>
+          </div>
+        </div>
+        <div class="flex flex-wrap gap-1"><span class="px-1.5 py-0.5 rounded bg-blue-50 text-blue-700 mono text-[10px]">38 ms</span><span class="px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 text-[10px]">住宅 IP</span><span class="px-1.5 py-0.5 rounded bg-purple-50 text-purple-700 text-[10px]">AI 全通</span><span class="px-1.5 py-0.5 rounded bg-surface-container-high text-on-surface-variant text-[10px]">丢包 0%</span></div>
+        <div class="px-3 py-1.5 rounded-lg text-[11px] text-center border border-outline-variant/12 text-on-surface">导出此节点配置</div>
+      </div>
+        </div>
+
+        <div class="bg-surface-container-lowest rounded-xl border border-outline-variant/12 overflow-hidden flex flex-col">
+          <div class="px-4 py-2.5 border-b border-outline-variant/12 bg-surface-container-low/40 flex items-center justify-between">
+            <span class="text-[11px] font-semibold text-on-surface">全部候选 · 14 个</span>
+            <span class="text-[10px] text-on-surface-variant">未测速的节点不参与速度门槛判定，综合分按其余三维占比回填</span>
+          </div>
+          <div class="grid grid-cols-12 gap-2 items-center px-4 h-8 border-b border-outline-variant/12 bg-surface-container-low/60 text-[9px] font-semibold text-on-surface-variant">
+            <span class="col-span-1">排名</span><span class="col-span-4">节点</span><span class="col-span-1">AI</span>
+            <span class="col-span-2">延迟</span><span class="col-span-1">纯净分</span><span class="col-span-1">速度</span>
+            <span class="col-span-1">综合分</span><span class="col-span-1 text-right">操作</span>
+          </div>
+      <div class="grid grid-cols-12 gap-2 items-center px-4 h-9 border-b border-outline-variant/60 text-[11px]">
+        <span class="col-span-1 mono text-on-surface-variant">4</span>
+        <span class="col-span-4 font-medium text-on-surface">香港 01 专线</span>
+        <span class="col-span-1 mono text-emerald-600">3 / 3</span>
+        <span class="col-span-2 mono text-on-surface-variant">42 ms</span>
+        <span class="col-span-1 mono text-on-surface-variant">92</span>
+        <span class="col-span-1 mono text-on-surface-variant">180 Mbps</span>
+        <span class="col-span-1 mono font-semibold text-primary">90</span>
+        <span class="col-span-1 text-right"><span class="text-[10px] text-primary font-semibold">导出</span></span>
+      </div>
+      <div class="grid grid-cols-12 gap-2 items-center px-4 h-9 border-b border-outline-variant/60 text-[11px]">
+        <span class="col-span-1 mono text-on-surface-variant">5</span>
+        <span class="col-span-4 font-medium text-on-surface">新加坡 05 专线</span>
+        <span class="col-span-1 mono text-emerald-600">3 / 3</span>
+        <span class="col-span-2 mono text-on-surface-variant">75 ms</span>
+        <span class="col-span-1 mono text-on-surface-variant">90</span>
+        <span class="col-span-1 mono text-on-surface-variant">220 Mbps</span>
+        <span class="col-span-1 mono font-semibold text-primary">89</span>
+        <span class="col-span-1 text-right"><span class="text-[10px] text-primary font-semibold">导出</span></span>
+      </div>
+      <div class="grid grid-cols-12 gap-2 items-center px-4 h-9 border-b border-outline-variant/60 text-[11px]">
+        <span class="col-span-1 mono text-on-surface-variant">6</span>
+        <span class="col-span-4 font-medium text-on-surface">日本 04 专线</span>
+        <span class="col-span-1 mono text-emerald-600">3 / 3</span>
+        <span class="col-span-2 mono text-on-surface-variant">58 ms</span>
+        <span class="col-span-1 mono text-on-surface-variant">93</span>
+        <span class="col-span-1 mono text-on-surface-variant">150 Mbps</span>
+        <span class="col-span-1 mono font-semibold text-primary">88</span>
+        <span class="col-span-1 text-right"><span class="text-[10px] text-primary font-semibold">导出</span></span>
+      </div>
+      <div class="grid grid-cols-12 gap-2 items-center px-4 h-9 border-b border-outline-variant/60 text-[11px]">
+        <span class="col-span-1 mono text-on-surface-variant">7</span>
+        <span class="col-span-4 font-medium text-on-surface">美国 02 专线</span>
+        <span class="col-span-1 mono text-emerald-600">3 / 3</span>
+        <span class="col-span-2 mono text-on-surface-variant">138 ms</span>
+        <span class="col-span-1 mono text-on-surface-variant">88</span>
+        <span class="col-span-1 mono text-on-surface-variant">260 Mbps</span>
+        <span class="col-span-1 mono font-semibold text-primary">86</span>
+        <span class="col-span-1 text-right"><span class="text-[10px] text-primary font-semibold">导出</span></span>
+      </div>
+      <div class="grid grid-cols-12 gap-2 items-center px-4 h-9 border-b border-outline-variant/60 text-[11px]">
+        <span class="col-span-1 mono text-on-surface-variant">8</span>
+        <span class="col-span-4 font-medium text-on-surface">中国台湾 03 专线</span>
+        <span class="col-span-1 mono text-emerald-600">3 / 3</span>
+        <span class="col-span-2 mono text-on-surface-variant">62 ms</span>
+        <span class="col-span-1 mono text-on-surface-variant">86</span>
+        <span class="col-span-1 mono text-on-surface-variant">120 Mbps</span>
+        <span class="col-span-1 mono font-semibold text-primary">85</span>
+        <span class="col-span-1 text-right"><span class="text-[10px] text-primary font-semibold">导出</span></span>
+      </div>
+      <div class="grid grid-cols-12 gap-2 items-center px-4 h-9 border-b border-outline-variant/60 text-[11px]">
+        <span class="col-span-1 mono text-on-surface-variant">9</span>
+        <span class="col-span-4 font-medium text-on-surface">香港 06 专线</span>
+        <span class="col-span-1 mono text-emerald-600">3 / 3</span>
+        <span class="col-span-2 mono text-on-surface-variant">45 ms</span>
+        <span class="col-span-1 mono text-on-surface-variant">84</span>
+        <span class="col-span-1 mono text-on-surface-variant">未测</span>
+        <span class="col-span-1 mono font-semibold text-primary">84</span>
+        <span class="col-span-1 text-right"><span class="text-[10px] text-primary font-semibold">导出</span></span>
+      </div>
+      <div class="grid grid-cols-12 gap-2 items-center px-4 h-9 border-b border-outline-variant/60 text-[11px]">
+        <span class="col-span-1 mono text-on-surface-variant">10</span>
+        <span class="col-span-4 font-medium text-on-surface">日本 07 专线</span>
+        <span class="col-span-1 mono text-amber-600">2 / 3</span>
+        <span class="col-span-2 mono text-on-surface-variant">66 ms</span>
+        <span class="col-span-1 mono text-on-surface-variant">90</span>
+        <span class="col-span-1 mono text-on-surface-variant">95 Mbps</span>
+        <span class="col-span-1 mono font-semibold text-primary">83</span>
+        <span class="col-span-1 text-right"><span class="text-[10px] text-primary font-semibold">导出</span></span>
+      </div>
+      <div class="grid grid-cols-12 gap-2 items-center px-4 h-9 border-b border-outline-variant/60 text-[11px]">
+        <span class="col-span-1 mono text-on-surface-variant">11</span>
+        <span class="col-span-4 font-medium text-on-surface">新加坡 08 专线</span>
+        <span class="col-span-1 mono text-emerald-600">3 / 3</span>
+        <span class="col-span-2 mono text-on-surface-variant">82 ms</span>
+        <span class="col-span-1 mono text-on-surface-variant">82</span>
+        <span class="col-span-1 mono text-on-surface-variant">未测</span>
+        <span class="col-span-1 mono font-semibold text-primary">82</span>
+        <span class="col-span-1 text-right"><span class="text-[10px] text-primary font-semibold">导出</span></span>
+      </div>
+      <div class="grid grid-cols-12 gap-2 items-center px-4 h-9 border-b border-outline-variant/60 text-[11px]">
+        <span class="col-span-1 mono text-on-surface-variant">12</span>
+        <span class="col-span-4 font-medium text-on-surface">美国 05 专线</span>
+        <span class="col-span-1 mono text-amber-600">2 / 3</span>
+        <span class="col-span-2 mono text-on-surface-variant">152 ms</span>
+        <span class="col-span-1 mono text-on-surface-variant">85</span>
+        <span class="col-span-1 mono text-on-surface-variant">300 Mbps</span>
+        <span class="col-span-1 mono font-semibold text-primary">80</span>
+        <span class="col-span-1 text-right"><span class="text-[10px] text-primary font-semibold">导出</span></span>
+      </div>
+      <div class="grid grid-cols-12 gap-2 items-center px-4 h-9 border-b border-outline-variant/60 text-[11px]">
+        <span class="col-span-1 mono text-on-surface-variant">13</span>
+        <span class="col-span-4 font-medium text-on-surface">德国 01 专线</span>
+        <span class="col-span-1 mono text-emerald-600">3 / 3</span>
+        <span class="col-span-2 mono text-on-surface-variant">196 ms</span>
+        <span class="col-span-1 mono text-on-surface-variant">80</span>
+        <span class="col-span-1 mono text-on-surface-variant">未测</span>
+        <span class="col-span-1 mono font-semibold text-primary">78</span>
+        <span class="col-span-1 text-right"><span class="text-[10px] text-primary font-semibold">导出</span></span>
+      </div>
+      <div class="grid grid-cols-12 gap-2 items-center px-4 h-9 border-b border-outline-variant/60 text-[11px]">
+        <span class="col-span-1 mono text-on-surface-variant">14</span>
+        <span class="col-span-4 font-medium text-on-surface">中国台湾 06 专线</span>
+        <span class="col-span-1 mono text-amber-600">2 / 3</span>
+        <span class="col-span-2 mono text-on-surface-variant">71 ms</span>
+        <span class="col-span-1 mono text-on-surface-variant">78</span>
+        <span class="col-span-1 mono text-on-surface-variant">60 Mbps</span>
+        <span class="col-span-1 mono font-semibold text-primary">76</span>
+        <span class="col-span-1 text-right"><span class="text-[10px] text-primary font-semibold">导出</span></span>
+      </div>
+        </div>
+
+      </div>
+    </main>
+  </div>
+</body>
+</html>

@@ -1,0 +1,470 @@
+{
+  "skill": "chart",
+  "generated_at": "2026-10-30T22:37:56+08:00",
+  "project_name": "IPCheck 节点体检台",
+  "surface": "mixed (dashboard + report + kpi-card + embedded + table)",
+  "charts": [
+    {
+      "chart_id": "chart-1",
+      "title": "概览 · 四张指标卡",
+      "screen": "Overview 概览",
+      "intent": "single-value",
+      "chart_type": "kpi-card",
+      "rationale": "四个互不相关的核心数各看各的，要的是\"一眼读数 + 一个解释脚注\"，不是趋势形状；塞进任何图都会把注意力从数字上抢走。",
+      "data_shape": "4 个独立标量 + 各自 foot 文案；无时间轴；无目标值",
+      "visual_spec": "数值 28px/600 + 标签 13px 次要色 + foot 11px；数值色按阈值（延迟 <150 绿 / <300 橙 / 其余红）；不画装饰图标底色的第二层含义",
+      "interaction": "hover 无 tooltip（内容已全展示）· click 跳对应页并带筛选条件 · 参与全局\"刷新当前数据\"",
+      "states": "empty：全新安装时先被首检遮罩接管（REQ-023 · Q-30），跳过或完成后才见到概览空态，不显示 0 值卡 · loading：<1s 不提示，≥1s 四卡骨架（保留数字位宽，避免跳动）· error：本地服务无响应时整行换成顶部提示条 + 卡内置灰 · single_point：n/a · overflow：数字位数 >5 时缩字号不省略",
+      "responsive": "≥1200 四列 · 768–1200 两列 · <768 两列且数值降到 22px、隐藏图标（沿用现有 .stat-icon 规则）· 策略 simplify（<768 降级随 Q-33 作废，保留为记录）",
+      "accessibility": "色盲：数值色不是唯一编码（脚注含文字阈值）✓ · 对比度：需修（qa-2 主色白字 4.1:1、--c-text-3 45% 黑）✗ · aria：每卡 role=button + aria-label 复述\"标签 + 数值 + 脚注\" · 键盘：可聚焦可回车（check-29 现状为 DIV+onClick，未达）✗",
+      "contract": "组件 自研 StatCard · token --c-primary/--c-text-2/--c-text-3 · 缺口 缺 chart.size 与 kpi 数值字号 token（现为硬编码 px）"
+    },
+    {
+      "chart_id": "chart-2",
+      "title": "概览 · 四张 AI 服务卡",
+      "screen": "Overview 概览",
+      "intent": "part-of-whole",
+      "chart_type": "kpi-card + progress",
+      "rationale": "要回答的是\"能用的占多少\"，是单一比例的构成问题；用饼图画一个数纯属浪费，用进度条能同时放下总数、可用数、受限数三个信息。",
+      "data_shape": "每卡 1 个比率 + 三个计数（可用 / 受限 / 超时）；4 张卡并列",
+      "visual_spec": "比率 21px + 细进度条（高 6px，圆角 3px，主色填充，轨道 --c-grid）；计数用文字并列，不画堆叠条",
+      "interaction": "hover 无 · click 跳节点管理并带上\"该服务可用\"筛选 · 不参与全局筛选联动（卡片本身即筛选入口）",
+      "states": "empty：无有效节点时显示\"无有效节点\"并禁用跳转 · loading：骨架条（保留高度）· error：取数失败显示\"—\"并标注\"读不到本地数据\"，不得显示 0% · single_point：n/a · overflow：n/a（分母固定为节点数）",
+      "responsive": "≥1200 四列 · 768–1200 两列 · <768 一列横排（比率左、计数右，进度条占满）· 策略 simplify（<768 降级随 Q-33 作废，保留为记录）",
+      "accessibility": "色盲 ✓（比率与计数均为文字）· 对比度 需修（次要文字）✗ · aria：progressbar + aria-valuenow · 键盘：卡片可聚焦可回车 ✗（现状不可）",
+      "contract": "组件 自研 ServiceCard + AntD Progress · token --c-primary/--c-grid · 缺口 缺\"比率 + 三计数\"的标准卡式规范"
+    },
+    {
+      "chart_id": "chart-3",
+      "title": "概览 · 7 天平均延迟",
+      "screen": "Overview 概览",
+      "intent": "trend",
+      "chart_type": "line",
+      "rationale": "单系列连续时间，line 是唯一合理选择；area 填充只用于强调累计量，这里不需要，但保留 10% 淡填充帮助视线定位曲线。",
+      "data_shape": "1 系列 × 7 点；x 为日期（离散连续）；y 为毫秒；无目标值",
+      "visual_spec": "线宽 2px 主色 + 圆点 symbol 5px + 10% 淡填充；y 轴 auto（非零起点）但轴上标 ms 单位；网格线 --c-grid；图例单系列应关闭（现状仍显示，属可省装饰）",
+      "interaction": "hover axis tooltip 显示\"日期 + 均值 + 当日检查节点数\" · click 无 · 与窗口切换无联动（固定 7 天）",
+      "states": "empty：无历史时保留坐标轴 + 居中\"还没有检查记录，跑一次就有曲线\" + 发起检查按钮 · loading：轴线先出、曲线后绘（骨架 300ms 阈值）· error：取数失败保留轴 + 提示条，不清空 · single_point：只有 1 天时退化为单个圆点 + 文字\"仅 1 天数据\"，绝不连线成假趋势 · overflow：>30 天时 x 轴标签抽稀为每 3 天一格",
+      "responsive": "≥768 高 252 · <768 高 200、隐藏面积填充、x 轴标签抽稀到 4 个 · 策略 simplify（<768 降级随 Q-33 作废，保留为记录）",
+      "accessibility": "色盲 ✓（单系列）· 对比度 ✓ · aria：\"近 7 天平均延迟折线图，最高 X 毫秒，最低 Y 毫秒\" · keyboard：非交互图，提供等义表格（视障可切）",
+      "contract": "组件 自研 Chart（ECharts 包装）· token --c-primary/--c-grid · 缺口 缺统一的\"图表空态壳\"组件（现在每处自己写）"
+    },
+    {
+      "chart_id": "chart-4",
+      "title": "概览 · 地区节点分布",
+      "screen": "Overview 概览",
+      "intent": "comparison",
+      "chart_type": "bar（横向）",
+      "rationale": "类别是 6–10 个城市且类别名带 emoji + 中文（长度不定），横向 bar 让标签天然对齐不换行；pie 在这个类别数下会超出 6 类上限。",
+      "data_shape": "6–10 类 × 1 系列（节点数）；无时间轴；已按数值排序并过滤 0 值",
+      "visual_spec": "条宽 10px、右侧圆角 5px、主色单色（同类比较不需要多色）；数值直接标在条右端，无图例；x 轴从 0 起",
+      "interaction": "hover shadow tooltip 显示\"城市 + N 个节点 + 其中通过门槛 M 个\" · click 跳节点管理并带地区筛选 · 参与全局筛选：否",
+      "states": "empty：0 节点时整卡换成\"还没有节点，先导入订阅\" · loading：条宽骨架 · error：显示\"—\"并提示读不到数据 · single_point：1 个城市时仍画单条，不改成饼图 · overflow：>10 个城市取 Top 8 + \"其他（N 个）\"，点击展开",
+      "responsive": "≥768 高 252 · <768 高 220、条宽 8px、左侧标签区 82→64px 并截断城市名 · 策略 simplify（<768 降级随 Q-33 作废，保留为记录）",
+      "accessibility": "色盲 ✓（单色）· 对比度 ✓ · aria：\"各地区节点数柱状图，香港最多 N 个\" · keyboard：可切等义表格",
+      "contract": "组件 自研 Chart · token --c-primary · 缺口 缺 \"Top N + 其他\" 的统一约定"
+    },
+    {
+      "chart_id": "chart-5",
+      "title": "报告 · 六项 KPI",
+      "screen": "RunReport 单次检查报告",
+      "intent": "single-value",
+      "chart_type": "kpi-card",
+      "rationale": "报告的第一屏要回答\"这次整体怎么样、坏在哪\"，六个数各带一条解释脚注（含分母），比任何图都直接。",
+      "data_shape": "6 个标量 + 6 条 foot；其中 3 个可能为 null（未测速 / 未检查纯净度 / 无可用样本）",
+      "visual_spec": "同 chart-1 的卡式；null 一律显示「—」并在 foot 写明原因（现有实现已做到，保持）；数值色仅用于\"未通过\"这类有明确好坏的项",
+      "interaction": "hover 无 · click \"未通过\"卡跳报告内未通过明细并自动切筛选 · 不参与跨页筛选",
+      "states": "empty：任务被中止时整行加\"结果不完整\"横幅且分母改用实际完成数（Edge 已列为 blocker）· loading：骨架 · error：单卡取数失败显示\"—\"，不连带整行 · single_point：n/a · overflow：数字 >5 位缩字号",
+      "responsive": "≥1200 三列两行 · 768–1200 两列三行 · <768 一列六行（foot 与数值同行，避免卡片过高）· 策略 simplify（<768 降级随 Q-33 作废，保留为记录）",
+      "accessibility": "色盲 ✓ · 对比度 需修 ✗ · aria：每卡复述\"标签 + 值 + 单位 + 脚注\" · keyboard：可聚焦（现状为静态卡）✗",
+      "contract": "组件 自研 StatCard · token 同上 · 缺口 缺\"中止/不完整\"态的统一卡式规则"
+    },
+    {
+      "chart_id": "chart-6",
+      "title": "报告 · 延迟分布",
+      "screen": "RunReport 单次检查报告",
+      "intent": "distribution",
+      "chart_type": "histogram（bar）",
+      "rationale": "要的是\"节点散布在哪个区间、有没有双峰\"，histogram 是唯一直接回答这个的形状；line 会把区间误读成趋势。",
+      "data_shape": "5 个区间桶 × 计数；y 轴整数刻度（minInterval 1）；x 轴从 0 起",
+      "visual_spec": "条宽 48%、顶部圆角 4px、零计数不标数字（现有 formatter 已处理）；**桶色按质量分档（绿/黄/红）——颜色目前是唯一编码，必须补文字或形状**",
+      "interaction": "hover 显示\"区间 + N 个 + 占比 %\" · click 跳节点明细并带上该区间筛选 · 与\"未通过\"KPI 联动",
+      "states": "empty：本次未检查延迟时整卡显示\"本次未检查\"并禁用点击（不得显示空坐标轴）· loading：骨架 · error：取数失败提示条 · single_point：全部落在同一桶时仍画直方图并标注\"分布无参考性（样本 N 个）\" · overflow：n/a（桶数固定）",
+      "responsive": "≥768 高 240 · <768 高 200、x 轴区间标签改为两行缩写 · 策略 simplify（<768 降级随 Q-33 作废，保留为记录）",
+      "accessibility": "色盲 ✗（绿黄红三档为唯一视觉编码，deuteranopia 下黄绿难分）→ 修法：桶内加\"优/良/一般/差\"文字或斜线 pattern · 对比度 ✓ · aria：\"延迟分布，N 个节点在 150 毫秒以内，M 个超过 300\" · keyboard：可切表格",
+      "contract": "组件 自研 Chart · token 桶色现为硬编码十六进制 · 缺口 **缺分档质量的语义色 token（现为 #b7eb8f/#ffe58f/#ffccc7 等裸值）**"
+    },
+    {
+      "chart_id": "chart-7",
+      "title": "报告 · 纯净度分布",
+      "screen": "RunReport 单次检查报告",
+      "intent": "distribution",
+      "chart_type": "histogram（bar）",
+      "rationale": "与 chart-6 同族，但分桶口径是 0–100 分的四档等级；同一套桶色语义必须与延迟分布完全一致，否则用户跨图会误读。",
+      "data_shape": "4 档 × 计数；y 轴整数；x 轴从 0 起",
+      "visual_spec": "复用 chart-6 的模板与桶色（发散有序：低分→高分同向）；**两图的\"绿=好\"必须同值**",
+      "interaction": "hover / click 同 chart-6；点档跳节点明细并带纯净分区间筛选",
+      "states": "empty：本次未检查纯净度时整卡\"本次未检查纯净度\"并禁用（现有 Alert 分支已有，保持）· loading / error / single_point / overflow 同 chart-6",
+      "responsive": "同 chart-6 · 策略 simplify（<768 降级随 Q-33 作废，保留为记录）",
+      "accessibility": "同 chart-6 ✗（颜色唯一编码）· 另需：IP_UNKNOWN 的节点数必须在 foot 说明\"另有 N 个未取到 IP，未计入\"，否则分布会被误读为全量",
+      "contract": "组件 同 chart-6 · token 同上 · 缺口 同上 + 缺\"未计入样本\"的统一说明位"
+    },
+    {
+      "chart_id": "chart-8",
+      "title": "报告 · 同范围对比",
+      "screen": "RunReport 单次检查报告",
+      "intent": "comparison",
+      "chart_type": "diverging bar（成对差值）",
+      "rationale": "对比的本质是\"变好还是变坏、变化多大\"，带方向的差值条比并排两根柱更省视线；但两者量纲不同（毫秒 vs 分 vs %），**绝不允许共用一根轴**，所以按维度分行、各自标注单位。",
+      "data_shape": "3–5 个维度 × 1 个差值（正负都有）；基准为 0 线居中",
+      "visual_spec": "发散配色：变好=绿、变坏=红、无变化=灰；0 基线必须居中且明确画线；每个差值旁直接写\"+12 ms\"，不留图例；**延迟类\"越小越好\"要在文案里写清方向，不能只靠颜色**",
+      "interaction": "hover 显示\"本次值 / 上次值 / 差值\" · click 跳该维度的明细 · 与\"本次未检查\"维度联动置灰",
+      "states": "empty：无同范围记录时整卡显示\"无同范围记录\"（现有文案已定）· loading：骨架 · error：上次数据缺失时只显本次值并标注\"无可比对象\" · single_point：差值为 0 时画短线段 + \"持平\"，不留空 · overflow：维度 >6 时按变化幅度排序取前 6",
+      "responsive": "≥768 高 220 · <768 **改为两列文字表（本次 / 上次 / 变化）**· 策略 table（精度要求高，缩图会丢信息）（<768 降级随 Q-33 作废，保留为记录）",
+      "accessibility": "色盲 ✗（红绿方向）→ 修法：箭头符号 ↑↓ + 文字\"变好/变坏\" · 对比度 ✓ · aria：\"与上次同范围检查相比，平均延迟上升 12 毫秒，AI 全可用数增加 3 个\" · keyboard：可切表格",
+      "contract": "组件 待补（现状是文字 delta，无图形）· token 无 · 缺口 **缺发散对比条组件；现方案若维持纯文字则本图标 N/A 并删除图形化诉求**"
+    },
+    {
+      "chart_id": "chart-9",
+      "title": "趋势 · 多节点延迟",
+      "screen": "TrendsPage 趋势分析",
+      "intent": "trend",
+      "chart_type": "line（多系列 ≤4）",
+      "rationale": "判断\"这个节点稳不稳\"必须把几条线放同一坐标里比形状，small multiples 会失去同时刻对齐；系列数已被限制为 4，正好在多 line 上限内。",
+      "data_shape": "≤4 系列 × 7/14/30 点；x 日期连续；y 毫秒 auto 起点；无目标值",
+      "visual_spec": "线宽 2px；**四条线现在 symbol:none + 仅靠颜色区分，违反\"不得只用颜色\"红线** → 必须每系列不同 symbol（圆/菱/三角/方）+ 末端直接标注节点名（取代图例）；y 轴非零起点要在轴标题写明\",轴起点 X ms\"",
+      "interaction": "hover axis tooltip 一次列出 4 条（含节点全名与数值）· click 线点开节点详情 · 与窗口 Segmented 联动",
+      "states": "empty：未选节点时四图位置统一显示 Empty + \"选择节点开始对比\"（check-5 现状缺，blocker）· loading：骨架 · error：某节点区间内无数据时该系列断开而不是补 0 · single_point：某节点仅 1 天数据 → 画单点不连线（现有实现未处理）· overflow：>4 节点时禁止再加并提示\"最多对比 4 个节点\"（check-18 现状静默丢弃）",
+      "responsive": "≥768 高 280 · 768 以下 **两两拆成两张 2 系列图**或改横向滑动 · <480 策略 swap-chart-type → 改为\"每节点一行 mini sparkline + 当前值\"列表（<768 降级随 Q-33 作废，保留为记录）",
+      "accessibility": "色盲 ✗（#1677ff 与 #722ed1 在部分色觉下相近）→ symbol + 末端标注后可 ✓ · 对比度 ✓ · aria：\"四节点近 14 天延迟对比，A 最稳 120–140 毫秒，B 波动最大\" · keyboard：方向键切换系列（现状不可）✗",
+      "contract": "组件 自研 Chart · token colors 数组硬编码 [primary,success,warning,purple] · 缺口 **缺分类色板 token 与\"series symbol 序列\"规范**"
+    },
+    {
+      "chart_id": "chart-10",
+      "title": "趋势 · 纯净分曲线",
+      "screen": "TrendsPage 趋势分析",
+      "intent": "trend",
+      "chart_type": "line（多系列 ≤4）",
+      "rationale": "与 chart-9 同一比较意图，只是 y 换成 0–100 分；同页两图必须同系列同色同 symbol，否则用户要重读一次图例。",
+      "data_shape": "≤4 系列 × 7/14/30 点；y 固定 0–100（现有 min:0 max:100 ✓ 保持）",
+      "visual_spec": "复用 chart-9 的系列编码；y 轴 0–100 固定，可加 70 分参考线（门槛值，来自全局 gates）并标注\"当前门槛\"",
+      "interaction": "同 chart-9；参考线 hover 显示\"门槛 70 分（可在设置修改）\"",
+      "states": "empty / loading / error / single_point / overflow 同 chart-9；另加：未检查纯净度的日期该点显示为\"未检查\"灰点，不得当作 0 分",
+      "responsive": "同 chart-9 · 策略同上（<768 降级随 Q-33 作废，保留为记录）",
+      "accessibility": "同 chart-9 ✗→ 修 symbol 后 ✓ · aria：\"四节点纯净分曲线，A 稳定在 75 分上下\" · 参考线需 aria 描述",
+      "contract": "组件 同 chart-9 · token --c-primary + gates 动态值 · 缺口 缺\"参考线\"统一样式与标注规范"
+    },
+    {
+      "chart_id": "chart-11",
+      "title": "趋势 · 速度对比",
+      "screen": "TrendsPage 趋势分析",
+      "intent": "comparison",
+      "chart_type": "bar（横向）",
+      "rationale": "类别只有 ≤4 个但**节点名很长**（中文 + emoji + 编号），纵向柱的 x 轴标签必然重叠或斜排；横向 bar 让长类别名占满左侧留白。现状用纵向柱 + 节点名做 x 轴，是选型错误。",
+      "data_shape": "≤4 类 × 1 系列（Mbps）；x 轴从 0 起",
+      "visual_spec": "条宽 14px、右侧圆角；数值直接标条右端；**未测速的节点要画灰色空条 + \"未测速\"，不能消失**（消失会让用户以为漏选）",
+      "interaction": "hover 显示\"节点 + Mbps + 检查时间\" · click 跳节点详情 · 与窗口联动（取窗口内最近一次测速）",
+      "states": "empty：全部未测速时整卡\"本次未测速\" + 去发起检查（带测速勾选）· loading：骨架 · error：端点不可达时显示\"测速端点不可达\"而非 0 · single_point：1 个节点时画单条 · overflow：>4 与选择器上限一致",
+      "responsive": "≥768 高 240 · <768 高 200、条宽 10px、节点名截断 10 字 + tooltip · 策略 simplify（<768 降级随 Q-33 作废，保留为记录）",
+      "accessibility": "色盲 ✓（单色 + 直接标注）· 对比度 ✓ · aria：\"速度对比，A 最快 42 Mbps，B 未测速\" · keyboard：可切表格",
+      "contract": "组件 自研 Chart · token --c-primary · 缺口 缺\"未测速\"的灰条规范"
+    },
+    {
+      "chart_id": "chart-12",
+      "title": "趋势 · 可用性热力图",
+      "screen": "TrendsPage 趋势分析",
+      "intent": "relationship",
+      "chart_type": "heatmap（离散 3 级）",
+      "rationale": "要看的是\"哪天哪个节点坏了\"这种矩阵型散布，热力图是唯一能一屏放下 4 节点 × 30 天的形状；折线图会把三态压成连续值。",
+      "data_shape": "≤4 行（节点）× 7/14/30 列（天）× 3 级离散值（不可用 / 部分可用 / 可用）+ 未检查",
+      "visual_spec": "**三档色 #ffccc7/#ffe58f/#b7eb8f 为裸值且红绿对置，色觉异常下不可分 → 必须换 Okabe-Ito 风安全三色并叠加形状（✓ / ◐ / ✕ / ?）**；必须补图例（现状无任何图例，颜色含义只在 tooltip 里）；单元格间距 3px 白边保留",
+      "interaction": "hover 显示\"节点 + 日期 + 状态 + 三项服务各自结果\" · click 单元格跳该节点该次报告 · 与窗口联动",
+      "states": "empty：未选节点时显示 Empty 引导（check-5）· loading：格骨架 · error：取数失败整图置灰 + 提示条 · single_point：只有 1 天时单列仍画，并标注\"仅 1 天\" · overflow：**现状硬伤——选 30 天时仍只画 days.slice(-14)，与同页其他三图窗口不一致；必须跟随窗口，>30 列时改为按周聚合**",
+      "responsive": "≥768 高 240 · <768 策略 swap-chart-type → 改为\"节点 × 状态计数\"横向堆叠条（4 条），或直接 table 降级 · 精度要求高时选 table（<768 降级随 Q-33 作废，保留为记录）",
+      "accessibility": "色盲 ✗（红绿 + 无图例 + 无形状）→ 修后 ✓ · 对比度 需核（浅pastel 对浅底）· aria：\"14 天可用性热力图，A 节点 12 天可用、2 天不可用\" · keyboard：可切等义表格",
+      "contract": "组件 自研 Chart · token 三档色裸值 · 缺口 **缺 heatmap 图例/visualMap 规范、缺离散状态色 token、缺\"未检查\"第四态样式**"
+    },
+    {
+      "chart_id": "chart-13",
+      "title": "节点详情 · 延迟趋势",
+      "screen": "NodeDrawer 详情抽屉",
+      "intent": "trend",
+      "chart_type": "sparkline（mini line）",
+      "rationale": "抽屉里回答的是\"这个节点自己最近怎么样\"，单系列、空间小、要的是形状不是读数；sparkline + 一个大数字最省注意力。",
+      "data_shape": "1 系列 × ≤30 点；y 毫秒 auto",
+      "visual_spec": "高 240（现状）→ 建议压到 120 并上方放大数字（当前值 + 中位数 + 波动区间）；无图例、无网格线，只留首末刻度；缺失日期断点不连线",
+      "interaction": "hover 显示\"日期 + 毫秒\" · click 跳该次报告 · 不参与全局",
+      "states": "empty：新节点无历史 → \"还没有历史数据，跑一次检查后这里会有曲线\" + 现在检查该节点（Edge 列为缺失）· loading：线骨架 · error：提示条 + 重试 · single_point：单点 + \"仅 1 次记录\" · overflow：>90 天按周聚合",
+      "responsive": "≥768 高 120 · <768 抽屉全屏时高 100、隐藏 y 轴刻度 · 策略 simplify（<768 降级随 Q-33 作废，保留为记录）",
+      "accessibility": "色盲 ✓ · 对比度 ✓ · aria：\"该节点近 14 天延迟曲线，中位 128 毫秒，最高 402 毫秒\" · keyboard：可切表格",
+      "contract": "组件 自研 Chart · token --c-primary · 缺口 缺 sparkline 尺寸档（现与大图共用高度参数）"
+    },
+    {
+      "chart_id": "chart-14",
+      "title": "节点详情 · 纯净度扣分拆解",
+      "screen": "NodeDrawer 详情抽屉",
+      "intent": "comparison",
+      "chart_type": "bar（横向，负向）",
+      "rationale": "要回答\"100 分被扣在哪、各扣多少\"，从 0 向左的负向条最直观；纯文字列表看不出相对大小。",
+      "data_shape": "≤6 个扣分项（机房 ASN / 代理 VPN / Tor / 滥用 / DNSBL / 国家一致性）+ 每项扣分值",
+      "visual_spec": "单色条（不引入\"好坏色\"，扣分本身就是负面信息）；条右端直接标\"−25\"；末尾给合计与最终分；**必须列出全部实际扣分项，缺三项是已知未修复（check-12）**",
+      "interaction": "hover 显示该项数据源与取值时间 · click 跳\"检查端点\"设置 · 不参与全局",
+      "states": "empty：IP_UNKNOWN 时整卡\"未取到出口 IP，无法计算纯净分\" + 重新探测（不得显示 100 或 0）· loading：骨架 · error：某数据源查询被拒时该项显示\"查询不可用\"并说明不计入扣分 · single_point：只有 1 项扣分时仍画条 · overflow：>6 项合并\"其他\"",
+      "responsive": "≥768 高自适应 · <768 一行两项改竖排 · 策略 simplify（<768 降级随 Q-33 作废，保留为记录）",
+      "accessibility": "色盲 ✓ · 对比度 ✓ · aria：\"纯净分 45，扣分为机房 ASN −25、代理标记 −30\" · keyboard：可切列表",
+      "contract": "组件 自研 Chart 或列表 · token --c-text-2 · 缺口 缺\"数据源不可用\"态的行样式"
+    },
+    {
+      "chart_id": "chart-15",
+      "title": "导出服务 · 拉取记录",
+      "screen": "ExportPage 导出服务",
+      "intent": "comparison",
+      "chart_type": "table",
+      "rationale": "这是审计信息（时间 / 客户端 / 来源 IP / 状态码），要的是可精确比对与扫读，画成图只会把 401 藏进色块里；表格是正解，不是降级。",
+      "data_shape": "≤30 天记录 × 5 列；状态码为枚举（200 / 401 / 404）",
+      "visual_spec": "状态码用 Tag：200 绿、401 橙、404 灰；来源 IP 完整显示（局域网地址不算敏感外泄面）；时间列相对显示（\"3 分钟前\"）+ 悬停绝对时间",
+      "interaction": "hover 时间列显示绝对时间 · click 行不跳转（审计只读）· 支持按状态码筛选",
+      "states": "empty：\"还没有客户端拉取过\" + 地址与二维码 · loading：表格骨架 5 行 · error：读不到记录时提示条 + 重试 · single_point：1 条正常显示 · overflow：>100 条分页，每页 20；<768 改卡片",
+      "responsive": "≥768 表格 · <768 卡片列表 · 策略 table（本就是表）（<768 降级随 Q-33 作废，保留为记录）",
+      "accessibility": "色盲 ✗（状态码仅靠 Tag 色）→ Tag 内已有文字，实际 ✓ · 对比度 ✓ · aria：表格 caption \"拉取记录，最近 3 条中 1 条因令牌失效被拒绝\" · keyboard：表格标准",
+      "contract": "组件 AntD Table + Tag · token --c-border/--c-text-2 · 缺口 无"
+    },
+    {
+      "chart_id": "chart-16",
+      "title": "报告 · 地区可用率",
+      "screen": "RunReport 单次检查报告",
+      "intent": "comparison",
+      "chart_type": "bar（分组，双系列）",
+      "rationale": "要同时看\"某地区有多少节点\"和\"其中多少可用\"，两个系列同轴同量纲（都是节点数），分组 bar 直接可比；用饼图会丢掉\"哪个地区最差\"这个结论。",
+      "data_shape": "6–10 地区 × 2 系列（检查数 / 通过数）；x 轴从 0 起",
+      "visual_spec": "两系列：通过=主色实心、检查总数=同色 20% 淡填充（**同色系表达包含关系，不引入第二色相**）；条顶标\"N/M\"合并标签；无图例（标签格式已自解释）",
+      "interaction": "hover 显示\"地区 + 通过 M / 检查 N + 通过率 %\" · click 跳节点管理带地区 + 通过筛选 · 与\"未通过\"KPI 联动",
+      "states": "empty：本次未检查时整卡\"本次未检查\" · loading：骨架 · error：某地区 0 检查时不画该地区（避免误读为全坏）· single_point：1 个地区时画单组 · overflow：>10 地区 Top 8 + 其他",
+      "responsive": "≥768 高 240 · <768 策略 swap-chart-type → 横向 bar（长地区名 + emoji 必须横排）（<768 降级随 Q-33 作废，保留为记录）",
+      "accessibility": "色盲 ✓（同色系 + 合并标签）· 对比度 需核（20% 淡填充对浅底可能 <3:1）→ 提到 30% 或改描边 · aria：\"各地区可用率，香港 12/15 通过，美国 3/8 通过\" · keyboard：可切表格",
+      "contract": "组件 自研 Chart · token --c-primary + alpha · 缺口 缺\"同色系表达包含关系\"的规范条目"
+    }
+  ],
+  "current_defects": [
+    {
+      "chart": "趋势 · 可用性热力图",
+      "issue": "选 30 天时仍只画最近 14 天（代码里写死 days.slice(-14)），而同页另外三张图跟着窗口走 → 同一页两张图横轴长度不一致，用户会以为是数据缺口",
+      "status": "已在原型修复（2026-10-30 · Q-21）",
+      "verification": "heatOption 改 days.forEach 生成列，xLen 随窗口为 14 / 30 / 7，与同页两折线一致；visualMap piecewise 四档 pieces + 高度 240→272 留图例位"
+    },
+    {
+      "chart": "趋势 · 速度对比",
+      "issue": "用纵向柱且把节点全名塞进 x 轴。节点名是「🇭🇰 香港 02 专线 BGP 双向 03」这种长度，标签必然重叠或斜排 → 应改横向条",
+      "status": "已在原型修复（2026-10-30 · Q-21）",
+      "verification": "xAxis type=value / yAxis type=category + shortName 截断 10 字，barWidth 14，borderRadius [0,7,7,0]，label position=right，未测速显示「未测速」"
+    },
+    {
+      "chart": "趋势 · 多节点延迟 / 纯净分",
+      "issue": "四条线 symbol 关闭、只靠颜色与图例区分 → 违反\"不得只用颜色编码系列\"；#1677ff 与 #722ed1 在部分色觉下相近",
+      "status": "已在原型修复（2026-10-30 · Q-21）",
+      "verification": "symbol=SERIES_SYMBOL[i%4] + symbolSize 7 + showSymbol + clip:false + endLabel 系列名 + labelLayout hideOverlap + legend show:false + grid.right 92"
+    },
+    {
+      "chart": "趋势 · 可用性热力图",
+      "issue": "三档色 #ffccc7/#ffe58f/#b7eb8f 是裸十六进制且红绿对置，全图无图例无 visualMap，颜色含义只在悬停提示里 → 不看鼠标就不知道什么颜色算好",
+      "status": "已在原型修复（2026-10-30 · Q-21）",
+      "verification": "heatOption 改 days.forEach 生成列，xLen 随窗口为 14 / 30 / 7，与同页两折线一致；visualMap piecewise 四档 pieces + 高度 240→272 留图例位"
+    },
+    {
+      "chart": "报告 · 延迟分布 / 纯净度分布",
+      "issue": "桶色全为裸十六进制（延迟 6 档 #52c41a/#95de64/#faad14/#ffa940/#ff4d4f/#bfbfbf、纯净 4 档 #52c41a/#95de64/#faad14/#ff4d4f）→ 同一\"中档\"在两图一个是橙一个是黄，跨图会误读；且颜色是唯一编码，无 token 可对齐",
+      "status": "已在原型修复（2026-10-30 · Q-21）",
+      "verification": "两图 bucket 色改用同一 TIER 常量，档位标签带文字（<80 优 / 80–150 良 / 150–250 一般 / 250–400 差 / ≥400 很差 / 超时 无数据）"
+    }
+  ],
+  "palette_strategy": {
+    "categorical": "硬编码 [primary,success,warning,purple] → 需提为 color.chart.cat.1–4 并强制 symbol 序列",
+    "sequential": "single-hue 主色深浅（现状合规）",
+    "diverging": "质量分档裸值 #ffccc7/#ffe58f/#b7eb8f → 需提 token 并叠加形状",
+    "fourth_state": "缺\"未检查\"第四态样式（现会被读成不可用）",
+    "dual_axes": "全项目禁用（现状无双 Y 轴）",
+    "y_axis_zero": "所有 bar/column 必须 zero（现状合规）"
+  },
+  "dashboard_layout": {
+    "reading_path": "F-shape（概览 / 报告）+ 2×2 矩阵（趋势）",
+    "density": "balanced（概览）/ dense（报告）",
+    "grid": "AntD 24 栅格；≥1200 四列 / 768–1200 两列 / <768 单列或卡片化（<768 这档随 Q-33 作废）",
+    "size_tokens_needed": [
+      "chart.sm=120",
+      "chart.md=240",
+      "chart.lg=280"
+    ]
+  },
+  "implementation_recommendation": {
+    "detected_stack": {
+      "framework": "react-18",
+      "ui_library": "antd-5",
+      "existing_chart_libs": [
+        "echarts@5.5.1"
+      ],
+      "data_scale": "medium",
+      "detection_sources": [
+        "03-原型开发/ipcheck-panel.html script 依赖",
+        "01-需求分析/IP节点批量检测方案.md §9 技术栈",
+        "00-项目管理/上下文/flow-web.json.tech_stack"
+      ]
+    },
+    "confidence": "medium（无 package.json 可读，两处一致证据）",
+    "candidates": [
+      {
+        "library": "ECharts 5",
+        "score": 92,
+        "pros": "已装复用零成本 / canvas 扛热力图与 1860 格 / heatmap·参考线·dataZoom 原生 / 中文文档厚",
+        "cons": "完整包体积大（可裁剪至 ~120KB）/ 主题需自写",
+        "bundle_kb_gzip": 0,
+        "installed": true
+      },
+      {
+        "library": "@ant-design/charts (G2Plot)",
+        "score": 64,
+        "pros": "与 antd 同源 token 互通 / 声明式省事",
+        "cons": "双重打包 / heatmap 支持弱 / 需重写现有 11 处",
+        "bundle_kb_gzip": 180,
+        "installed": false
+      },
+      {
+        "library": "Recharts",
+        "score": 30,
+        "pros": "纯 React 心智模型",
+        "cons": "无 heatmap / SVG 渲染在 1860 格会卡 / 需重写",
+        "bundle_kb_gzip": 150,
+        "installed": false
+      }
+    ],
+    "recommended": {
+      "library": "ECharts 5",
+      "rationale": "复用既有依赖避免双重打包；本项目唯一无法用其他库优雅承载的是可用性热力图（1860 格 canvas）与窗口 dataZoom",
+      "install_command": "已安装，无需新增（生产化改 npm 按需引入 echarts/core + 4 个组件）",
+      "bundle_impact": "0KB（已装）；按需裁剪后约 -180KB vs 完整包",
+      "sparkdesign_alignment": "na（本项目不使用 SparkDesign，组件体系为 AntD 5 + 自研 Chart 包装）"
+    },
+    "switch_triggers": [
+      "砍掉热力图且节点规模长期 <20 → 可评估 @ant-design/charts（代价：重做 11 处）",
+      "出现 >10K 点时序 → 保持 ECharts 并开 large/WebGL，不换库",
+      "需要按国家着色的地理图 → 评估 AntV L7 单独引入"
+    ]
+  },
+  "contract_gaps": [
+    {
+      "id": 1,
+      "gap": "图表尺寸无 token（200/240/252/280 散落）",
+      "charts": "11",
+      "fix": "定 chart.sm/md/lg 三档，抽屉 sparkline 用 sm"
+    },
+    {
+      "id": 2,
+      "gap": "分类色板与 symbol 序列未成规范",
+      "charts": "4",
+      "fix": "color.chart.cat.1–4 + 强制 symbol 序列"
+    },
+    {
+      "id": 3,
+      "gap": "质量分档色为裸十六进制且红绿对置",
+      "charts": "3",
+      "fix": "color.chart.quality.1–4 + 必须叠形状或文字"
+    },
+    {
+      "id": 4,
+      "gap": "无统一\"图表空态壳\"组件",
+      "charts": "8",
+      "fix": "ChartEmpty：保留坐标轴 + 居中说明 + CTA"
+    },
+    {
+      "id": 5,
+      "gap": "无\"未检查 / 无数据\"第四态样式",
+      "charts": "4",
+      "fix": "描边空心 + 斜纹，与\"不可用\"区分"
+    },
+    {
+      "id": 6,
+      "gap": "无参考线（门槛线）样式规范",
+      "charts": "2",
+      "fix": "markLine 统一虚线 + 右侧标签 + 可点回设置"
+    },
+    {
+      "id": 7,
+      "gap": "无\"Top N + 其他\"约定",
+      "charts": "3",
+      "fix": ">10 类取 Top 8 + 其他，点击展开"
+    },
+    {
+      "id": 8,
+      "gap": "图例规则不统一（单系列仍显示图例）",
+      "charts": "3",
+      "fix": "≤1 系列关图例；≤5 点优先直接标注"
+    }
+  ],
+  "coverage": {
+    "chart_count": 16,
+    "by_intent": {
+      "trend": 4,
+      "part-of-whole": 1,
+      "distribution": 2,
+      "relationship": 1,
+      "single-value": 2,
+      "comparison": 6
+    },
+    "mobile_degradation": {
+      "_status": "作废（Q-33：支持范围 768–1440，<768 不重排）",
+      "策略 simplify": 10,
+      "swap-chart-type": 3,
+      "table": 3
+    },
+    "a11y_full_pass": 6,
+    "a11y_failed": [
+      "chart-1",
+      "chart-2",
+      "chart-5",
+      "chart-6",
+      "chart-7",
+      "chart-8",
+      "chart-9",
+      "chart-10",
+      "chart-12",
+      "chart-15"
+    ],
+    "a11y_fail_reason": "全部为\"仅靠颜色区分系列或状态\"，与 Q-18 六态形状拍板同源",
+    "sparkdesign_gaps": [
+      "图表尺寸无 token（200/240/252/280 散落）",
+      "分类色板与 symbol 序列未成规范",
+      "质量分档色为裸十六进制且红绿对置",
+      "无统一\"图表空态壳\"组件",
+      "无\"未检查 / 无数据\"第四态样式",
+      "无参考线（门槛线）样式规范",
+      "无\"Top N + 其他\"约定",
+      "图例规则不统一（单系列仍显示图例）"
+    ]
+  },
+  "preview": {
+    "generated": false,
+    "reason": "未生成 AntV mock 预览：本项目已有可点击原型与真实 ECharts 渲染，评审直接看原型即可，外链预览图反而引入失效风险"
+  },
+  "report_file": "02-设计/图表/图表规格.md",
+  "evidence": {
+    "verified_by": "逐行读取原型 ECharts 配置（11 处实例）+ grep 取证",
+    "facts": [
+      "heatOption 使用 days.slice(-14) 而 days 随 range 变化（L2523 区）",
+      "speedOption xAxis data = selectedNodes.map(n => n.name)（L2499 区）",
+      "TrendsPage colors = [C.primary, C.success, C.warning, C.purple]，四系列 symbol: none（L2465 / L2473 / L2486）",
+      "heatColor = [\"#ffccc7\",\"#ffe58f\",\"#b7eb8f\"]，heatOption 无 legend 无 visualMap（L2521-2535）",
+      "latColors / purColors 为裸十六进制数组（L1943 / L1953）",
+      "概览 latencyOption 未覆写 legend，单系列仍显示图例（baseOption L791-796）"
+    ]
+  },
+  "defects_fixed": {
+    "fixed_at": "2026-10-30",
+    "ask": "pitch Ask 3 / PRD Q-21",
+    "in_place": "03-原型开发/ipcheck-panel.html（4545 → 4578 行）",
+    "method": "浏览器内 echarts.getInstanceByDom(dom).getOption() 断言轴类型 / 轴长 / symbol / endLabel / visualMap pieces / grid 值",
+    "not_verified": "768 档已于 2026-10-31 实测无页面级横向溢出（1440 / 1145 / 768 同轮），但没有逐图目测多线图末端标注是否互相挤压或贴出画布；末端标注以 grid.right=92 + labelLayout.hideOverlap 作算术缓解。原 390 档随 Q-33 出支持范围，不再验证",
+    "ripple": "PRD 133 处原型行号锚点重算（anchor_resync.py，39 项符号断言 + 14 项内容断言全过）"
+  },
+  "updated_at": "2026-10-31T02:19:31+08:00",
+  "legend_note": "热力图页面上写死的三档图例（#b7eb8f/#ffe58f/#ffccc7）已删除，统一由 visualMap 四档图例承担",
+  "q33_note": "2026-10-31 拍板 Q-33：面板支持范围 768–1440，低于 768 只出现整页横向滚动。charts[].responsive 与 coverage.mobile_degradation 中的 <768 降级已作废，保留为记录；Desktop 规格不变。768 档无页面级横向溢出已实测，末端标注未逐图目测。"
+}

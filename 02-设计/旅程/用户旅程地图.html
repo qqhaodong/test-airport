@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <title>IPCheck 节点体检台 — User Journey Map</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif; }
+    body { padding: 32px; background: #FAFAF7; color: #1F2937; }
+    .header { margin-bottom: 24px; }
+    .title { font-size: 28px; font-weight: 700; margin-bottom: 8px; }
+    .subtitle { font-size: 14px; color: #6B7280; }
+    .persona-card { display: inline-flex; align-items: center; padding: 12px 20px; background: white; border-radius: 12px; box-shadow: 0 1px 3px rgba(0,0,0,0.08); margin: 16px 0 32px; }
+    .persona-avatar { width: 40px; height: 40px; border-radius: 50%; background: linear-gradient(135deg, #6366F1, #EC4899); margin-right: 12px; display: flex; align-items: center; justify-content: center; color: white; font-weight: 600; }
+    .persona-info { font-size: 13px; }
+    .persona-info b { display: block; font-size: 15px; color: #111827; }
+    .persona-info span { color: #6B7280; }
+    .jtbd { font-style: italic; padding: 12px 16px; background: #FEF3C7; border-left: 4px solid #F59E0B; border-radius: 4px; margin-bottom: 32px; font-size: 14px; }
+    .journey-grid { display: grid; grid-template-columns: 120px repeat(7, 1fr); gap: 1px; background: #E5E7EB; border-radius: 12px; overflow: hidden; }
+    .grid-row { display: contents; }
+    .row-label, .stage-cell { background: white; padding: 14px 12px; font-size: 12px; }
+    .row-label { background: #F3F4F6; font-weight: 600; color: #4B5563; display: flex; align-items: center; }
+    .stage-header { background: #1F2937; color: white; padding: 16px 12px; font-size: 13px; font-weight: 600; text-align: center; }
+    .stage-header .emoji { font-size: 24px; display: block; margin-bottom: 4px; }
+    .stage-cell ul { list-style: none; }
+    .stage-cell li { padding: 4px 0; line-height: 1.4; }
+    .stage-cell li:before { content: "·"; color: #9CA3AF; margin-right: 6px; }
+    .emotion-cell { font-size: 28px; text-align: center; padding: 16px; }
+    .pain-bar { height: 4px; background: linear-gradient(to right, #10B981, #F59E0B, #EF4444); border-radius: 2px; margin-top: 8px; }
+    .pain-indicator { height: 8px; margin-top: 4px; display: flex; gap: 2px; }
+    .pain-indicator span { flex: 1; height: 100%; background: #E5E7EB; border-radius: 1px; }
+    .pain-indicator span.active { background: currentColor; }
+    .key-moment-badge { display: inline-block; padding: 2px 6px; border-radius: 4px; font-size: 10px; font-weight: 600; margin-top: 4px; }
+    .key-moment-badge.truth { background: #EFF6FF; color: #2563EB; }
+    .key-moment-badge.dropout { background: #FEE2E2; color: #DC2626; }
+    .key-moment-badge.delight { background: #D1FAE5; color: #059669; }
+    .key-moment-badge.recovery { background: #FEF3C7; color: #D97706; }
+    .opportunity { background: #ECFDF5; padding: 6px 8px; border-radius: 4px; font-size: 11px; color: #047857; margin: 3px 0; }
+    .quote { font-style: italic; color: #4B5563; padding: 6px 8px; background: #F9FAFB; border-left: 3px solid #D1D5DB; font-size: 11px; margin: 3px 0; }
+    .curve-section { margin-top: 32px; padding: 24px; background: white; border-radius: 12px; box-shadow: 0 1px 3px rgba(0,0,0,0.08); }
+    .curve-title { font-size: 16px; font-weight: 600; margin-bottom: 16px; }
+    .curve-svg { width: 100%; height: 120px; }
+    .footer { margin-top: 24px; text-align: center; color: #9CA3AF; font-size: 11px; }
+    @media print { body { padding: 16px; } .journey-grid { page-break-inside: avoid; } }
+    .toolbar { position: fixed; top: 16px; right: 16px; display: flex; gap: 8px; }
+    .toolbar button { padding: 8px 16px; background: #1F2937; color: white; border: none; border-radius: 6px; cursor: pointer; font-size: 13px; }
+    .toolbar button:hover { background: #374151; }
+    /* 以下为 Journey Skill 红线要求新增：假设性红章 + 无一手语料提示行 */
+    .hypothesis { padding: 14px 16px; background: #FEF2F2; border-left: 4px solid #EF4444; border-radius: 4px; margin-bottom: 24px; font-size: 13px; color: #991B1B; line-height: 1.6; }
+    .hypothesis b { display: inline-block; padding: 1px 8px; border: 2px solid #EF4444; border-radius: 4px; font-size: 11px; letter-spacing: .06em; margin-right: 8px; }
+    .empty-note { grid-column: 2 / -1; background: white; padding: 14px 12px; font-size: 12px; color: #9CA3AF; font-style: italic; }
+    .evidence { font-size: 11px; color: #6B7280; }
+    .curve-legend { font-size: 11px; color: #6B7280; margin-top: 8px; }
+  </style>
+</head>
+<body>
+  <div class="toolbar">
+    <button onclick="window.print()">打印 / PDF</button>
+  </div>
+
+  <div class="header">
+    <div class="title">IPCheck 节点体检台 — User Journey Map</div>
+    <div class="subtitle">生成时间: 2026-10-30T20:57:39+08:00 · 数据源: brief + scope + prd + check(30) + qa(12) + retro(6) · 类型: end-to-end · 7 stage · 19 项拍板已并入</div>
+  </div>
+
+  <div class="hypothesis"><b>假设性旅程</b>本项目未跑 Probe / Signal，<strong>零一手用户语料</strong>。persona 与 JTBD 在 PRD §3 标注为「推断」；各 stage 的痛点与 pain_level 全部挂在可核验的内部证据上（设计走查 check-N、验收 qa-N、PRD §2.2 workaround、本轮 D-01…D-19 拍板），属工程与走查证据，<strong>不是用户声音</strong>。曲线需真机与自用两周后回校。</div>
+
+  <div class="persona-card">
+    <div class="persona-avatar">老</div>
+    <div class="persona-info">
+      <b>老周（Primary · PRD 标注为推断）</b>
+      <span>35 岁后端工程师，自管 mihomo 订阅，主力机 macOS，手上 49 个节点，不会为体检换命令行</span>
+    </div>
+  </div>
+
+  <div class="jtbd">当一个节点看起来延迟很低但服务打不开时，老周想一次性知道每个出口的真实可用性和风控程度，从而固定少数几个真正能用的节点做主力。<br><span style="font-style:normal;font-size:12px;color:#92400E">次要 persona 小林（5 人工作室出口负责人）驱动 stage 6 的分发服务；因 D-05 选择自用收敛，其权重下调，但 REQ-015 仍为 P1。</span></div>
+
+  <div class="journey-grid" style="grid-template-columns: 120px repeat(7, 1fr);">
+    <div class="row-label"></div>
+    <div class="stage-header"><span class="emoji">👀</span>听说与获取</div><div class="stage-header"><span class="emoji">📥</span>安装与首启</div><div class="stage-header"><span class="emoji">📦</span>导入订阅</div><div class="stage-header"><span class="emoji">⏱</span>首次检查</div><div class="stage-header"><span class="emoji">🎯</span>看结论与自证</div><div class="stage-header"><span class="emoji">🚚</span>换主力与导出</div><div class="stage-header"><span class="emoji">🔁</span>长期依赖</div>
+    <div class="row-label">用户目标</div><div class="stage-cell">确认有没有工具能直接告诉我哪个节点真能用</div><div class="stage-cell">双击装好，打开就能看到面板，不要终端</div><div class="stage-cell">把订阅变成一份可检测的节点清单</div><div class="stage-cell">一次跑完，别再让我手动试节点</div><div class="stage-cell">相信这份结论，并知道它为什么成立</div><div class="stage-cell">把结论变成客户端里立刻能用的配置</div><div class="stage-cell">不用惦记它，节点坏了能自己告诉我</div>
+    <div class="row-label">用户行动</div><div class="stage-cell"><ul><li>在机场面板与群里问一句</li><li>搜「节点 测速 AI 可用性」</li><li>对比继续手动试的时间成本</li><li>决定装一个体检台</li></ul></div><div class="stage-cell"><ul><li>下载 .dmg 并拖入 Applications</li><li>首次双击打开</li><li>等本地服务健康检查通过</li><li>在侧栏底部确认内核版本</li></ul></div><div class="stage-cell"><ul><li>打开导入弹窗</li><li>选订阅链接 / 本地 YAML / 粘贴</li><li>确认解析结果</li><li>看到按订阅分组的节点</li></ul></div><div class="stage-cell"><ul><li>点右下角悬浮「新建检查」</li><li>选范围与检查项</li><li>提交并盯进度</li><li>可能中途中止</li></ul></div><div class="stage-cell"><ul><li>看 Top 3 与评分拆解</li><li>下钻节点详情四个 Tab</li><li>核对状态码与采样次数</li><li>对不确信的节点重测一次</li></ul></div><div class="stage-cell"><ul><li>用快选预设圈节点</li><li>点校验</li><li>复制或下载 / 另存为</li><li>或启动分发服务把地址给同事</li></ul></div><div class="stage-cell"><ul><li>设定时任务与订阅更新频率</li><li>看出口 IP 漂移告警</li><li>查趋势判断节点稳不稳</li><li>接受版本更新</li></ul></div>
+    <div class="row-label">触点</div><div class="stage-cell"><ul><li>机场自带面板</li><li>社群 / 群聊</li><li>搜索引擎</li><li>本产品的 README（尚不存在）</li></ul></div><div class="stage-cell"><ul><li>macOS Gatekeeper 弹窗</li><li>启动加载页（原型不存在，本轮新增）</li><li>后端错误页（本轮新增）</li><li>菜单栏托盘图标</li></ul></div><div class="stage-cell"><ul><li>设置 · 订阅管理（导入入口）</li><li>SubscriptionModal 三 Tab（原型 :1448）</li><li>节点管理分组落地（:1018）</li></ul></div><div class="stage-cell"><ul><li>全局悬浮按钮（:295 .global-fab）</li><li>新建检查弹窗（:3752）</li><li>检查任务运行卡与日志（:2294）</li><li>顶栏引擎状态 + 托盘状态行</li></ul></div><div class="stage-cell"><ul><li>节点推荐页（:2527）</li><li>检查报告八维度（:1927）</li><li>节点详情抽屉（:1329）</li><li>概览四服务卡（:825）</li></ul></div><div class="stage-cell"><ul><li>配置导出三 Tab（:2685 / :3052 / :3212）</li><li>双栏节点选择（:2874）</li><li>订阅地址与二维码</li><li>客户端订阅填入界面</li></ul></div><div class="stage-cell"><ul><li>设置 · 定时任务（:3293）</li><li>设置 · 订阅管理</li><li>节点表「已漂移」标记</li><li>趋势分析（:2405）</li><li>托盘「检查更新」</li></ul></div>
+    <div class="row-label">用户心声</div><div class="stage-cell"><ul><li>「延迟低不等于能用，我不想再一个个试了」</li><li>「这工具还得我自己装、自己签名？」</li></ul></div><div class="stage-cell"><ul><li>「为什么说无法验证开发者？是不是有毒」</li><li>「转圈二十秒了，是死在里面了吗」</li></ul></div><div class="stage-cell"><ul><li>「49 个都在，说明解析对了」</li><li>「我的密码会不会被传到哪儿去」</li></ul></div><div class="stage-cell"><ul><li>「要跑多久？会不会很费流量」</li><li>「卡在 63% 是断了吗」</li><li>「我可以先去干别的吗」</li></ul></div><div class="stage-cell"><ul><li>「原来这三个 HK 是区域受限，不是坏了」</li><li>「扣分扣在哪看得见的，我就敢信」</li></ul></div><div class="stage-cell"><ul><li>「校验通过是不是就真能用」</li><li>「令牌给同事会不会泄露」</li><li>「端口变了同事怎么知道」</li></ul></div><div class="stage-cell"><ul><li>「它自己会跑吗，机器睡眠了怎么办」</li><li>「IP 换了我要重新测吗」</li><li>「更新会不会把订阅和历史弄丢」</li></ul></div>
+    <div class="row-label">情绪 · 痛点强度</div><div class="stage-cell emotion-cell">🙂<div class="pain-indicator" style="color:#34D399"><span class="active"></span><span class="active"></span><span class=""></span><span class=""></span><span class=""></span></div></div><div class="stage-cell emotion-cell">😞<div class="pain-indicator" style="color:#F97316"><span class="active"></span><span class="active"></span><span class="active"></span><span class="active"></span><span class=""></span></div><span class="key-moment-badge dropout">流失风险</span></div><div class="stage-cell emotion-cell">🙂<div class="pain-indicator" style="color:#34D399"><span class="active"></span><span class="active"></span><span class=""></span><span class=""></span><span class=""></span></div><span class="key-moment-badge recovery">体验回升</span></div><div class="stage-cell emotion-cell">😞<div class="pain-indicator" style="color:#F97316"><span class="active"></span><span class="active"></span><span class="active"></span><span class="active"></span><span class=""></span></div><span class="key-moment-badge dropout">流失风险</span></div><div class="stage-cell emotion-cell">😊<div class="pain-indicator" style="color:#10B981"><span class="active"></span><span class=""></span><span class=""></span><span class=""></span><span class=""></span></div><span class="key-moment-badge truth">关键时刻</span><span class="key-moment-badge delight">满意峰值</span></div><div class="stage-cell emotion-cell">😕<div class="pain-indicator" style="color:#F59E0B"><span class="active"></span><span class="active"></span><span class="active"></span><span class=""></span><span class=""></span></div><span class="key-moment-badge dropout">流失风险</span></div><div class="stage-cell emotion-cell">😕<div class="pain-indicator" style="color:#F59E0B"><span class="active"></span><span class="active"></span><span class="active"></span><span class=""></span><span class=""></span></div></div>
+    <div class="row-label">痛点（含证据）</div><div class="stage-cell"><ul><li>本 stage 无一手调研，persona 在 PRD §3 明确标注为「推断」</li><li>无对外分发渠道（D-05 自用收敛 + D-18 不签名），别人拿不到也装不上</li></ul><p class="evidence">证据：PRD §2.2 workaround / §3（标推断）/ D-05 D-18</p></div><div class="stage-cell"><ul><li>D-18 不签名 → Gatekeeper 每次重新下载都拦，E-1 文案本轮才补</li><li>REQ-019 的启动 / 错误 / 托盘三屏在原型中完全不存在</li><li>check-6 全站无加载态，启动态只能白屏</li><li>REQ-003 内核 sha256 校验失败无界面反馈（E-3 本轮补）</li></ul><p class="evidence">证据：D-18 / REQ-019 / check-6 / E-1 E-2 E-3</p></div><div class="stage-cell"><ul><li>check-14 已修复：导入生成节点并跳转，不再只弹 toast</li><li>REQ-001 缺字段的 INVALID 原因展示仍待实现</li><li>URL token 脱敏目前只在原型层（maskUrl :474）</li></ul><p class="evidence">证据：check-14 已修复 / REQ-001 / REQ-023</p></div><div class="stage-cell"><ul><li>check-6 / qa-6 全站无加载、错误、SSE 断线态</li><li>check-28 任务卡缺排队位置、当前节点、预计剩余</li><li>check-27 运行模拟与所选范围、检查项脱节</li><li>全量测速约 540MB 的流量顾虑（PRD §3.6）</li><li>D-02 关窗常驻已定，但托盘状态行要承载「正在检查 37%」</li></ul><p class="evidence">证据：check-6 qa-6 check-27 check-28 / PRD §3.6 / D-02 REQ-023</p></div><div class="stage-cell"><ul><li>check-12 纯净度拆解缺 Tor / 滥用 / 国家一致性三项</li><li>check-13 未测速权重回填只有文案没有实现</li><li>check-3 候选第 4 名起徽标不可见</li><li>D-11 不设度量 → 判定一致率永远不会被验证，关键假设悬空</li></ul><p class="evidence">证据：check-12 check-13 check-3 / D-08 D-11 / PRD §4.3 关键假设</p></div><div class="stage-cell"><ul><li>check-16 proxies-only 仍输出 mixed-port / mode，合并会覆盖用户配置</li><li>check-26 导出固定 mixed-port 7890 且无冲突提示</li><li>D-15 端口自动顺延 → 已分发地址静默失效，须新增「订阅地址已变更」告警</li><li>check-7 已修复：凭据警告随开关即时变化</li></ul><p class="evidence">证据：check-16 check-26 check-7 / D-15 / REQ-022</p></div><div class="stage-cell"><ul><li>check-10 定时「立即执行」忽略任务自身范围</li><li>check-15 不支持自定义 cron 与表达式校验</li><li>check-23 启用后「下次运行」写死明天 09:00</li><li>check-25 历史运行统计与实际条数不一致</li><li>D-16 改本机时区 → 面板须显示实际时区与下次时间</li></ul><p class="evidence">证据：check-10 check-15 check-23 check-25 / D-16</p></div>
+    <div class="row-label">用户原话</div>
+    <div class="empty-note">暂无一手用户原话——未跑 Probe（建议 5–8 人深访补充）；本行留空，不按推断伪造引语。</div>
+    <div class="row-label">设计机会</div><div class="stage-cell"><div class="opportunity">💡 若将来给同事用，需要一份「为什么可信」的说明，与 E-1 失败态文案同源</div></div><div class="stage-cell"><div class="opportunity">💡 启动页显示「本地服务 → 内核校验 → 面板就绪」三段进度</div><div class="opportunity">💡 错误页固定四段：标题 / 原因 / 下一步 / 日志入口</div></div><div class="stage-cell"><div class="opportunity">💡 导入成功后不跳页，改为在整窗遮罩内推进到第 2 步（REQ-023 第 1 步 · Q-30）</div></div><div class="stage-cell"><div class="opportunity">💡 开跑前显示「共 49 个 · 预计 2–3 分钟 · 额外流量约 0 MB」（REQ-023 第 2 步）</div><div class="opportunity">💡 跑完自动跳转节点推荐（第 3 步）</div><div class="opportunity">💡 进度区 aria-live 播报第 N / 共 M</div></div><div class="stage-cell"><div class="opportunity">💡 六态 + 未检查各配专属图标（D-08），色觉异常也能读</div><div class="opportunity">💡 「重新检查该节点」就近入口，结论可自证</div></div><div class="stage-cell"><div class="opportunity">💡 顺延后一键复制新地址；已选顺序与 YAML proxies 顺序一致（原型实测 17=17）</div><div class="opportunity">💡 导出默认占位凭据，关闭时二次警告（REQ-022）</div></div><div class="stage-cell"><div class="opportunity">💡 漂移标记在报告未通过维度可筛出</div><div class="opportunity">💡 下次运行按 cron 实算并标注时区；错过执行合并为一次并记入历史</div></div>
+  </div>
+
+  <div class="curve-section">
+    <div class="curve-title">📈 情感曲线（Pain Level over Journey · 1 最佳 → 5 最差）</div>
+    <svg class="curve-svg" viewBox="0 0 1200 120" preserveAspectRatio="none">
+      <line x1="0" y1="20" x2="1200" y2="20" stroke="#E5E7EB" stroke-dasharray="2" />
+      <line x1="0" y1="60" x2="1200" y2="60" stroke="#E5E7EB" stroke-dasharray="2" />
+      <line x1="0" y1="100" x2="1200" y2="100" stroke="#E5E7EB" stroke-dasharray="2" />
+      <polyline points="0,35 200,85 400,35 600,85 800,10 1000,60 1200,60" fill="none" stroke="#6366F1" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" />
+      <circle cx="0" cy="35" r="6" fill="#34D399" stroke="white" stroke-width="2" /><circle cx="200" cy="85" r="6" fill="#F97316" stroke="white" stroke-width="2" /><circle cx="400" cy="35" r="6" fill="#34D399" stroke="white" stroke-width="2" /><circle cx="600" cy="85" r="6" fill="#F97316" stroke="white" stroke-width="2" /><circle cx="800" cy="10" r="6" fill="#10B981" stroke="white" stroke-width="2" /><circle cx="1000" cy="60" r="6" fill="#F59E0B" stroke="white" stroke-width="2" /><circle cx="1200" cy="60" r="6" fill="#F59E0B" stroke="white" stroke-width="2" />
+    </svg>
+    <div class="curve-legend">pain_level：听说与获取 2 · 安装与首启 4 · 导入订阅 2 · 首次检查 4 · 看结论与自证 1 · 换主力与导出 3 · 长期依赖 3 ｜ 曲线在 stage 2 与 stage 4 两次跌到 4，中间 stage 3 因 check-14 已修复而回升；stage 5 是唯一满意峰值，也是关键假设的兑现点——但它前面（stage 4 的等待）和后面（stage 6 的导出口径）都是断点。</div>
+  </div>
+
+  <div class="footer">
+    Generated by SparkSkillsHub Journey Skill · Persona: 老周 · 7 stages
+  </div>
+</body>
+</html>

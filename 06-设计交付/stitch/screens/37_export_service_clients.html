@@ -1,0 +1,242 @@
+<!DOCTYPE html>
+<html class="h-full" lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta content="width=device-width, initial-scale=1.0" name="viewport">
+  <title>IPCheck - 导出服务 · 客户端接入</title>
+  <link href="https://fonts.googleapis.com" rel="preconnect">
+  <link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            surface: "#f5f5f7",
+            "surface-container-lowest": "#ffffff",
+            "surface-container-low": "#f0f0f4",
+            "surface-container": "#e8e8ed",
+            "surface-container-high": "#e1e1e6",
+            "surface-container-highest": "#d8d8de",
+            "on-surface": "#1d1d1f",
+            "on-surface-variant": "#6e6e73",
+            "outline-variant": "rgba(60, 60, 67, 0.14)",
+            primary: "#0071e3",
+            "primary-container": "#e1f0ff",
+            "on-primary": "#ffffff",
+            success: "#28cd41",
+            warning: "#ff9500",
+            danger: "#ff3b30",
+          },
+          fontFamily: {
+            sans: ["Inter", "-apple-system", "BlinkMacSystemFont", "PingFang SC", "sans-serif"],
+            mono: ["JetBrains Mono", "SF Mono", "monospace"],
+          }
+        }
+      }
+    };
+  </script>
+  <style>
+    body { font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", "PingFang SC", sans-serif; }
+    .mono { font-family: "JetBrains Mono", "SF Mono", monospace; }
+    .squircle { border-radius: 12px; }
+  </style>
+</head>
+<body class="bg-surface text-on-surface h-full flex flex-col overflow-hidden select-none antialiased">
+  <!-- macOS Standard 46px Clean Titlebar -->
+  <header class="h-[46px] bg-white/80 backdrop-blur-md border-b border-outline-variant flex items-center justify-between px-4 shrink-0 z-30">
+    <div class="flex items-center gap-3">
+      <div class="flex items-center gap-2 pr-1">
+        <span class="w-3 h-3 rounded-full bg-[#ff5f56] border border-[#e0443e] inline-block"></span>
+        <span class="w-3 h-3 rounded-full bg-[#ffbd2e] border border-[#dea123] inline-block"></span>
+        <span class="w-3 h-3 rounded-full bg-[#27c93f] border border-[#1aab29] inline-block"></span>
+      </div>
+      <div class="h-4 w-[1px] bg-outline-variant"></div>
+      <h1 class="text-[13px] font-semibold text-on-surface tracking-tight">导出服务 · 客户端接入</h1>
+    </div>
+    
+    <div class="flex items-center gap-2">
+      
+    </div>
+  </header>
+
+  <div class="flex-1 flex overflow-hidden">
+    <!-- Sidebar -->
+    <aside class="w-56 bg-surface-container-low/70 backdrop-blur-xl border-r border-outline-variant flex flex-col justify-between p-3 shrink-0">
+      <div class="flex flex-col gap-5">
+        <div class="flex items-center gap-2.5 px-2 pt-1">
+          <div class="w-6 h-6 rounded-md bg-primary flex items-center justify-center text-white shadow-xs">
+            <span class="material-symbols-outlined text-[15px]">hub</span>
+          </div>
+          <span class="font-bold text-xs tracking-tight text-on-surface">IPCheck 体检台</span>
+        </div>
+        <nav class="flex flex-col gap-1">
+          
+            <a class="text-on-surface-variant font-body-default hover:bg-surface-container-high hover:text-on-surface rounded-lg flex items-center gap-2.5 px-3 py-1.5 transition-colors" href="#">
+              <span class="material-symbols-outlined text-[18px]">dashboard</span>
+              <span class="text-body-medium font-body-medium">概览</span>
+            </a>
+
+            <a class="text-on-surface-variant font-body-default hover:bg-surface-container-high hover:text-on-surface rounded-lg flex items-center gap-2.5 px-3 py-1.5 transition-colors" href="#">
+              <span class="material-symbols-outlined text-[18px]">lan</span>
+              <span class="text-body-medium font-body-medium">节点管理</span>
+            </a>
+
+            <a class="text-on-surface-variant font-body-default hover:bg-surface-container-high hover:text-on-surface rounded-lg flex items-center gap-2.5 px-3 py-1.5 transition-colors" href="#">
+              <span class="material-symbols-outlined text-[18px]">history</span>
+              <span class="text-body-medium font-body-medium">检查任务</span>
+            </a>
+
+            <a class="text-on-surface-variant font-body-default hover:bg-surface-container-high hover:text-on-surface rounded-lg flex items-center gap-2.5 px-3 py-1.5 transition-colors" href="#">
+              <span class="material-symbols-outlined text-[18px]">trending_up</span>
+              <span class="text-body-medium font-body-medium">趋势分析</span>
+            </a>
+
+            <a class="text-on-surface-variant font-body-default hover:bg-surface-container-high hover:text-on-surface rounded-lg flex items-center gap-2.5 px-3 py-1.5 transition-colors" href="#">
+              <span class="material-symbols-outlined text-[18px]">stars</span>
+              <span class="text-body-medium font-body-medium">节点推荐</span>
+            </a>
+
+            <a class="bg-surface-container-highest text-primary font-headline-sm rounded-lg flex items-center justify-between px-3 py-1.5 transition-all shadow-xs" href="#">
+              <div class="flex items-center gap-2.5">
+                <span class="material-symbols-outlined text-[18px]" style="font-variation-settings: 'FILL' 1;">ios_share</span>
+                <span class="text-body-medium font-body-medium font-medium">配置导出</span>
+              </div>
+              <span class="w-1.5 h-1.5 rounded-full bg-primary"></span>
+            </a>
+
+            <a class="text-on-surface-variant font-body-default hover:bg-surface-container-high hover:text-on-surface rounded-lg flex items-center gap-2.5 px-3 py-1.5 transition-colors" href="#">
+              <span class="material-symbols-outlined text-[18px]">settings</span>
+              <span class="text-body-medium font-body-medium">设置</span>
+            </a>
+        </nav>
+      </div>
+
+      <div class="p-2.5 bg-surface-container-lowest/80 rounded-xl border border-outline-variant/60 flex items-center justify-between text-xs shadow-xs">
+        <div class="flex items-center gap-2">
+          <span class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
+          <span class="text-[11px] font-medium text-on-surface">内核运行中</span>
+        </div>
+        <span class="text-[10px] text-on-surface-variant mono">v1.19.2</span>
+      </div>
+    </aside>
+
+    <!-- Main Content Area -->
+            <main class="flex-1 bg-surface overflow-y-auto p-6 relative">
+      <div class="flex flex-col gap-4 max-w-[1180px] mx-auto">
+
+        <div class="flex items-end justify-between">
+          <div class="flex flex-col gap-1">
+            <h2 class="text-[15px] font-bold tracking-tight text-on-surface">客户端接入</h2>
+            <p class="text-[11px] text-on-surface-variant leading-relaxed">按客户端给出对应步骤与配置示例；本区只读，示例中的地址随订阅地址实时联动。</p>
+          </div>
+          <div class="px-3 py-1.5 rounded-lg text-[10px] bg-white border border-outline-variant text-on-surface">复制订阅地址</div>
+        </div>
+
+        <div class="bg-white rounded-xl border border-outline-variant p-4 flex flex-col gap-3">
+          <div class="flex items-center justify-between">
+            <span class="text-[12px] font-bold text-on-surface">接入指引</span>
+            <div class="inline-flex items-center gap-0.5 p-0.5 rounded-lg bg-surface-container-high">
+              <span class="px-2.5 py-1 rounded-md bg-primary text-white text-[10px] font-semibold">Clash Verge</span>
+              <span class="px-2.5 py-1 rounded-md text-[10px] text-on-surface-variant">Stash</span>
+              <span class="px-2.5 py-1 rounded-md text-[10px] text-on-surface-variant">Shadowrocket</span>
+            </div>
+          </div>
+          <div class="flex gap-4 items-start">
+            <div class="w-[400px] shrink-0 flex flex-col gap-2">
+              <div class="flex items-start gap-2">
+                <span class="w-4 h-4 rounded-full bg-primary/10 text-primary text-[9px] font-bold flex items-center justify-center shrink-0 mt-px">1</span>
+                <span class="text-[11px] text-on-surface leading-relaxed">打开客户端订阅页，选择「从 URL 导入」</span>
+              </div>
+              <div class="flex items-start gap-2">
+                <span class="w-4 h-4 rounded-full bg-primary/10 text-primary text-[9px] font-bold flex items-center justify-center shrink-0 mt-px">2</span>
+                <span class="text-[11px] text-on-surface leading-relaxed">粘贴上方订阅地址，令牌已包含在路径中</span>
+              </div>
+              <div class="flex items-start gap-2">
+                <span class="w-4 h-4 rounded-full bg-primary/10 text-primary text-[9px] font-bold flex items-center justify-center shrink-0 mt-px">3</span>
+                <span class="text-[11px] text-on-surface leading-relaxed">保存后手动更新一次订阅，确认节点数为 14</span>
+              </div>
+              <div class="mt-1 px-2.5 py-2 rounded-lg bg-primary/5 border border-primary/20 text-[10px] text-on-surface leading-relaxed">保存后首次更新会拉取 14 个已选节点；此后客户端按 interval 自动同步。</div>
+            </div>
+            <div class="flex-1 min-w-0 flex flex-col gap-2">
+              <span class="text-[10px] font-semibold text-on-surface-variant">配置示例 · proxy-providers</span>
+            <div class="rounded-lg bg-surface-container-low/70 border border-outline-variant p-2.5 mono text-[9px] leading-relaxed text-on-surface-variant">
+              <div>proxy-providers:</div>
+              <div>&nbsp;&nbsp;ipcheck:</div>
+              <div>&nbsp;&nbsp;&nbsp;&nbsp;type: http</div>
+              <div>&nbsp;&nbsp;&nbsp;&nbsp;url: "http://127.0.0.1:18080/sub/clash?token=••••"</div>
+              <div>&nbsp;&nbsp;&nbsp;&nbsp;interval: 3600</div>
+              <div>&nbsp;&nbsp;&nbsp;&nbsp;path: ./providers/ipcheck.yaml</div>
+              <div>&nbsp;&nbsp;&nbsp;&nbsp;health-check:</div>
+              <div>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;enable: true</div>
+            </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="bg-white rounded-xl border border-outline-variant p-4 flex flex-col gap-3">
+          <span class="text-[12px] font-bold text-on-surface">常见问题</span>
+          <div class="grid grid-cols-3 gap-4">
+                <div class="flex gap-2">
+                  <span class="material-symbols-outlined text-[13px] text-on-surface-variant/70 shrink-0 mt-px">help</span>
+                  <div class="flex flex-col gap-0.5 min-w-0">
+                    <span class="text-[10px] font-semibold text-on-surface">更新后节点数为 0</span>
+                    <span class="text-[10px] text-on-surface-variant leading-relaxed">确认订阅地址末尾的令牌完整，未被聊天工具截断。</span>
+                  </div>
+                </div>
+                <div class="flex gap-2">
+                  <span class="material-symbols-outlined text-[13px] text-on-surface-variant/70 shrink-0 mt-px">help</span>
+                  <div class="flex flex-col gap-0.5 min-w-0">
+                    <span class="text-[10px] font-semibold text-on-surface">提示 401 Unauthorized</span>
+                    <span class="text-[10px] text-on-surface-variant leading-relaxed">令牌已被重置，用最新地址重新粘贴一次。</span>
+                  </div>
+                </div>
+                <div class="flex gap-2">
+                  <span class="material-symbols-outlined text-[13px] text-on-surface-variant/70 shrink-0 mt-px">help</span>
+                  <div class="flex flex-col gap-0.5 min-w-0">
+                    <span class="text-[10px] font-semibold text-on-surface">局域网设备拉不到</span>
+                    <span class="text-[10px] text-on-surface-variant leading-relaxed">在「设置 · 安全」开启局域网访问，地址会变为本机局域网 IP。</span>
+                  </div>
+                </div>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-3 gap-3">
+          <div class="bg-white rounded-xl border border-outline-variant p-3.5 flex flex-col gap-1.5">
+            <div class="flex items-center justify-between">
+              <span class="text-[11px] font-semibold text-on-surface">Clash Verge</span>
+              <span class="material-symbols-outlined text-[13px] text-on-surface-variant/60">arrow_outward</span>
+            </div>
+            <span class="text-[10px] text-on-surface-variant leading-relaxed">订阅页 → 新建 → 类型选 Remote，粘贴地址保存。</span>
+            <span class="text-[9px] text-on-surface-variant/70 leading-relaxed">v1.6.0 起支持 proxy-providers 自动更新</span>
+          </div>
+          <div class="bg-white rounded-xl border border-outline-variant p-3.5 flex flex-col gap-1.5">
+            <div class="flex items-center justify-between">
+              <span class="text-[11px] font-semibold text-on-surface">Stash</span>
+              <span class="material-symbols-outlined text-[13px] text-on-surface-variant/60">arrow_outward</span>
+            </div>
+            <span class="text-[10px] text-on-surface-variant leading-relaxed">配置 → 下载 → 从 URL 下载，保存为订阅配置。</span>
+            <span class="text-[9px] text-on-surface-variant/70 leading-relaxed">适合 iOS / macOS 双端，更新间隔按配置执行</span>
+          </div>
+          <div class="bg-white rounded-xl border border-outline-variant p-3.5 flex flex-col gap-1.5">
+            <div class="flex items-center justify-between">
+              <span class="text-[11px] font-semibold text-on-surface">Shadowrocket</span>
+              <span class="material-symbols-outlined text-[13px] text-on-surface-variant/60">arrow_outward</span>
+            </div>
+            <span class="text-[10px] text-on-surface-variant leading-relaxed">首页 → 添加 → 类型 Subscribe，粘贴地址完成。</span>
+            <span class="text-[9px] text-on-surface-variant/70 leading-relaxed">拉取后需手动点一次「更新」，节点才会刷新</span>
+          </div>
+        </div>
+
+        <div class="rounded-xl border border-outline-variant bg-surface-container-low/40 px-3.5 py-2.5 flex items-center gap-2">
+          <span class="material-symbols-outlined text-[15px] text-on-surface-variant">lock</span>
+          <span class="text-[10px] text-on-surface-variant leading-relaxed">令牌写在订阅地址的路径里，请勿截图外发；重置令牌或端口顺延后，客户端需重新填入新地址。</span>
+        </div>
+
+      </div>
+    </main>
+  </div>
+</body>
+</html>

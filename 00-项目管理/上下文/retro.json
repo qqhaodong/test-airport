@@ -1,0 +1,401 @@
+{
+  "skill": "retro",
+  "generated_at": "2026-10-29T23:51:16+08:00",
+  "project_name": "IPCheck 节点体检台",
+  "review_type": "process_retro（未上线，无 Brief/Metric，非结果复盘）",
+  "project_summary": {
+    "started_at": "2026-10-29",
+    "delivered_at": "2026-10-29（方案 v2 + 原型 + 走查 + 验收同日交付）",
+    "planned": "M1–M7 实施阶段（方案 §10），尚未开始",
+    "actual_scope": "方案 v2、8 页 AntD 原型、30 条走查 findings、12 条验收 deviations",
+    "team_size": "1 人 + AI",
+    "review_timing": "交付当日；项目未上线，非上线后 4–12 周",
+    "data_availability": "无 Brief / Metric / 真实用户数据；仅方案文档 + check.json + qa.json",
+    "duration_delta": "实施阶段未启动，无法按计划里程碑计算延期"
+  },
+  "decision_validation": [
+    {
+      "decision": "工具形态从 CLI 升级为「本地 Web 应用 + 后台引擎」",
+      "source": "方案 v2 §1/§2（替代 v1 CLI）",
+      "actual_outcome": "8 页原型与 API 契约已成型；M1–M7 尚未进入实现，无运行数据",
+      "verdict": "inconclusive",
+      "lesson": "形态升级把 IA 与状态面扩到 8 页，先出原型是对的；真正的成本在引擎/调度，需 M1 跑通后再判断。"
+    },
+    {
+      "decision": "只使用免费数据源（ip-api / ipapi.is / Spamhaus / DNSBL）",
+      "source": "方案 §3.3、§6、§11",
+      "actual_outcome": "限速与 Spamhaus 拒答已在方案中建模，但未实跑 49 节点，无 429 / 超时数据",
+      "verdict": "inconclusive",
+      "lesson": "免费源的限速假设必须用一次真实 49 节点跑通来证伪；方案里的缓解措施不能替代实测。"
+    },
+    {
+      "decision": "用单文件 AntD + 固定版本 CDN（SRI）做可点击原型",
+      "source": "方案 §12",
+      "actual_outcome": "当日完成 8 页并做浏览器实测；7 个资源固定版本且带 SRI；首次打开需联网（已写入方案 §12）",
+      "verdict": "validated",
+      "lesson": "单文件 + 无构建适合设计评审；固定版本 + SRI 让 CDN 风险可控；实现阶段替换为本地静态资源即可。"
+    },
+    {
+      "decision": "桌面端优先，最小适配 1280，移动端不做",
+      "source": "方案 §3.10、§1.1",
+      "actual_outcome": "1440/1280 无横向滚动；1024 仍可用；500px 出现 304px 横向滚动（不在范围）",
+      "verdict": "validated",
+      "lesson": "明确的范围声明让验收有边界；原型需标注「≥1280」，避免被按移动端标准评价。"
+    },
+    {
+      "decision": "原型中的关键动作允许用成功 toast 代替真实状态变更",
+      "source": "原型实现选择（非方案要求）",
+      "actual_outcome": "B1 节点页检查「假成功」、M7 空 YAML 仍提示校验通过；QA 判定不通过",
+      "verdict": "refuted",
+      "lesson": "关键 CTA 不能用成功 toast 代替状态变更；要么真实改状态/跳转，要么禁用并说明原因。"
+    },
+    {
+      "decision": "跳过 Brief / Journey / Stories，直接用方案文档当设计基线",
+      "source": "本次工作流选择",
+      "actual_outcome": "Check 产出 6 条 brief-consistency findings；评审基线依赖方案章节推断",
+      "verdict": "partially-validated",
+      "lesson": "方案能覆盖功能与视觉规格，但不覆盖用户、场景与验收标准；至少补一页 Brief 或显式声明标准来源。"
+    },
+    {
+      "decision": "纯净度评分对机房 ASN 只扣 25 分，避免一票否决",
+      "source": "方案 §3.3",
+      "actual_outcome": "未用真实 IP 数据校准；49 节点全为机房，≥70 门槛能否达到未知",
+      "verdict": "inconclusive",
+      "lesson": "评分模型必须用一次真实订阅结果校准，否则推荐门槛可能为空或全过。"
+    },
+    {
+      "decision": "v2 一次性纳入 §12 全部扩展（多协议 / 测速 / 面板 / 推荐导出 / 定时）",
+      "source": "方案 v2 版本记录、§1",
+      "actual_outcome": "8 页全部落地；但自定义 cron、纯净度三项拆解、未测速权重回填、proxies-only 模板未兑现",
+      "verdict": "partially-validated",
+      "lesson": "范围扩张时给每个功能补一句「原型必须可见的行为」，避免页面有了、行为没到。"
+    },
+    {
+      "decision": "用 49 个按真实订阅结构的示例节点（含 trojan/vmess/hysteria2/失效/本地）",
+      "source": "方案 §12",
+      "actual_outcome": "实测暴露候选表 4–13 名不可见、本地节点误标住宅 IP、30 天热力图固定 14 项",
+      "verdict": "validated",
+      "lesson": "示例数据要覆盖边界样本（第 4 名、失效、本地、跨协议），否则边界缺陷在设计阶段看不见。"
+    },
+    {
+      "decision": "视觉规格：主色 #1677ff、10px 圆角、216px 侧栏、#f5f7fa 工作区、极轻投影",
+      "source": "方案 §3.10",
+      "actual_outcome": "QA 对照 9 项规格 8 项通过；阴影 token 被 AntD 覆盖；主按钮 4.1:1、次要文字 3.19–4.06:1",
+      "verdict": "partially-validated",
+      "lesson": "视觉规格要写成可计算断言（对比度、计算样式），并验证 token 真正生效。"
+    }
+  ],
+  "assumption_validation": [
+    {
+      "assumption": "详细的方案文档足以替代 Brief / Journey / Stories 作为评审基线",
+      "target_metric": "Check 的 brief-consistency 类 finding ≤2 条",
+      "actual_metric": "实际 6 条 brief-consistency findings（M11–M15 + m14）",
+      "verdict": "partially-validated",
+      "next_action": "下个项目至少写 1 页 Brief；或在方案开头声明「设计标准 = §3.10 + §8」并逐条编号。"
+    },
+    {
+      "assumption": "可点击原型足以在实现前验证 IA 与关键交互",
+      "target_metric": "主路径均可完成或明确禁用；flow-continuity blocker = 0",
+      "actual_metric": "8 页 IA 可评审；但 B1 假成功 + 4 条 flow-continuity findings，节点页检查路径中断",
+      "verdict": "partially-validated",
+      "next_action": "原型验收只对 IA 与视觉下结论；交互验证改为「状态可达性」清单（真实状态/禁用/标注演示）。"
+    },
+    {
+      "assumption": "桌面端 ≥1280 即可覆盖本机使用场景，不需要响应式下探",
+      "target_metric": "1280/1440 无横向溢出，目标用户无移动端需求",
+      "actual_metric": "1280/1440 通过；无真实用户样本可验证「无移动端需求」",
+      "verdict": "inconclusive",
+      "next_action": "上线后在设置页记录一次真实窗口宽度分布，再决定是否补 1024 断点。",
+      "q33_note": "2026-10-31 Q-33 已把这条从「待定」拍成结论：支持范围 768–1440，768 以下不做自适应。原 next_action 里「补 1024 断点」仍在范围内、保留；「无需响应式下探」的推测被部分推翻——实际要一直支持到 768。"
+    },
+    {
+      "assumption": "免费数据源能在限速内完成 49 节点单次检查",
+      "target_metric": "单次运行 ≤6 分钟、无 429、流量 ≤600MB",
+      "actual_metric": "未实跑，无数据",
+      "verdict": "inconclusive",
+      "next_action": "M1 完成后先跑一次 49 节点基线，把耗时/限速/流量写入方案 §6 作为验收基线。"
+    }
+  ],
+  "what_worked": [
+    {
+      "item": "确定性示例数据（mulberry32 种子 + 49 节点 + 4 协议 + 失效/本地样本）",
+      "why": "同一份数据可反复复现缺陷：第 4 名徽标、本地节点误标、跨协议标签都在评审中被稳定复现",
+      "keep_doing": "评审型原型一律使用种子化 fixtures，并强制包含边界样本"
+    },
+    {
+      "item": "单文件 + 固定版本 CDN + SRI 的原型交付",
+      "why": "当日完成 8 页与多轮浏览器修改，评审方可直接双击打开；SRI 校验避免了 CDN 内容漂移",
+      "keep_doing": "原型继续无构建交付；上线实现前替换为本地静态资源并保留版本锁定"
+    },
+    {
+      "item": "以浏览器实测数据支撑走查结论",
+      "why": "30 条 findings 全部带可复核证据（3.35:1、series 0/0/1/1、968/968、透明徽标），没有审美争论",
+      "keep_doing": "每条视觉/交互结论都先取 computed style 或 DOM 状态，再写 finding"
+    },
+    {
+      "item": "发现实现约束后当天回写方案文档",
+      "why": "把「CDN 固定版本 + SRI + 首次打开需联网 + 离线改本地资源」补进方案 §12，避免规格与交付物脱节",
+      "keep_doing": "原型暴露的新约束当天同步到方案对应章节，并标注版本记录"
+    },
+    {
+      "item": "结构化产出用脚本生成，计数自动派生",
+      "why": "Check 30 条、QA 12 条、summary 与 Markdown 条数完全一致，没有手工数错",
+      "keep_doing": "报告与 JSON 同源生成，summary 一律从 findings/deviations 数组计算"
+    }
+  ],
+  "what_didnt": [
+    {
+      "item": "关键 CTA 用成功 toast 代替真实动作（节点页检查、导入订阅、导出校验）",
+      "root_cause": "原型阶段以「页面覆盖」为目标，优先让每页看起来可点，未定义 CTA 的状态机",
+      "avoid_next_time": "主 CTA 三选一：真实改状态并跳转 / disabled + 原因 / 显式标注「演示，不会创建任务」；禁止成功 toast"
+    },
+    {
+      "item": "状态矩阵缺失：无空态、加载态、错误态、禁用态、断线态",
+      "root_cause": "按 happy path 逐页搭建，没有在编码前列每页的状态清单",
+      "avoid_next_time": "每个页面先写状态表（空/加载/错误/部分数据/无权限/断线），再写正常态"
+    },
+    {
+      "item": "跳过 Brief / Stories 导致 6 条规格一致性 finding",
+      "root_cause": "方案文档侧重功能与技术，缺用户、场景、验收标准；评审时只能从章节推断设计标准",
+      "avoid_next_time": "至少补一页 Brief，或在方案头声明设计标准章节并编号，供 Check 直接引用"
+    },
+    {
+      "item": "无障碍验证滞后：对比度 3.19–4.1:1、指标卡键盘不可达",
+      "root_cause": "把无障碍当成配色问题，未在 DoD 中加入计算样式与键盘路径检查",
+      "avoid_next_time": "原型 DoD 增加：正文/按钮对比度、Tab 顺序、focus-visible、可点击 div 的 role/tabIndex"
+    },
+    {
+      "item": "设计令牌声明了但没生效：--shadow-card 被 AntD 覆盖，主色 CSS/JS 双源",
+      "root_cause": "只写了 token 定义，没有验证 computed style，也没有单一来源约束",
+      "avoid_next_time": "token 落地后跑一次计算样式断言；主色/状态色由一处 palette 注入"
+    }
+  ],
+  "surprises": [
+    {
+      "surprise": "候选表第 4–13 名徽标在白底上完全不可见——截图里像「没渲染」，实际是透明背景 + 白字",
+      "learning": "视觉评审不能只看截图；透明背景、继承色、覆盖样式必须读 computed style 才能发现"
+    },
+    {
+      "surprise": "全中文界面里，表格空结果弹出英文 “No data”",
+      "learning": "i18n 是 ConfigProvider 级默认值，容易被逐页文案检查漏掉；空态要单独纳入验收"
+    },
+    {
+      "surprise": "QA 在没有任何实现的情况下跑，结构上必然 0/30 解决，验收注定不通过",
+      "learning": "链路顺序应是 Check → 修复 → QA；没有实现就没有「还原度」可验，QA 只能验原型自身"
+    },
+    {
+      "surprise": "「原型演示」的成功提示比禁用按钮更危险——评审与干系人会把 toast 当成真实能力",
+      "learning": "演示型交互要显式标注且视觉降级；假成功会制造错误信心，比功能缺失更难发现"
+    }
+  ],
+  "skill_usage": [
+    {
+      "skill": "frame",
+      "used": false,
+      "value_delivered": "n/a",
+      "friction_points": [],
+      "suggestion": "未跑：无问题框定，直接从需求进入方案"
+    },
+    {
+      "skill": "scope",
+      "used": false,
+      "value_delivered": "n/a",
+      "friction_points": [],
+      "suggestion": "未跑：需求以附件 + 明确选项给出"
+    },
+    {
+      "skill": "brief",
+      "used": false,
+      "value_delivered": "n/a",
+      "friction_points": [],
+      "suggestion": "未跑：本次最大的流程缺口，导致 6 条规格一致性 finding"
+    },
+    {
+      "skill": "stories",
+      "used": false,
+      "value_delivered": "n/a",
+      "friction_points": [],
+      "suggestion": "未跑：验收标准只能从方案推断"
+    },
+    {
+      "skill": "sitemap",
+      "used": false,
+      "value_delivered": "n/a",
+      "friction_points": [],
+      "suggestion": "未跑：8 页 IA 直接写在方案 §3.10"
+    },
+    {
+      "skill": "journey",
+      "used": false,
+      "value_delivered": "n/a",
+      "friction_points": [],
+      "suggestion": "未跑：单人工具，旅程价值有限"
+    },
+    {
+      "skill": "board",
+      "used": false,
+      "value_delivered": "n/a",
+      "friction_points": [],
+      "suggestion": "未跑：视觉基调由 AntD 默认 + 方案指定"
+    },
+    {
+      "skill": "flow-web",
+      "used": false,
+      "value_delivered": "n/a",
+      "friction_points": [],
+      "suggestion": "未跑：原型手写，未走 Flow 产出"
+    },
+    {
+      "skill": "flow-mobile",
+      "used": false,
+      "value_delivered": "n/a",
+      "friction_points": [],
+      "suggestion": "未跑：移动端不在范围"
+    },
+    {
+      "skill": "edge",
+      "used": false,
+      "value_delivered": "n/a",
+      "friction_points": [],
+      "suggestion": "未跑：空/加载/错误/禁用态正是本次主要缺口，应补跑"
+    },
+    {
+      "skill": "check",
+      "used": true,
+      "value_delivered": "high",
+      "friction_points": [],
+      "suggestion": "30 条 findings 全部可复核；建议保留浏览器实测流程"
+    },
+    {
+      "skill": "access",
+      "used": false,
+      "value_delivered": "n/a",
+      "friction_points": [],
+      "suggestion": "未跑：对比度/键盘问题本可由 Access 前置发现"
+    },
+    {
+      "skill": "qa",
+      "used": true,
+      "value_delivered": "medium",
+      "friction_points": [],
+      "suggestion": "发现 6 项实现层 Major；但时机过早，0/30 解决率是结构性结果"
+    },
+    {
+      "skill": "metric",
+      "used": false,
+      "value_delivered": "n/a",
+      "friction_points": [],
+      "suggestion": "未跑：项目未上线，无指标可定"
+    },
+    {
+      "skill": "pitch",
+      "used": false,
+      "value_delivered": "n/a",
+      "friction_points": [],
+      "suggestion": "未跑：无决策汇报场景"
+    },
+    {
+      "skill": "prd",
+      "used": false,
+      "value_delivered": "n/a",
+      "friction_points": [],
+      "suggestion": "未跑：方案文档承担了 PRD 角色"
+    },
+    {
+      "skill": "retro",
+      "used": true,
+      "value_delivered": "current",
+      "friction_points": [],
+      "suggestion": "本次执行：以过程复盘替代上线复盘，假设验证多为 inconclusive"
+    }
+  ],
+  "recommendations": [
+    {
+      "audience": "self",
+      "recommendation": "下个项目在动手前写 1 页 Brief，或至少在方案头声明「设计标准 = §X」并编号",
+      "rationale": "本次 6 条 brief-consistency findings 源于基线隐式，评审只能推断",
+      "when": "立项 30 分钟内",
+      "owner": "我"
+    },
+    {
+      "audience": "self",
+      "recommendation": "原型主 CTA 强制状态机三选一：真实动作 / disabled+原因 / 显式演示标注",
+      "rationale": "B1 与 M7 都是成功 toast 造成的假成功，直接导致验收不通过",
+      "when": "每个 CTA 编码前",
+      "owner": "我"
+    },
+    {
+      "audience": "team",
+      "recommendation": "建立「原型 Definition of Done」检查表：空/加载/错误/禁用/焦点/对比度/计算样式，并配脚本",
+      "rationale": "QA 的 6 项 Major 全部落在状态与可访问性，属于可清单化拦截的问题",
+      "when": "下一个原型启动时",
+      "owner": "设计团队"
+    },
+    {
+      "audience": "next-project",
+      "recommendation": "链路顺序固定为 Check → 修复 → QA；没有实现不跑 QA，QA 前先确认 Check 解决率",
+      "rationale": "本次 QA 在零实现时执行，30 条 finding 未修复，验收注定失败，浪费一轮",
+      "when": "每次交付前",
+      "owner": "项目负责人"
+    },
+    {
+      "audience": "next-project",
+      "recommendation": "方案中每个功能补一句「原型必须可见的行为」，作为 Check 的逐条断言",
+      "rationale": "§12 扩展中有 4 个功能页面存在但行为缺失（cron/拆解/回填/proxies-only）",
+      "when": "方案评审时",
+      "owner": "方案作者"
+    },
+    {
+      "audience": "organization",
+      "recommendation": "把方案当 Brief 用时，必须在文档中显式声明设计标准来源与编号，便于跨 Skill 引用",
+      "rationale": "隐式基线让 Check 与 QA 的判定依据不可追溯，复盘时难以定位责任层",
+      "when": "所有以方案替代 Brief 的项目",
+      "owner": "设计规范维护者"
+    }
+  ],
+  "lessons_learned": [
+    {
+      "id": "L1",
+      "situation": "节点页「检查所选」在 0 选中时也弹成功提示",
+      "action": "原型用 message.success 模拟创建任务，未改任何状态",
+      "outcome": "B1 阻断节点页主路径，QA 直接判不通过",
+      "takeaway": "原型里的成功反馈必须对应真实状态变化；否则宁可禁用按钮。"
+    },
+    {
+      "id": "L2",
+      "situation": "趋势页清空节点后四张图全空白",
+      "action": "图表只写正常态，未写空数据分支",
+      "outcome": "M4 + qa-5，用户无法区分「没选节点」与「加载失败」",
+      "takeaway": "每页编码前先列状态表，空态是页面的一部分而非补丁。"
+    },
+    {
+      "id": "L3",
+      "situation": "评审时才发现 6 条规格没兑现",
+      "action": "跳过 Brief/Stories，用方案文档代替验收标准",
+      "outcome": "基线隐式，Check 只能推测设计意图，返工成本上升",
+      "takeaway": "方案可以代替 PRD，但不能代替 Brief；标准必须显式、编号、可引用。"
+    },
+    {
+      "id": "L4",
+      "situation": "全站次要文字与主按钮对比度不达标",
+      "action": "按视觉稿配色实现，未做对比度计算",
+      "outcome": "qa-1/qa-2 两项 Major，3.19–4.1:1 均低于 4.5:1",
+      "takeaway": "颜色验收要算数值，不是看着「灰得合适」。"
+    },
+    {
+      "id": "L5",
+      "situation": "声明的 --shadow-card 从未生效",
+      "action": "写了变量但没验证 computed style，AntD 运行时样式覆盖",
+      "outcome": "qa-9，设计 token 与渲染结果不一致",
+      "takeaway": "token 落地后必须用计算样式断言，声明不等于生效。"
+    },
+    {
+      "id": "L6",
+      "situation": "无实现就跑了 QA，解决率 0/30",
+      "action": "按链路推荐直接进入验收",
+      "outcome": "验收结构性失败，只能产出实现层自查而非还原度结论",
+      "takeaway": "Check → 修复 → QA 是硬顺序；验收的对象必须是实现，不是原型。"
+    }
+  ],
+  "q33_note": "2026-10-31 Q-33：面板支持范围收敛为 768–1440，低于 768 只出现整页横向滚动。本文件为历史复盘快照，其中与响应式/宽度相关的推测以 Q-33 为准。"
+}

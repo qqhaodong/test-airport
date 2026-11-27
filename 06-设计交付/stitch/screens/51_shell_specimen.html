@@ -1,0 +1,251 @@
+<!DOCTYPE html>
+<html class="h-full" lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta content="width=device-width, initial-scale=1.0" name="viewport">
+  <title>IPCheck - 壳层界面样张 · macOS 窗口基线</title>
+  <link href="https://fonts.googleapis.com" rel="preconnect">
+  <link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            surface: "#f5f5f7",
+            "surface-container-lowest": "#ffffff",
+            "surface-container-low": "#f0f0f4",
+            "surface-container": "#e8e8ed",
+            "surface-container-high": "#e1e1e6",
+            "surface-container-highest": "#d8d8de",
+            "on-surface": "#1d1d1f",
+            "on-surface-variant": "#6e6e73",
+            "outline-variant": "rgba(60, 60, 67, 0.14)",
+            primary: "#0071e3",
+            "primary-container": "#e1f0ff",
+            "on-primary": "#ffffff",
+            success: "#28cd41",
+            warning: "#ff9500",
+            danger: "#ff3b30",
+          },
+          fontFamily: {
+            sans: ["Inter", "-apple-system", "BlinkMacSystemFont", "PingFang SC", "sans-serif"],
+            mono: ["JetBrains Mono", "SF Mono", "monospace"],
+          }
+        }
+      }
+    };
+  </script>
+  <style>
+    body { font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", "PingFang SC", sans-serif; }
+    .mono { font-family: "JetBrains Mono", "SF Mono", monospace; }
+    .squircle { border-radius: 12px; }
+  </style>
+</head>
+<body class="bg-surface text-on-surface h-full flex flex-col overflow-hidden select-none antialiased">
+  <!-- macOS Standard 46px Clean Titlebar -->
+  <header class="h-[46px] bg-white/80 backdrop-blur-md border-b border-outline-variant flex items-center justify-between px-4 shrink-0 z-30">
+    <div class="flex items-center gap-3">
+      <div class="flex items-center gap-2 pr-1">
+        <span class="w-3 h-3 rounded-full bg-[#ff5f56] border border-[#e0443e] inline-block"></span>
+        <span class="w-3 h-3 rounded-full bg-[#ffbd2e] border border-[#dea123] inline-block"></span>
+        <span class="w-3 h-3 rounded-full bg-[#27c93f] border border-[#1aab29] inline-block"></span>
+      </div>
+      <div class="h-4 w-[1px] bg-outline-variant"></div>
+      <h1 class="text-[13px] font-semibold text-on-surface tracking-tight">壳层界面样张 · macOS 窗口基线</h1>
+    </div>
+    
+    <div class="flex items-center gap-2">
+      
+    </div>
+  </header>
+
+  <div class="flex-1 flex overflow-hidden">
+    <!-- Sidebar -->
+    <aside class="w-56 bg-surface-container-low/70 backdrop-blur-xl border-r border-outline-variant flex flex-col justify-between p-3 shrink-0">
+      <div class="flex flex-col gap-5">
+        <div class="flex items-center gap-2.5 px-2 pt-1">
+          <div class="w-6 h-6 rounded-md bg-primary flex items-center justify-center text-white shadow-xs">
+            <span class="material-symbols-outlined text-[15px]">hub</span>
+          </div>
+          <span class="font-bold text-xs tracking-tight text-on-surface">IPCheck 体检台</span>
+        </div>
+        <nav class="flex flex-col gap-1">
+          
+            <a class="bg-surface-container-highest text-primary font-headline-sm rounded-lg flex items-center justify-between px-3 py-1.5 transition-all shadow-xs" href="#">
+              <div class="flex items-center gap-2.5">
+                <span class="material-symbols-outlined text-[18px]" style="font-variation-settings: 'FILL' 1;">dashboard</span>
+                <span class="text-body-medium font-body-medium font-medium">概览</span>
+              </div>
+              <span class="w-1.5 h-1.5 rounded-full bg-primary"></span>
+            </a>
+
+            <a class="text-on-surface-variant font-body-default hover:bg-surface-container-high hover:text-on-surface rounded-lg flex items-center gap-2.5 px-3 py-1.5 transition-colors" href="#">
+              <span class="material-symbols-outlined text-[18px]">lan</span>
+              <span class="text-body-medium font-body-medium">节点管理</span>
+            </a>
+
+            <a class="text-on-surface-variant font-body-default hover:bg-surface-container-high hover:text-on-surface rounded-lg flex items-center gap-2.5 px-3 py-1.5 transition-colors" href="#">
+              <span class="material-symbols-outlined text-[18px]">history</span>
+              <span class="text-body-medium font-body-medium">检查任务</span>
+            </a>
+
+            <a class="text-on-surface-variant font-body-default hover:bg-surface-container-high hover:text-on-surface rounded-lg flex items-center gap-2.5 px-3 py-1.5 transition-colors" href="#">
+              <span class="material-symbols-outlined text-[18px]">trending_up</span>
+              <span class="text-body-medium font-body-medium">趋势分析</span>
+            </a>
+
+            <a class="text-on-surface-variant font-body-default hover:bg-surface-container-high hover:text-on-surface rounded-lg flex items-center gap-2.5 px-3 py-1.5 transition-colors" href="#">
+              <span class="material-symbols-outlined text-[18px]">stars</span>
+              <span class="text-body-medium font-body-medium">节点推荐</span>
+            </a>
+
+            <a class="text-on-surface-variant font-body-default hover:bg-surface-container-high hover:text-on-surface rounded-lg flex items-center gap-2.5 px-3 py-1.5 transition-colors" href="#">
+              <span class="material-symbols-outlined text-[18px]">ios_share</span>
+              <span class="text-body-medium font-body-medium">配置导出</span>
+            </a>
+
+            <a class="text-on-surface-variant font-body-default hover:bg-surface-container-high hover:text-on-surface rounded-lg flex items-center gap-2.5 px-3 py-1.5 transition-colors" href="#">
+              <span class="material-symbols-outlined text-[18px]">settings</span>
+              <span class="text-body-medium font-body-medium">设置</span>
+            </a>
+        </nav>
+      </div>
+
+      <div class="p-2.5 bg-surface-container-lowest/80 rounded-xl border border-outline-variant/60 flex items-center justify-between text-xs shadow-xs">
+        <div class="flex items-center gap-2">
+          <span class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
+          <span class="text-[11px] font-medium text-on-surface">内核运行中</span>
+        </div>
+        <span class="text-[10px] text-on-surface-variant mono">v1.19.2</span>
+      </div>
+    </aside>
+
+    <!-- Main Content Area -->
+    <main class="flex-1 bg-surface overflow-y-auto p-6 relative">
+<div class="flex flex-col gap-3 h-full min-h-0">
+        <div class="flex items-start justify-between gap-6 mb-5">
+      <div class="flex flex-col gap-1.5">
+        <div class="flex items-center gap-2">
+          <h2 class="text-[15px] font-bold tracking-tight text-on-surface">壳层界面样张</h2>
+          <span class="px-2 py-0.5 rounded-md bg-amber-500/10 text-amber-700 text-[10px] font-semibold tracking-tight">设计基线样张 · 非产品页面</span>
+        </div>
+        <p class="text-[11px] text-on-surface-variant leading-relaxed max-w-[720px]">五大壳层结构的标准画布：标题栏、侧栏、工具栏、卡片与悬浮按钮，标注尺寸与材质参数，作为新页面搭建的母版。</p>
+      </div>
+      <div class="flex items-center gap-2 shrink-0"><span class="px-2 py-1 rounded-lg bg-surface-container-high text-[10px] font-semibold text-on-surface-variant mono">3 分组 · 当前第 1 组</span></div>
+    </div>
+    <div class="flex items-center gap-2">
+      <div class="inline-flex items-center gap-0.5 p-0.5 rounded-lg bg-surface-container-high">
+        <div class="px-2.5 py-1 rounded-md bg-white shadow-sm text-[11px] font-semibold text-on-surface">启动与系统拦截组</div>
+        <div class="px-2.5 py-1 rounded-md text-[11px] text-on-surface-variant">启动失败错误卡组</div>
+        <div class="px-2.5 py-1 rounded-md text-[11px] text-on-surface-variant">菜单栏与托盘组</div>
+      </div>
+      <span class="text-[10px] text-on-surface-variant">共 12 个壳层单元 · 已验收 9 个</span>
+      <div class="ml-auto flex items-center gap-2">
+        <div class="px-2.5 py-1 rounded-lg border border-outline-variant text-[10px] font-semibold text-on-surface">全屏预览</div>
+        <div class="px-2.5 py-1 rounded-lg bg-primary text-white text-[10px] font-semibold">标注模式</div>
+      </div>
+    </div>
+    <div class="flex items-stretch gap-4 flex-1 min-h-0">
+      <div class="flex-1 flex items-center justify-center rounded-2xl bg-surface-container/50 border border-outline-variant/70 px-4">
+        <div class="relative w-[860px] rounded-xl overflow-hidden border border-outline-variant shadow-[0_10px_30px_rgba(0,0,0,0.10)] bg-white">
+      <div class="h-[32px] bg-white/85 border-b border-outline-variant flex items-center justify-between px-3">
+        <div class="flex items-center gap-1.5">
+          <span class="w-2.5 h-2.5 rounded-full bg-[#ff5f56]"></span>
+          <span class="w-2.5 h-2.5 rounded-full bg-[#ffbd2e]"></span>
+          <span class="w-2.5 h-2.5 rounded-full bg-[#27c93f]"></span>
+          <span class="ml-2 text-[8px] font-semibold text-on-surface">概览 · 节点与服务实时体检大盘</span>
+        </div>
+        <div class="flex items-center gap-1 text-[7px]">
+          <span class="px-1.5 py-0.5 rounded bg-surface-container-high text-on-surface-variant">浅色</span>
+          <span class="px-1.5 py-0.5 rounded text-on-surface-variant">深色</span>
+          <span class="px-1.5 py-0.5 rounded text-on-surface-variant">自动</span>
+        </div>
+      </div>
+      <div class="flex" style="height:320px">
+        <div class="w-[132px] bg-surface-container-low/70 border-r border-outline-variant p-2 flex flex-col justify-between">
+          <div class="flex flex-col gap-1.5">
+            <div class="flex items-center gap-1.5 px-1">
+              <span class="w-4 h-4 rounded bg-primary"></span>
+              <span class="text-[7px] font-bold">IPCheck</span>
+            </div>
+            <div class="h-4 rounded bg-primary/12 flex items-center px-1.5 text-[7px] text-primary font-semibold">概览</div><div class="h-4 rounded flex items-center px-1.5 text-[7px] text-on-surface-variant">节点管理</div><div class="h-4 rounded flex items-center px-1.5 text-[7px] text-on-surface-variant">检查任务</div><div class="h-4 rounded flex items-center px-1.5 text-[7px] text-on-surface-variant">趋势分析</div><div class="h-4 rounded flex items-center px-1.5 text-[7px] text-on-surface-variant">节点推荐</div><div class="h-4 rounded flex items-center px-1.5 text-[7px] text-on-surface-variant">配置导出</div>
+          </div>
+          <div class="h-5 rounded bg-white border border-outline-variant flex items-center justify-between px-1.5">
+            <span class="text-[6px] text-on-surface-variant">内核运行中</span>
+            <span class="text-[6px] mono text-on-surface-variant">v1.19.2</span>
+          </div>
+        </div>
+        <div class="flex-1 bg-surface p-2.5 flex flex-col gap-2 relative">
+          <div class="grid grid-cols-4 gap-2"><div class="bg-white rounded-lg border border-outline-variant p-2 flex flex-col gap-1.5"><div class="h-1.5 w-9 rounded bg-surface-container-high"></div><div class="h-4 w-12 rounded bg-surface-container-highest"></div><div class="h-1 w-14 rounded bg-surface-container-high"></div></div><div class="bg-white rounded-lg border border-outline-variant p-2 flex flex-col gap-1.5"><div class="h-1.5 w-9 rounded bg-surface-container-high"></div><div class="h-4 w-12 rounded bg-surface-container-highest"></div><div class="h-1 w-14 rounded bg-surface-container-high"></div></div><div class="bg-white rounded-lg border border-outline-variant p-2 flex flex-col gap-1.5"><div class="h-1.5 w-9 rounded bg-surface-container-high"></div><div class="h-4 w-12 rounded bg-surface-container-highest"></div><div class="h-1 w-14 rounded bg-surface-container-high"></div></div><div class="bg-white rounded-lg border border-outline-variant p-2 flex flex-col gap-1.5"><div class="h-1.5 w-9 rounded bg-surface-container-high"></div><div class="h-4 w-12 rounded bg-surface-container-highest"></div><div class="h-1 w-14 rounded bg-surface-container-high"></div></div></div>
+          <div class="grid grid-cols-12 gap-2 flex-1">
+            <div class="col-span-7 bg-white rounded-lg border border-outline-variant"></div>
+            <div class="col-span-5 bg-white rounded-lg border border-outline-variant"></div>
+          </div>
+          <div class="h-6 self-end px-2.5 rounded-full bg-primary text-white text-[7px] font-semibold flex items-center">＋ 新建检查</div>
+        </div>
+      </div>
+      <div class="absolute" style="top:4px;left:52%"><span class="w-4 h-4 rounded-full bg-primary text-white text-[9px] font-bold flex items-center justify-center mono shadow-sm">1</span><span class="absolute left-5 top-0 whitespace-nowrap text-[9px] font-semibold text-primary bg-white/95 border border-primary/30 rounded px-1 py-0.5">46px 标题栏</span></div>
+      <div class="absolute" style="top:56%;left:3%"><span class="w-4 h-4 rounded-full bg-primary text-white text-[9px] font-bold flex items-center justify-center mono shadow-sm">2</span><span class="absolute left-5 top-0 whitespace-nowrap text-[9px] font-semibold text-primary bg-white/95 border border-primary/30 rounded px-1 py-0.5">224px 毛玻璃侧栏</span></div>
+      <div class="absolute" style="top:4px;left:70%"><span class="w-4 h-4 rounded-full bg-primary text-white text-[9px] font-bold flex items-center justify-center mono shadow-sm">3</span><span class="absolute left-5 top-0 whitespace-nowrap text-[9px] font-semibold text-primary bg-white/95 border border-primary/30 rounded px-1 py-0.5">工具栏 · 外观切换</span></div>
+      <div class="absolute" style="top:30%;left:46%"><span class="w-4 h-4 rounded-full bg-primary text-white text-[9px] font-bold flex items-center justify-center mono shadow-sm">4</span><span class="absolute left-5 top-0 whitespace-nowrap text-[9px] font-semibold text-primary bg-white/95 border border-primary/30 rounded px-1 py-0.5">Inset Grouped 卡片 10px</span></div>
+      <div class="absolute" style="top:86%;left:88%"><span class="w-4 h-4 rounded-full bg-primary text-white text-[9px] font-bold flex items-center justify-center mono shadow-sm">5</span><span class="absolute right-5 top-0 whitespace-nowrap text-[9px] font-semibold text-primary bg-white/95 border border-primary/30 rounded px-1 py-0.5">胶囊 FAB · 88px 避让</span></div>
+    </div>
+      </div>
+      <div class="w-[290px] shrink-0 flex flex-col gap-3">
+        <div class="bg-white rounded-2xl border border-outline-variant p-3">
+          <span class="text-[11px] font-bold text-on-surface">壳层参数表</span>
+          <table class="w-full mt-2 border-collapse">
+            <thead><tr class="border-b border-outline-variant">
+              <th class="px-2 py-1 text-left text-[9px] font-semibold text-on-surface-variant">结构</th>
+              <th class="px-2 py-1 text-left text-[9px] font-semibold text-on-surface-variant">尺寸</th>
+              <th class="px-2 py-1 text-left text-[9px] font-semibold text-on-surface-variant">材质 / 约束</th>
+            </tr></thead>
+            <tbody><tr class="border-b border-outline-variant/60">
+            <td class="px-2 py-1.5 text-[10px] font-semibold text-on-surface whitespace-nowrap">标题栏</td>
+            <td class="px-2 py-1.5 text-[10px] mono text-primary whitespace-nowrap">46px</td>
+            <td class="px-2 py-1.5 text-[10px] text-on-surface-variant leading-snug">白 80% + 24px 模糊，仅交通灯 + 标题</td>
+          </tr><tr class="border-b border-outline-variant/60">
+            <td class="px-2 py-1.5 text-[10px] font-semibold text-on-surface whitespace-nowrap">侧栏</td>
+            <td class="px-2 py-1.5 text-[10px] mono text-primary whitespace-nowrap">224px</td>
+            <td class="px-2 py-1.5 text-[10px] text-on-surface-variant leading-snug">surface 70% + 28px 模糊，32px 行高 / 7px 圆角</td>
+          </tr><tr class="border-b border-outline-variant/60">
+            <td class="px-2 py-1.5 text-[10px] font-semibold text-on-surface whitespace-nowrap">工具栏</td>
+            <td class="px-2 py-1.5 text-[10px] mono text-primary whitespace-nowrap">自动</td>
+            <td class="px-2 py-1.5 text-[10px] text-on-surface-variant leading-snug">右对齐分段控件，选中态主色浅底</td>
+          </tr><tr class="border-b border-outline-variant/60">
+            <td class="px-2 py-1.5 text-[10px] font-semibold text-on-surface whitespace-nowrap">卡片</td>
+            <td class="px-2 py-1.5 text-[10px] mono text-primary whitespace-nowrap">10px 圆角</td>
+            <td class="px-2 py-1.5 text-[10px] text-on-surface-variant leading-snug">1px outline-variant + 0 1px 2px 4% 阴影</td>
+          </tr><tr class="border-b border-outline-variant/60">
+            <td class="px-2 py-1.5 text-[10px] font-semibold text-on-surface whitespace-nowrap">FAB</td>
+            <td class="px-2 py-1.5 text-[10px] mono text-primary whitespace-nowrap">88px 避让</td>
+            <td class="px-2 py-1.5 text-[10px] text-on-surface-variant leading-snug">距底 88px，胶囊 #1A8CFF → #0061E0</td>
+          </tr></tbody>
+          </table>
+        </div>
+        <div class="bg-white rounded-2xl border border-outline-variant p-3 flex flex-col gap-1.5">
+          <span class="text-[11px] font-bold text-on-surface">验收要点</span>
+          <span class="text-[10px] text-on-surface-variant leading-relaxed">· 任何页面不得改动标题栏 46px / 侧栏 224px 两项固定尺寸</span>
+          <span class="text-[10px] text-on-surface-variant leading-relaxed">· 内容区滚动条仅在卡片列表内出现，壳层本身不滚动</span>
+          <span class="text-[10px] text-on-surface-variant leading-relaxed">· FAB 与列表末行保持 88px 底部避让，禁止遮挡数据</span>
+        </div>
+      </div>
+    </div>
+    <div class="grid grid-cols-3 gap-3"><div class="bg-white rounded-xl border border-outline-variant p-3 flex flex-col gap-1.5">
+          <span class="text-[10px] font-semibold text-on-surface">启动与系统拦截组</span>
+          <div class="flex flex-col gap-1"><div class="flex items-center gap-1.5 text-[10px] text-on-surface-variant"><span class="w-1 h-1 rounded-full bg-on-surface-variant/50"></span>启动闪屏 Splash</div><div class="flex items-center gap-1.5 text-[10px] text-on-surface-variant"><span class="w-1 h-1 rounded-full bg-on-surface-variant/50"></span>内核校验拦截 Gatekeeper</div><div class="flex items-center gap-1.5 text-[10px] text-on-surface-variant"><span class="w-1 h-1 rounded-full bg-on-surface-variant/50"></span>启动超时提示</div><div class="flex items-center gap-1.5 text-[10px] text-on-surface-variant"><span class="w-1 h-1 rounded-full bg-on-surface-variant/50"></span>数据库初始化失败</div></div>
+        </div><div class="bg-white rounded-xl border border-outline-variant p-3 flex flex-col gap-1.5">
+          <span class="text-[10px] font-semibold text-on-surface">启动失败错误卡组</span>
+          <div class="flex flex-col gap-1"><div class="flex items-center gap-1.5 text-[10px] text-on-surface-variant"><span class="w-1 h-1 rounded-full bg-on-surface-variant/50"></span>本地服务中断卡</div><div class="flex items-center gap-1.5 text-[10px] text-on-surface-variant"><span class="w-1 h-1 rounded-full bg-on-surface-variant/50"></span>内核校验失败卡</div><div class="flex items-center gap-1.5 text-[10px] text-on-surface-variant"><span class="w-1 h-1 rounded-full bg-on-surface-variant/50"></span>磁盘写满卡</div><div class="flex items-center gap-1.5 text-[10px] text-on-surface-variant"><span class="w-1 h-1 rounded-full bg-on-surface-variant/50"></span>更新回退卡</div></div>
+        </div><div class="bg-white rounded-xl border border-outline-variant p-3 flex flex-col gap-1.5">
+          <span class="text-[10px] font-semibold text-on-surface">菜单栏与托盘组</span>
+          <div class="flex flex-col gap-1"><div class="flex items-center gap-1.5 text-[10px] text-on-surface-variant"><span class="w-1 h-1 rounded-full bg-on-surface-variant/50"></span>托盘体检中状态</div><div class="flex items-center gap-1.5 text-[10px] text-on-surface-variant"><span class="w-1 h-1 rounded-full bg-on-surface-variant/50"></span>托盘空闲状态</div><div class="flex items-center gap-1.5 text-[10px] text-on-surface-variant"><span class="w-1 h-1 rounded-full bg-on-surface-variant/50"></span>退出二次确认</div><div class="flex items-center gap-1.5 text-[10px] text-on-surface-variant"><span class="w-1 h-1 rounded-full bg-on-surface-variant/50"></span>后台常驻指示</div></div>
+        </div></div>
+    </div>
+    </main>
+  </div>
+</body>
+</html>
