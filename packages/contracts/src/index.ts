@@ -343,6 +343,8 @@ export interface ParseIssue {
 
 export interface ImportSubscriptionRequest {
   kind: SubscriptionKind
+  /** 导入请求幂等编号；相同请求重试时沿用，内容变化后更换。 */
+  clientRequestId?: string
   name?: string
   url?: string
   content?: string
@@ -640,6 +642,8 @@ export interface RunListResponse {
 }
 
 export interface CreateRunRequest {
+  /** 客户端生成的幂等键：超时后重试时复用同一键，避免重复创建检查。 */
+  clientRequestId?: string
   /** 手动选择的节点；与 scope 同时存在时两者必须一致（引擎会校验）。 */
   nodeIds?: string[]
   /** 可选能力：关掉时不下发测速请求，结果里也没有 speed。 */

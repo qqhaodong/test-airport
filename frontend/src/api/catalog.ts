@@ -15,8 +15,8 @@ import { apiRequest } from './client'
 /**
  * 订阅与节点：全部走真实的本地引擎接口，没有任何本地缓存副本。
  *
- * 所有请求都复用 `apiRequest`，因此天然带 12 秒有界超时、引擎实例切换检测
- * 与 Bearer 令牌；这里只负责拼路径与 query。
+ * 所有请求都复用 `apiRequest`，带有界超时、引擎实例切换检测与 Bearer 令牌。
+ * 导入和刷新需等待引擎下载订阅（上限 15 秒）及解析、落库，因此单独延长期限。
  */
 
 export const CATALOG_SUBSCRIPTIONS_KEY = ['catalog', 'subscriptions'] as const
@@ -27,6 +27,7 @@ export const CATALOG_NODES_KEY = ['catalog', 'nodes'] as const
 export const CATALOG_NODES_ALL_KEY = ['catalog', 'nodes-all'] as const
 export const CATALOG_NODE_KEY = ['catalog', 'node'] as const
 export const ENGINE_META_KEY = ['engine', 'meta'] as const
+const SUBSCRIPTION_WRITE_TIMEOUT_MS = 30_000
 
 export interface NodeQuery {
   query?: string
@@ -62,7 +63,7 @@ export function importSubscription(
     method: 'POST',
     body: JSON.stringify(body),
     signal,
-  })
+  }, { timeoutMs: SUBSCRIPTION_WRITE_TIMEOUT_MS })
 }
 
 export function updateSubscription(
@@ -91,6 +92,7 @@ export function refreshSubscription(
   return apiRequest<RefreshSubscriptionResponse>(
     `/api/v1/subscriptions/${encodeURIComponent(id)}/refresh`,
     { method: 'POST', signal },
+    { timeoutMs: SUBSCRIPTION_WRITE_TIMEOUT_MS },
   )
 }
 

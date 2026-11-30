@@ -9,6 +9,7 @@ import {
   setRequestTimeoutMs,
 } from './client'
 import type { IpCheckBridge } from '../types/bridge'
+import { importSubscription, refreshSubscription } from './catalog'
 
 /**
  * 有界超时的确定性计时测试。
@@ -80,6 +81,26 @@ afterEach(() => {
 })
 
 describe('有界超时的真实计时边界', () => {
+  it.each([
+    ['导入', () => importSubscription({ kind: 'url', url: 'https://example.com/sub' })],
+    ['刷新', () => refreshSubscription('subscription-1')],
+  ])('%s订阅允许引擎在 12 秒后完成下载', async (_operation, request) => {
+    vi.useFakeTimers()
+    fetchMock.mockImplementation(() => new Promise<Response>((resolve) => {
+      setTimeout(() => resolve({
+        ok: true,
+        status: 200,
+        json: async () => ({ imported: 1 }),
+      } as Response), 14_000)
+    }))
+
+    const pending = track<unknown>(request())
+    await vi.advanceTimersByTimeAsync(12_000)
+    expect(pending.settled()).toBe(false)
+    await vi.advanceTimersByTimeAsync(2_000)
+    expect(pending.result()).toEqual({ imported: 1 })
+  })
+
   it('5000ms 超时：4999ms 仍挂起，5000ms 才以 ApiTimeoutError 结束', async () => {
     vi.useFakeTimers()
     setRequestTimeoutMs(5000)

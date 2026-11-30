@@ -2,7 +2,7 @@
  * Qoder v4 P1：真实 Electron 窗口操作链 v6（CDP Input 真实指针/键盘，零 JS click 冒充）。
  *
  * 链路（fake/隔离引擎 + /tmp 数据目录，零真实外网、零系统代理变更）：
- *   1. 首检引导条真实点击「稍后再说」关闭（遮挡修正）
+ *   1. 首检全窗引导真实点击「下一步 → 进入系统」走完（旧「稍后再说」跳过路径已移除）
  *   2. UI 导入：真实点击「导入订阅」→ 真实聚焦文本域 → Input.insertText 粘贴 → 真实点击「开始导入」
  *   3. 创建并运行检查：真实勾选节点 → 真实点击「开始检查」→ SSE 完成 → 真实点击「查看报告」
  *      → 报告为真实非零数据（可达率 100%、逐节点 Google 延迟/AI/速度）
@@ -20,7 +20,11 @@ const ROOT = path.resolve(import.meta.dirname, '../..')
 const OUT = path.join(ROOT, 'docs/evidence/a6-smoke')
 mkdirSync(OUT, { recursive: true })
 
-const ELECTRON = path.join(ROOT, 'node_modules/electron/dist/Electron.app/Contents/MacOS/Electron')
+// Electron 依赖装在 desktop 工作区（与 qa_package.mjs 同一路径）；旧布局的根目录副本作兜底。
+const ELECTRON = [
+  path.join(ROOT, 'desktop/node_modules/electron/dist/Electron.app/Contents/MacOS/Electron'),
+  path.join(ROOT, 'node_modules/electron/dist/Electron.app/Contents/MacOS/Electron'),
+].find((candidate) => existsSync(candidate)) ?? path.join(ROOT, 'desktop/node_modules/electron/dist/Electron.app/Contents/MacOS/Electron')
 const APP = path.join(ROOT, 'desktop')
 const ENGINE = '/tmp/a6-fake-engine.sh'
 const USER_DATA = process.env.A6_USER_DATA ?? path.join(os.tmpdir(), `a6-user-data-${Date.now()}`)
@@ -125,7 +129,9 @@ const SEL = {
   pasteTextarea: `document.querySelector('.app-dialog textarea')`,
   startImport: `[...document.querySelectorAll('button')].find(b => b.textContent.trim() === '开始导入')`,
   importDone: `document.querySelector('[data-testid="import-result"]')`,
-  dismissGuide: `[...document.querySelectorAll('button')].find(b => b.textContent.includes('稍后再说'))`,
+  guideOverlay: `document.querySelector('[data-testid="first-run-guide"]')`,
+  guideNext: `[...document.querySelectorAll('[data-testid="first-run-guide"] button')].find(b => b.textContent.replace(/\\s/g, '') === '下一步')`,
+  guideEnterSystem: `[...document.querySelectorAll('[data-testid="first-run-guide"] button')].find(b => b.textContent.replace(/\\s/g, '') === '进入系统')`,
   nodeCheckbox: `document.querySelector('.app-check-list input[type="checkbox"]')`,
   startCheck: `[...document.querySelectorAll('button')].find(b => b.textContent.includes('开始检查'))`,
   speedCheckbox: `[...document.querySelectorAll('.app-check-option')].find(l => l.textContent.includes('测速'))?.querySelector('input')`,
@@ -188,19 +194,26 @@ async function main() {
   await sleep(2000)
   check('窗口加载渲染层（app:// 前端）', (await evaluate('document.readyState')) === 'complete')
 
-  // —— 1. 首检引导条：真实指针点击「稍后再说」关闭（遮挡修正）——
+  // —— 1. 首检全窗引导：首启自动打开、没有跳过入口；真实点「下一步 → 进入系统」走完 ——
+  // 旧链路「入口条稍后再说」已随全窗改版移除：未完成态的引导只能走完三步或退出应用。
   await navigate('/overview')
-  const guideSeen = await waitForSelector(SEL.dismissGuide, 15000)
+  const guideSeen = await waitForSelector(SEL.guideOverlay, 15000)
   if (!guideSeen) {
     const dbg = await evaluate(`(async()=>{const c=await window.ipcheck.getConfig().then(x=>x).catch(e=>String(e)); const m=c.apiBase? await fetch(c.apiBase+'/api/v1/meta',{headers:{Authorization:'Bearer '+c.token}}).then(x=>x.json()).catch(e=>String(e)) : 'no-base'; return {c, m: m && m.counts ? m.counts : m, path: location.pathname, body: document.body.textContent.slice(0,150)}})()`)
-    console.log(`[chain] 引导条诊断: ${JSON.stringify(dbg).slice(0, 400)}`)
+    console.log(`[chain] 引导诊断: ${JSON.stringify(dbg).slice(0, 400)}`)
   }
-  check('首检引导条出现（runs=0 真实空态）', guideSeen)
-  await realClick(SEL.dismissGuide)
-  await sleep(600)
-  check('首检引导条真实点击「稍后再说」后仍在（skipped 语义：入口条保留）',
-    await evaluate(`!!${SEL.dismissGuide}`))
+  check('首检全窗引导出现（runs=0 真实首启）', guideSeen)
+  check('引导没有「稍后再说 / 关闭首检引导」跳过入口',
+    !(await evaluate(`[...document.querySelectorAll('[data-testid="first-run-guide"] button')].some(b => /跳过|稍后再说/.test(b.textContent)) || !!document.querySelector('[aria-label="关闭首检引导"]')`)))
+  // 假引擎已有节点：当前方式没有新输入时「下一步」直接用已有节点检查
+  await realClick(SEL.guideNext)
+  check('自动发起的默认检查跑完后进入系统页', await waitForText('检查已完成', 15000))
   await screenshot('stage-0-guide.png')
+  await realClick(SEL.guideEnterSystem)
+  await sleep(600)
+  check('真实点击「进入系统」后引导关闭并记为已完成',
+    !(await evaluate(`!!${SEL.guideOverlay}`)) &&
+      (await evaluate(`localStorage.getItem('ipcheck.guide.state')`)) === 'completed')
 
   // —— 2. UI 导入（真实指针 + 真实键盘输入）——
   await navigate('/nodes')

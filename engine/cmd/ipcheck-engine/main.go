@@ -803,10 +803,11 @@ func attachRunPersistence(runner *check.Runner, st *store.Store, logger *slog.Lo
 			return
 		}
 		if err := st.SaveCheckRun(ctx, store.CheckRun{
-			ID:        job.ID,
-			Status:    string(job.Status),
-			CreatedAt: job.CreatedAt,
-			Payload:   payload,
+			ID:              job.ID,
+			ClientRequestID: job.ClientRequestID,
+			Status:          string(job.Status),
+			CreatedAt:       job.CreatedAt,
+			Payload:         payload,
 		}); err != nil {
 			logger.Error("persist check run failed", "run_id", job.ID, "status", string(job.Status), "error", err)
 		}

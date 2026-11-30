@@ -13,6 +13,7 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"ipcheck/engine/internal/check"
+	"ipcheck/engine/internal/store"
 )
 
 // runScopeRequest 是「检查范围」的请求形态（Word 表14）。
@@ -28,8 +29,9 @@ type runScopeRequest struct {
 // 兼容口径：老的 `{nodeIds, speedTest}` 仍然合法——此时范围按「手动选择」、
 // 检查项按 Word 默认三项、测速体积 10 MB、运行模式增量，与表14 的默认值一致。
 type runRequest struct {
-	NodeIDs   []string `json:"nodeIds"`
-	SpeedTest *bool    `json:"speedTest"`
+	ClientRequestID string   `json:"clientRequestId"`
+	NodeIDs         []string `json:"nodeIds"`
+	SpeedTest       *bool    `json:"speedTest"`
 	// Scope 缺省时由 nodeIds 推出手动选择；两者都缺时落「全部节点」。
 	Scope       *runScopeRequest `json:"scope"`
 	CheckItems  []string         `json:"checkItems"`
@@ -53,6 +55,23 @@ func (s *Server) handleCreateRun(w http.ResponseWriter, r *http.Request) {
 	if err := decodeJSON(r, &req); err != nil {
 		s.writeError(w, http.StatusBadRequest, "INVALID_BODY", "请求体不是合法 JSON", nil)
 		return
+	}
+	if len(req.ClientRequestID) > 128 || strings.TrimSpace(req.ClientRequestID) != req.ClientRequestID {
+		s.writeError(w, http.StatusBadRequest, "INVALID_REQUEST_ID", "clientRequestId 格式不正确", nil)
+		return
+	}
+	// apiRequest 会在 12 秒后取消客户端等待，但服务端可能已经受理并开始执行。
+	// 重试带相同键时先返回内存或历史记录里的原任务，不能重新解析节点后再建一个。
+	if req.ClientRequestID != "" {
+		existing, ok, err := s.findRunByClientRequestID(r.Context(), req.ClientRequestID)
+		if err != nil {
+			s.writeError(w, http.StatusInternalServerError, "STORE_ERROR", "读取检查任务失败，请重试", nil)
+			return
+		}
+		if ok {
+			s.writeJSON(w, http.StatusAccepted, existing)
+			return
+		}
 	}
 	if s.nodeRefs == nil {
 		s.writeError(w, http.StatusServiceUnavailable, "STORE_UNAVAILABLE", "本地数据库未就绪", nil)
@@ -95,12 +114,13 @@ func (s *Server) handleCreateRun(w http.ResponseWriter, r *http.Request) {
 	options.SpeedVolumeMB = speedMB
 
 	job, err := s.runs.StartSpec(check.Spec{
-		Nodes:         nodes,
-		Options:       options,
-		Scope:         resolved,
-		CheckItems:    items,
-		SpeedVolumeMB: speedMB,
-		QueuedBy:      "manual",
+		Nodes:           nodes,
+		Options:         options,
+		Scope:           resolved,
+		CheckItems:      items,
+		SpeedVolumeMB:   speedMB,
+		ClientRequestID: req.ClientRequestID,
+		QueuedBy:        "manual",
 	})
 	switch {
 	case errors.Is(err, check.ErrQueueFull):
@@ -118,6 +138,31 @@ func (s *Server) handleCreateRun(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.writeJSON(w, http.StatusAccepted, job)
+}
+
+// findRunByClientRequestID 按幂等键恢复一次创建请求的原任务。检查历史载荷会保存
+// 该键，因此应用重启后客户端仍可安全重试超时请求。
+func (s *Server) findRunByClientRequestID(ctx context.Context, requestID string) (check.Job, bool, error) {
+	for _, job := range s.runs.List() {
+		if job.ClientRequestID == requestID {
+			return job, true, nil
+		}
+	}
+	if s.store == nil {
+		return check.Job{}, false, nil
+	}
+	record, err := s.store.FindCheckRunByClientRequestID(ctx, requestID)
+	if errors.Is(err, store.ErrNotFound) {
+		return check.Job{}, false, nil
+	}
+	if err != nil {
+		return check.Job{}, false, err
+	}
+	job, ok := jobFromPayload(record.Payload)
+	if !ok {
+		return check.Job{}, false, errors.New("读取的检查任务载荷无效")
+	}
+	return job, true, nil
 }
 
 // runScopeError 是范围解析的可判定失败（带 HTTP 口径）。

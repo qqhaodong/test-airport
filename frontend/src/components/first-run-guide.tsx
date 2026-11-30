@@ -1,51 +1,69 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import type { ChangeEvent } from 'react'
+import { cloneElement, isValidElement, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
+import type { ChangeEvent, ReactElement, ReactNode } from 'react'
 import { useNavigate } from 'react-router-dom'
+import { useQueryClient } from '@tanstack/react-query'
+import { Alert, Button, Input, Spin, Steps, Tabs } from 'antd'
+import type { StepsProps } from 'antd'
 import {
-  Button,
-  EmptyState,
+  Button as UiButton,
   IconAlert,
+  IconCheck,
   IconClose,
-  IconPlay,
-  IconRefresh,
-  SegmentedControl,
+  IconFolder,
+  IconPlus,
 } from '@ipcheck/ui'
-import type {
-  ImportSubscriptionRequest,
-  RunJob,
-  RunScope,
-  SubscriptionKind,
-} from '@ipcheck/contracts'
+import type { EnginePillStatus } from '@ipcheck/ui'
+import type { CreateRunRequest, RunJob, SubscriptionKind } from '@ipcheck/contracts'
 import { MAX_SUBSCRIPTION_BYTES } from '@ipcheck/contracts'
-import { errorMessage } from '../api/client'
 import {
-  describeSubscriptionFailure,
-  type SubscriptionFailure,
-  type SubscriptionFailureActionKind,
-} from '../api/subscription-errors'
-import { useAllNodes, useImportSubscription, useSubscriptions } from '../api/catalog'
-import { createRun, cancelRun, useRunStream } from '../api/runs'
+  ApiRequestError,
+  errorBannerText,
+  errorMessage,
+} from '../api/client'
+import { failureOffersRetry } from '../api/subscription-errors'
+import {
+  CATALOG_NODES_ALL_KEY,
+  importSubscription,
+  listAllNodes,
+  useAllNodes,
+  useInvalidateCatalog,
+} from '../api/catalog'
+import { cancelRun, createRun, getRun, streamRunEvents } from '../api/runs'
 import { useRecommendations } from '../api/m4'
 import { useEngine } from '../api/engine-context'
-import { validateRemoteUrl } from './import-subscription-dialog'
-import { SubscriptionFailureNotice } from './subscription-failure-notice'
-import { describeSourceAccounting } from './import-accounting'
+import {
+  SUBSCRIPTION_LIMIT_LABEL,
+  formatMiB,
+  importFailureSummary,
+  isSubmittable,
+  localImportFailure,
+  newPasteItem,
+  newUrlItem,
+  nextImportItemId,
+  runImportBatch,
+  urlItemProblem,
+  utf8Bytes,
+} from './guide-import'
+import type {
+  FileImportItem,
+  ImportItem,
+  ImportItemPatch,
+  PasteImportItem,
+  UrlImportItem,
+} from './guide-import'
 
 /**
- * 首检引导：Stitch 屏 02-10 的产品化实现。
+ * 首检引导：入口条 + 全窗三步引导（导入 → 检查 → 系统）。
  *
- *  - FirstRunEntryBar：屏 02/10「未完成入口态」——本机还没有任何检查记录时出现。
- *  - FirstRunGuide：屏 03-09 全屏遮罩三步向导。
- *      第 1 步 导入订阅（03 默认态 / 04 导入失败）
- *      第 2 步 发起检查（05 默认态 / 06 检查中 / 07 内核不可用 / 中止）
- *      第 3 步 看推荐结论（08 候选列表 / 09 0 候选空态）
+ *  - FirstRunEntryBar：概览顶部的入口条（历史「已跳过」状态保留它）。
+ *  - FirstRunGuide：全窗不透明容器，盖住标题区、侧栏、主面板与状态条。
+ *      第 1 步 导入：订阅链接逐行 / 粘贴内容 / 本地 YAML 多选，一批提交当前方式，
+ *              每项各走一次单来源导入接口，逐项报告失败、成功项不重复提交；
+ *      第 2 步 检查：自动发起一次默认检查，只认事件流里真实的 done；
+ *      第 3 步 系统：检查已完成 + 节点摘要，「进入系统」记住已完成。
  *
- * 原则（PRD 5.1.1（1）②③）：
- *  - 第 2 步的范围、节点数、时长与流量全部来自真实节点与订阅；预估按 PRD
- *    的 49 节点基准折算，不写死数字。
- *  - 第 3 步只认本次 runId 命中的真实推荐报告：有候选 → /recommend，
- *    零候选 → /settings/scoring；不再用「判定正常即候选」的旧静态口径。
- *  - 中止留在第 2 步，保留已完成结果与 runId，按实际完成节点数计分母。
+ * 退出口只有两个：走完三步（记 completed），或「关闭窗口」经受信桥接退出整个应用
+ * （首检保持未完成，下次启动继续）。遮罩、Esc 与右上角都不提供跳过。
  */
 
 export interface FirstRunEntryBarProps {
@@ -73,17 +91,17 @@ export function FirstRunEntryBar({ onStart, onSkip }: FirstRunEntryBarProps) {
           开始第一次节点体检
         </h2>
         <p className="app-entry-bar__desc" id="first-run-entry-desc">
-          三步走完导入 → 检查 → 结果：体检只针对你自己的订阅节点，数据留在本机。
+          三步走完导入 → 检查 → 系统：体检只针对你自己的订阅节点，数据留在本机。
         </p>
       </div>
       <div className="app-entry-bar__actions">
-        <Button variant="primary" onClick={onStart}>
+        <UiButton variant="primary" onClick={onStart}>
           开始首检
-        </Button>
+        </UiButton>
         {onSkip && (
-          <Button variant="ghost" onClick={onSkip}>
+          <UiButton variant="ghost" onClick={onSkip}>
             稍后再说
-          </Button>
+          </UiButton>
         )}
       </div>
     </section>
@@ -92,1167 +110,1409 @@ export function FirstRunEntryBar({ onStart, onSkip }: FirstRunEntryBarProps) {
 
 export interface FirstRunGuideProps {
   open: boolean
-  onClose: () => void
-  /** 走到第三步「看全部推荐」时回调（用于记住「已完成」四态）。 */
-  onFinish?: () => void
+  /** 「进入系统」：记住已完成并关闭引导（由宿主写入表35 四态）。 */
+  onFinish: () => void
 }
 
-/** 屏 03-09：全屏遮罩三步向导；关闭即卸载，状态随挂载重置。 */
-export function FirstRunGuide({ open, onClose, onFinish }: FirstRunGuideProps) {
+/** 全窗三步引导；关闭即卸载，状态随挂载重置。 */
+export function FirstRunGuide({ open, onFinish }: FirstRunGuideProps) {
   if (!open) return null
-  return <FirstRunGuideContent onClose={onClose} onFinish={onFinish} />
+  return <FirstRunGuideContent onFinish={onFinish} />
 }
 
-const STEP_LABELS = ['导入订阅', '发起检查', '看推荐结论'] as const
+type GuideStep = 0 | 1 | 2
 
-const KIND_OPTIONS: Array<{ value: SubscriptionKind; label: string }> = [
-  { value: 'url', label: '订阅链接' },
-  { value: 'paste', label: '粘贴内容' },
-  { value: 'file', label: '本地 YAML' },
-]
+/**
+ * 检查页的阶段：
+ *  starting/tracking/aborting 是「进行中」；canceled/failed/start-failed/lost 留在检查页
+ *  给出恢复入口；done 只由引擎回报的真实终态 done 触发，随后进入系统页。
+ */
+type CheckPhase =
+  | 'starting'
+  | 'tracking'
+  | 'aborting'
+  | 'canceled'
+  | 'failed'
+  | 'start-failed'
+  | 'start-unknown'
+  | 'lost'
+  | 'done'
 
-type ScopeKind = 'all' | 'subscription' | 'region'
-type CheckItemKey = 'ai' | 'streaming' | 'purity' | 'speed'
+const STEP_TITLES = ['导入', '检查', '系统'] as const
 
-const CHECK_ITEM_OPTIONS: Array<{ key: CheckItemKey; label: string }> = [
-  { key: 'ai', label: 'AI 服务' },
-  { key: 'streaming', label: '流媒体' },
-  { key: 'purity', label: '纯净度' },
-  { key: 'speed', label: '测速' },
-]
-
-/** PRD 表 14：测速单节点下载量三档，默认 10 MB。 */
-const SPEED_VOLUMES = [10, 25, 50] as const
-
-/** 复选/单选行：只补布局，不新增全局 CSS（样式表不在本任务改动范围）。 */
-const CHECK_OPTION_STYLE = {
-  display: 'flex',
-  alignItems: 'center',
-  gap: 8,
-  padding: '4px 0',
-} as const
-
-/** PRD 口径：基础检查 49 个节点 2–3 分钟，含测速 4–6 分钟，按节点数折算。 */
-const ESTIMATE_BASE_NODES = 49
-const ESTIMATE_BASE_MINUTES = { check: [2, 3] as const, withSpeed: [4, 6] as const }
-
-function formatTraffic(mb: number): string {
-  if (mb <= 0) return '约 0 MB'
-  if (mb >= 1024) return `约 ${(mb / 1024).toFixed(1)} GB`
-  return `约 ${mb} MB`
+const KIND_LABELS: Record<SubscriptionKind, string> = {
+  url: '订阅链接',
+  paste: '粘贴内容',
+  file: '本地 YAML',
 }
 
-function resultStatusLabel(status: string): string {
-  switch (status) {
-    case 'ok':
-      return '正常'
-    case 'restricted':
-      return '受限'
-    case 'blocked':
-      return '拦截'
+/** 现有默认检查：全部可用节点 · AI 服务 / 流媒体 / 纯净度 · 测速关 · 增量模式。 */
+export const GUIDE_DEFAULT_RUN: CreateRunRequest = {
+  scope: { kind: 'all' },
+  speedTest: false,
+  checkItems: ['ai', 'streaming', 'purity'],
+  speedVolumeMB: 10,
+  runMode: 'incremental',
+}
+
+const TERMINAL_STATUSES: ReadonlySet<RunJob['status']> = new Set([
+  'done',
+  'canceled',
+  'failed',
+  'interrupted',
+])
+
+const ENGINE_NOTICE_TITLE: Record<EnginePillStatus, string> = {
+  ready: '本地引擎已就绪',
+  starting: '本地引擎启动中',
+  restarting: '本地引擎重启中',
+  unavailable: '本地引擎未连接',
+  stopped: '本地引擎已停止',
+}
+
+const FOCUSABLE =
+  'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+
+function isRunning(phase: CheckPhase): boolean {
+  return phase === 'starting' || phase === 'tracking' || phase === 'aborting'
+}
+
+function checkTitle(phase: CheckPhase): string {
+  switch (phase) {
+    case 'aborting':
+      return '正在中止检查'
+    case 'canceled':
+      return '检查已中止'
+    case 'failed':
+      return '检查未完成'
+    case 'start-failed':
+      return '无法发起检查'
+    case 'start-unknown':
+      return '正在确认检查请求'
+    case 'lost':
+      return '检查进度连接中断'
     default:
-      return '无法判定'
+      return '正在检查节点'
   }
 }
 
-function FirstRunGuideContent({ onClose, onFinish }: { onClose: () => void; onFinish?: () => void }) {
+function emptyInputMessage(kind: SubscriptionKind): string {
+  if (kind === 'url') return '请先填写至少一条订阅链接。'
+  if (kind === 'paste') return '请先粘贴订阅内容。'
+  return '请先选择至少一个订阅文件。'
+}
+
+function formatSize(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
+  return `${formatMiB(bytes)} MiB`
+}
+
+/** 选中即入列表的占位条目：读取完成前 reading=true、不可提交。 */
+function filePlaceholder(file: File): FileImportItem {
+  return {
+    id: nextImportItemId('file'),
+    clientRequestId: crypto.randomUUID(),
+    kind: 'file',
+    fileName: file.name,
+    size: file.size,
+    fingerprint: `${file.name}:${file.size}:${file.lastModified}`,
+    content: null,
+    status: 'idle',
+    reading: true,
+  }
+}
+
+/** 读出文本并给出终态条目：超限 / 读取失败都是本地失败，只能移除。 */
+async function readFileItem(file: File, placeholder: FileImportItem): Promise<FileImportItem> {
+  if (file.size > MAX_SUBSCRIPTION_BYTES) {
+    return {
+      ...placeholder,
+      reading: false,
+      status: 'failed',
+      failure: localImportFailure(
+        `文件超过 ${SUBSCRIPTION_LIMIT_LABEL} 上限`,
+        `当前 ${formatMiB(file.size)} MiB；请精简后重新选择，或移除此文件后继续。`,
+      ),
+    }
+  }
+  try {
+    const text = await file.text()
+    return { ...placeholder, reading: false, content: text, status: 'idle' }
+  } catch {
+    return {
+      ...placeholder,
+      reading: false,
+      status: 'failed',
+      failure: localImportFailure(
+        '读取文件失败',
+        '请确认文件是可读的纯文本；也可以移除此文件后继续。',
+      ),
+    }
+  }
+}
+
+/** antd Steps 的序号/勾选图标只是装饰：读屏读标题与「已完成」，不读英文图标名。 */
+const renderStepIcon: NonNullable<StepsProps['iconRender']> = (node) =>
+  isValidElement(node)
+    ? cloneElement(node as ReactElement<{ 'aria-hidden'?: boolean }>, { 'aria-hidden': true })
+    : node
+
+interface ImportItemStateProps {
+  item: ImportItem
+  busy: boolean
+  onRetry?: () => void
+}
+
+/** 单项导入状态：导入中 / 已导入（锁定）/ 失败（脱敏原因 + 可重试时给重试）。 */
+function ImportItemState({ item, busy, onRetry }: ImportItemStateProps) {
+  if (item.kind === 'file' && item.reading) {
+    return (
+      <div className="app-guide-item-state" data-testid="guide-file-reading-item">
+        <Spin size="small" /> 正在读取…
+      </div>
+    )
+  }
+  if (item.status === 'pending') {
+    return (
+      <div className="app-guide-item-state" role="status">
+        <Spin size="small" /> 正在导入…
+      </div>
+    )
+  }
+  if (item.status === 'success' && item.outcome) {
+    return (
+      <p className="app-guide-item-state is-success" data-testid="guide-item-success">
+        <IconCheck size={14} /> 已导入「{item.outcome.subscriptionName}」：{item.outcome.accounting}
+      </p>
+    )
+  }
+  if (item.status === 'failed' && item.failure) {
+    const canRetry = Boolean(onRetry) && isSubmittable(item) && failureOffersRetry(item.failure)
+    return (
+      <div
+        className="app-guide-item-failure"
+        data-testid="guide-item-failure"
+        data-failure-code={item.failure.code || 'unknown'}
+        data-failure-severity={item.failure.severity}
+      >
+        <p className="app-guide-item-failure__title">
+          <IconAlert size={14} /> {item.failure.title}
+        </p>
+        <p className="app-guide-item-failure__reason">{item.failure.reason}</p>
+        {item.failure.detail && <p className="app-guide-item-failure__detail">{item.failure.detail}</p>}
+        {item.failure.advice && (
+          <p className="app-guide-item-failure__detail">下一步：{item.failure.advice}</p>
+        )}
+        {canRetry && (
+          // 关掉 antd 的两字中文按钮自动插空格（「重 试」），与全站按钮文案一致。
+          <Button size="small" onClick={onRetry} disabled={busy} autoInsertSpace={false}>
+            重试
+          </Button>
+        )}
+      </div>
+    )
+  }
+  return null
+}
+
+interface EngineNoticeProps {
+  status: EnginePillStatus
+  error: string | null
+  readonly: boolean
+  busy: boolean
+  onReconnect: () => void
+}
+
+/** 标题栏与侧栏被引导盖住后，引擎状态与重连入口只能在引导里给出。 */
+function EngineNotice({ status, error, readonly, busy, onReconnect }: EngineNoticeProps) {
+  if (readonly) {
+    return (
+      <Alert
+        className="app-guide-alert"
+        type="error"
+        showIcon
+        title="内核校验未通过，当前为只读模式"
+        description="导入与检查都不会写入数据。请重新安装或校验内核后重启应用；可以先点「关闭窗口」退出。"
+      />
+    )
+  }
+  if (status === 'ready') return null
+  return (
+    <Alert
+      className="app-guide-alert"
+      data-testid="guide-engine-notice"
+      type={status === 'unavailable' || status === 'stopped' ? 'error' : 'info'}
+      showIcon
+      title={ENGINE_NOTICE_TITLE[status]}
+      description={error ?? '正在连接本地 Go 引擎，就绪后即可导入与检查。'}
+      action={
+        <Button size="small" loading={busy} onClick={onReconnect}>
+          重新连接引擎
+        </Button>
+      }
+    />
+  )
+}
+
+function FirstRunGuideContent({ onFinish }: { onFinish: () => void }) {
   const navigate = useNavigate()
-  const { hasCapability, refresh, isLoading: engineLoading } = useEngine()
-  const checksReady = hasCapability('checks')
+  const queryClient = useQueryClient()
+  const invalidateCatalog = useInvalidateCatalog()
+  const {
+    status: engineStatus,
+    error: engineError,
+    meta,
+    canRetry,
+    refresh,
+    retryEngine,
+    hasCapability,
+  } = useEngine()
+  const titleId = useId()
+  const cancelTitleId = useId()
+  const cancelDescId = useId()
 
-  const [step, setStep] = useState<1 | 2 | 3>(1)
+  const [step, setStep] = useState<GuideStep>(0)
 
-  /* ---- 第 1 步：导入（屏 03 / 04） ---- */
+  /* ---- 第 1 步：导入（三种方式各自保留草稿） ---- */
   const [kind, setKind] = useState<SubscriptionKind>('url')
-  const [url, setUrl] = useState('')
-  const [content, setContent] = useState('')
-  const [name, setName] = useState('')
-  const [localError, setLocalError] = useState<string | null>(null)
-  /** 引擎返回的失败：与导入弹窗共用同一份分类（标题 / 原因 / 出路完全一致）。 */
-  const [importFailure, setImportFailure] = useState<SubscriptionFailure | null>(null)
-  const importMutation = useImportSubscription()
-  const [importedNote, setImportedNote] = useState<string | null>(null)
-  const [fileName, setFileName] = useState('')
+  const [urlItems, setUrlItems] = useState<UrlImportItem[]>(() => [newUrlItem()])
+  const [pasteItem, setPasteItem] = useState<PasteImportItem>(() => newPasteItem())
+  const [fileItems, setFileItems] = useState<FileImportItem[]>([])
+  /** 失焦过的链接行才显示行内校验；点过「下一步」后全部显示。 */
+  const [touchedUrls, setTouchedUrls] = useState<ReadonlySet<string>>(() => new Set())
+  const [validateAllUrls, setValidateAllUrls] = useState(false)
+  const [lastAddedUrlId, setLastAddedUrlId] = useState<string | null>(null)
+  const [importing, setImporting] = useState(false)
+  /** 本批进度（第 current / total 项）：批次进行中显示，并说明为何输入被锁定。 */
+  const [batchProgress, setBatchProgress] = useState<{ current: number; total: number } | null>(
+    null,
+  )
+  /** 正在读取的文件批次数：大于 0 时整页不能继续。 */
+  const [readingFiles, setReadingFiles] = useState(0)
+  const [importNotice, setImportNotice] = useState<string | null>(null)
+  const [quitting, setQuitting] = useState(false)
+  const [quitError, setQuitError] = useState<string | null>(null)
+  const [engineBusy, setEngineBusy] = useState(false)
   const fileInputRef = useRef<HTMLInputElement>(null)
-
-  /* ---- 第 2 步：范围 / 检查项 / 预估（屏 05 / 06 / 07） ---- */
-  const nodesQuery = useAllNodes({}, true)
-  const nodes = useMemo(() => nodesQuery.data?.items ?? [], [nodesQuery.data])
-  const subscriptionsQuery = useSubscriptions(true)
-  const subscriptions = useMemo(
-    () => subscriptionsQuery.data?.items ?? [],
-    [subscriptionsQuery.data],
-  )
-
-  const [scopeKind, setScopeKind] = useState<ScopeKind>('all')
-  /** 空串表示跟随订阅列表的第一项（导入后列表会刷新，不把默认值写死）。 */
-  const [subscriptionId, setSubscriptionId] = useState('')
-  const [regions, setRegions] = useState<string[]>([])
-  const [checks, setChecks] = useState<Record<CheckItemKey, boolean>>({
-    ai: true,
-    streaming: true,
-    purity: true,
-    speed: false,
-  })
-  const [speedVolumeMB, setSpeedVolumeMB] = useState<number>(10)
-
-  const [runId, setRunId] = useState<string | null>(null)
-  /** 只控制 SSE 事件流：中止后保留 runId 作为报告来源，但不再订阅终态任务。 */
-  const [streamRunId, setStreamRunId] = useState<string | null>(null)
-  /** createRun 返回的首个快照：填满 SSE 建立前的空窗，避免点完「开始检查」闪回表单。 */
-  const [startedJob, setStartedJob] = useState<RunJob | null>(null)
-  const [starting, setStarting] = useState(false)
-  const [startError, setStartError] = useState<string | null>(null)
-  const [finishedJob, setFinishedJob] = useState<RunJob | null>(null)
-  const [abortedJob, setAbortedJob] = useState<RunJob | null>(null)
-  const abortingRef = useRef(false)
-  /** 中止请求在途时如果任务真的跑完了，用它兜底，避免界面停在既非运行也非完成的空档。 */
-  const finishedRef = useRef<RunJob | null>(null)
-  const abortHeadingRef = useRef<HTMLHeadingElement>(null)
-  /** 首检卡本体：脚本聚焦（tabIndex=-1）与焦点环内含的作用域（Task 16R）。 */
-  const dialogRef = useRef<HTMLDivElement>(null)
-
-  /* ---- Task 7：剩余时间、中止确认与 Esc 行为 ---- */
-  const [cancelConfirmOpen, setCancelConfirmOpen] = useState(false)
-  const [cancelling, setCancelling] = useState(false)
-  const [abortError, setAbortError] = useState<string | null>(null)
-  const speedTest = checks.speed
-
-  const activeSubscriptionId = subscriptionId || subscriptions[0]?.id || ''
-  const activeSubscription = useMemo(
-    () => subscriptions.find((item) => item.id === activeSubscriptionId),
-    [subscriptions, activeSubscriptionId],
-  )
-
-  /** 地区来自节点名推导的真实 region；空地区不参与「按地区」。 */
-  const regionOptions = useMemo(() => {
-    const counts = new Map<string, number>()
-    for (const node of nodes) {
-      const code = node.region?.trim().toUpperCase()
-      if (!code) continue
-      counts.set(code, (counts.get(code) ?? 0) + 1)
-    }
-    return [...counts.entries()].sort(([a], [b]) => a.localeCompare(b))
-  }, [nodes])
-
-  const scopedNodes = useMemo(() => {
-    if (scopeKind === 'all') return nodes
-    if (scopeKind === 'subscription') {
-      if (!activeSubscriptionId) return []
-      return nodes.filter((node) => node.subscriptionId === activeSubscriptionId)
-    }
-    const wanted = new Set(regions.map((code) => code.toUpperCase()))
-    return nodes.filter((node) => {
-      const code = node.region?.trim().toUpperCase()
-      return Boolean(code && wanted.has(code))
-    })
-  }, [nodes, scopeKind, activeSubscriptionId, regions])
-
-  const nodeCount = scopedNodes.length
-  const selectedCheckItems = useMemo(
-    () => CHECK_ITEM_OPTIONS.filter((item) => checks[item.key]).map((item) => item.key),
-    [checks],
-  )
-
+  const addUrlRef = useRef<HTMLButtonElement>(null)
   /**
-   * PRD 预估口径：分钟数按节点数相对 49 个节点的倍率折算；测速未勾选时
-   * 额外流量为 0，勾选后 = 范围节点数 × 单节点下载量。没有节点时不编数字。
+   * 批次与读取的同步闸门。批次开始时已经按条目快照了请求内容，执行期间任何编辑、
+   * 删除或切换方式都会让「提交的旧地址」与「被标为已导入的新文本」错位，
+   * 所以处理函数先查这两个 ref（同一事件循环里 state 还没来得及重渲染）。
    */
-  const estimate = useMemo(() => {
-    const base = speedTest ? ESTIMATE_BASE_MINUTES.withSpeed : ESTIMATE_BASE_MINUTES.check
-    const factor = nodeCount / ESTIMATE_BASE_NODES
-    const low = Math.max(1, Math.ceil(base[0] * factor))
-    const high = Math.max(low + 1, Math.ceil(base[1] * factor))
-    const trafficMB = speedTest ? nodeCount * speedVolumeMB : 0
-    return { low, high, trafficMB }
-  }, [nodeCount, speedTest, speedVolumeMB])
+  const importingRef = useRef(false)
+  const readingRef = useRef(0)
 
-  const handleFinished = useCallback((job: RunJob) => {
-    finishedRef.current = job
-    setFinishedJob(job)
-    // 用户已经点了中止：取消请求与 finished 事件可能同时到达，
-    // 这时不能把中止伪装成「跑完了」，等 cancel 的真实响应决定停留位置。
-    if (abortingRef.current) return
-    setStep(3)
+  const subscriptionsReady = hasCapability('subscriptions')
+  const nodesQuery = useAllNodes({}, subscriptionsReady)
+  const existingNodes = nodesQuery.data?.items.length ?? 0
+
+  /* ---- 第 2 步：检查 ---- */
+  const [phase, setPhase] = useState<CheckPhase>('starting')
+  const [liveJob, setLiveJob] = useState<RunJob | null>(null)
+  /** 事件流是否已经回报过：回报之前只显示加载与状态文案，不拿创建快照冒充进度。 */
+  const [hasProgress, setHasProgress] = useState(false)
+  const [reconnects, setReconnects] = useState(0)
+  /** 事件流订阅键：epoch 变化即重新订阅（重连后从头补发，以引擎记录为准）。 */
+  const [trackKey, setTrackKey] = useState<{ id: string; epoch: number } | null>(null)
+  const [checkError, setCheckError] = useState<string | null>(null)
+  const [abortError, setAbortError] = useState<string | null>(null)
+  const [cancelConfirmOpen, setCancelConfirmOpen] = useState(false)
+  const [doneJob, setDoneJob] = useState<RunJob | null>(null)
+  /** 当前运行：异步回调（事件、取消响应、重连读取）都先核对它，旧运行的回报一律丢弃。 */
+  const runIdRef = useRef<string | null>(null)
+  /** 超时后重试创建请求时复用同一个键，由引擎返回原任务而不是再开一个。 */
+  const clientRequestIdRef = useRef<string | null>(null)
+  const startingRef = useRef(false)
+  const epochRef = useRef(0)
+
+  const dialogRef = useRef<HTMLElement>(null)
+  const headingRef = useRef<HTMLHeadingElement>(null)
+  const confirmRef = useRef<HTMLDivElement>(null)
+  const keepCheckingRef = useRef<HTMLButtonElement>(null)
+  const abortTriggerRef = useRef<HTMLButtonElement>(null)
+
+  /* ------------------------------------------------------------------ *
+   * 焦点与键盘：打开/切换步骤后焦点到标题；Tab 在最内层对话框内回环；
+   * Esc 不跳过引导，只关闭卡内的中止确认。背景由壳层 inert 隔离。
+   * ------------------------------------------------------------------ */
+
+  useEffect(() => {
+    const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null
+    return () => {
+      if (previous && previous !== document.body && document.contains(previous)) previous.focus()
+    }
   }, [])
 
-  const stream = useRunStream(streamRunId, startedJob, Boolean(streamRunId), handleFinished)
-  const liveJob: RunJob | null = stream.job
-  const running = Boolean(streamRunId) && (liveJob?.status === 'running' || stream.streaming)
-
-  /**
-   * Esc 关闭向导（PRD 明确关闭路径之一）：与卡内关闭按钮同一条 onClose，
-   * 但与遮罩不同——遮罩空白处点击不关闭（final-ui-backdrop-and-scheduler-label）。
-   * 发起中/中止请求进行中时不响应——这时关掉会让用户失去对本次运行的控制入口。
-   *
-   * 无障碍（Task 16R）：同一条监听里补**焦点环内含**。真实窗口实测（Tab×14）原来
-   * 焦点会直接走到遮罩背后的标题栏、侧栏与 KPI 卡——键盘用户打开首检后按 Tab
-   * 根本到不了「开始导入 / 下一步」。这里让 Tab / Shift+Tab 在当前最内层 dialog
-   * 内双向回环（中止确认是卡内第二层），不新增任何控件、不改关闭条件与顺序。
-   */
+  const focusKey =
+    step === 1
+      ? `check:${phase === 'starting' || phase === 'tracking' ? 'running' : phase}`
+      : `step:${step}`
   useEffect(() => {
-    const focusablesIn = (scope: HTMLElement): HTMLElement[] =>
-      Array.from(
-        scope.querySelectorAll<HTMLElement>(
-          'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
-        ),
-      ).filter((node) => !node.hasAttribute('hidden') && node.getAttribute('aria-hidden') !== 'true')
+    headingRef.current?.focus()
+  }, [focusKey])
 
+  useEffect(() => {
+    if (cancelConfirmOpen) keepCheckingRef.current?.focus()
+  }, [cancelConfirmOpen])
+
+  useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
-        if (starting || cancelling) return
-        onClose()
+        if (cancelConfirmOpen && phase !== 'aborting') {
+          event.preventDefault()
+          setCancelConfirmOpen(false)
+          abortTriggerRef.current?.focus()
+        }
         return
       }
       if (event.key !== 'Tab') return
-      const dialog = dialogRef.current
-      if (!dialog) return
-      const active = document.activeElement
-      const scope =
-        (active instanceof HTMLElement
-          ? active.closest<HTMLElement>('[role="dialog"]')
-          : null) ?? dialog
-      const items = focusablesIn(scope)
-      if (items.length === 0) {
-        event.preventDefault()
-        scope.focus()
-        return
-      }
+      const scope = (cancelConfirmOpen ? confirmRef.current : null) ?? dialogRef.current
+      if (!scope) return
+      const items = Array.from(scope.querySelectorAll<HTMLElement>(FOCUSABLE)).filter(
+        (node) =>
+          node.tabIndex >= 0 &&
+          !node.hasAttribute('hidden') &&
+          !node.closest('[aria-hidden="true"], [hidden]'),
+      )
       const first = items[0]
       const last = items[items.length - 1]
       if (!first || !last) {
         event.preventDefault()
-        scope.focus()
         return
       }
+      const active = document.activeElement
       const inside = active instanceof HTMLElement && scope.contains(active)
       if (!event.shiftKey && (!inside || active === last)) {
         event.preventDefault()
         first.focus()
-      } else if (event.shiftKey && (!inside || active === first || active === scope)) {
+      } else if (
+        event.shiftKey &&
+        (!inside || active === first || active === headingRef.current || active === scope)
+      ) {
         event.preventDefault()
         last.focus()
       }
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [onClose, starting, cancelling])
+  }, [cancelConfirmOpen, phase])
 
-  /**
-   * 打开时把焦点送进遮罩（读屏先播报「第一次检查，三步搞定 · dialog」），关闭/卸载时
-   * 归还给打开它的元素（入口条「开始首检」或设置页「重新打开引导」）。实测原来打开后
-   * activeElement 仍是 body、关闭后焦点落回 body——键盘用户每一步都要从头 Tab。
-   */
-  useEffect(() => {
-    const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null
-    dialogRef.current?.focus()
-    return () => {
-      if (previous && document.contains(previous)) previous.focus()
-    }
+  /* ------------------------------------------------------------------ *
+   * 第 1 步：导入
+   * ------------------------------------------------------------------ */
+
+  const patchItem = useCallback((id: string, patch: ImportItemPatch) => {
+    setUrlItems((prev) =>
+      prev.some((item) => item.id === id)
+        ? prev.map((item) => (item.id === id ? { ...item, ...patch } : item))
+        : prev,
+    )
+    setFileItems((prev) =>
+      prev.some((item) => item.id === id)
+        ? prev.map((item) => (item.id === id ? { ...item, ...patch } : item))
+        : prev,
+    )
+    setPasteItem((prev) => (prev.id === id ? { ...prev, ...patch } : prev))
   }, [])
 
-  /**
-   * 剩余时间（Task 7）：按已回填节点的实际耗时估算（均值 × 剩余节点数）。
-   * 没有任何样本时如实说「暂无法估算」，不编一个假数字。
-   */
-  const etaText = useMemo(() => {
-    if (!running) return null
-    const durations = (liveJob?.results ?? [])
-      .map((item) => item.durationMs)
-      .filter((value): value is number => typeof value === 'number' && value > 0)
-    if (durations.length === 0) {
-      return '剩余时间 · 暂无法估算（第 1 个节点回填后按实际耗时估算）'
-    }
-    const remaining = Math.max((liveJob?.total ?? 0) - (liveJob?.completed ?? 0), 0)
-    const avgMs = durations.reduce((sum, value) => sum + value, 0) / durations.length
-    const seconds = Math.max(Math.round((avgMs * remaining) / 1000), 1)
-    return seconds >= 60
-      ? `预计剩余约 ${Math.ceil(seconds / 60)} 分钟（按已完成节点均耗时估算）`
-      : `预计剩余约 ${seconds} 秒（按已完成节点均耗时估算）`
-  }, [running, liveJob])
+  const currentItems = useMemo<ImportItem[]>(
+    () => (kind === 'url' ? urlItems : kind === 'file' ? fileItems : [pasteItem]),
+    [fileItems, kind, pasteItem, urlItems],
+  )
+  const failureSummary = importFailureSummary(currentItems)
 
-  /** 本地 YAML / 文本订阅：只在本机按文本读取，内容随导入请求提交给本地引擎。 */
-  const pickFile = useCallback(async (event: ChangeEvent<HTMLInputElement>) => {
-    const file = event.target.files?.[0]
-    // 同一文件重选时也要触发 onChange，否则第二次点击没有任何反应。
-    event.target.value = ''
-    if (!file) return
-    if (file.size > MAX_SUBSCRIPTION_BYTES) {
-      setLocalError(`文件超过 4 MiB 上限（当前 ${(file.size / 1024 / 1024).toFixed(1)} MiB）`)
-      setContent('')
-      setFileName('')
-      return
-    }
-    try {
-      const text = await file.text()
-      setContent(text)
-      setFileName(file.name)
-      setName((prev) => (prev.trim() ? prev : file.name.replace(/\.[^.]+$/, '')))
-      setLocalError(null)
-    } catch {
-      setLocalError('读取文件失败，请确认文件是可读的纯文本')
-    }
-  }, [])
-
-  const submitImport = useCallback(() => {
-    setLocalError(null)
-    setImportFailure(null)
-    if (kind === 'url') {
-      const invalid = validateRemoteUrl(url)
-      if (invalid) {
-        setLocalError(invalid)
-        return
-      }
-    } else if (content.trim() === '') {
-      setLocalError(kind === 'file' ? '请先选择一个订阅文件' : '请先粘贴订阅内容')
-      return
-    }
-    const body: ImportSubscriptionRequest = {
-      kind,
-      ...(name.trim() ? { name: name.trim() } : {}),
-      ...(kind === 'url' ? { url: url.trim() } : { content }),
-    }
-    importMutation.mutate(body, {
-      onSuccess: (data) => {
-        setImportedNote(`已导入「${data.subscription.name}」：${describeSourceAccounting(data)}`)
-        setStep(2)
-      },
-      // 与导入弹窗同一套分类：标题、原因、出路一致，安全阻断不给重试。
-      onError: (error) => setImportFailure(describeSubscriptionFailure(error)),
-    })
-  }, [content, importMutation, kind, name, url])
-
-  /** 出路按钮：重试重新提交，其余切到对应的导入方式（不经过网络）。 */
-  const handleImportFailureAction = useCallback(
-    (action: SubscriptionFailureActionKind) => {
-      if (action === 'retry') {
-        submitImport()
-        return
-      }
-      setKind(action)
-      setLocalError(null)
-      setImportFailure(null)
-    },
-    [submitImport],
+  const submitOne = useCallback(
+    (request: Parameters<typeof importSubscription>[0]) => importSubscription(request),
+    [],
   )
 
-  const toggleCheck = useCallback((key: CheckItemKey) => {
-    setChecks((prev) => ({ ...prev, [key]: !prev[key] }))
-  }, [])
+  /** 刷新节点目录（订阅、节点、meta 计数一起失效），返回最新的可检查节点数。 */
+  const refreshNodeCatalog = useCallback(async () => {
+    await invalidateCatalog()
+    const data = await queryClient.fetchQuery({
+      queryKey: [...CATALOG_NODES_ALL_KEY, {}],
+      queryFn: ({ signal }) => listAllNodes({}, signal),
+      // 刚被失效刷新过的结果直接复用，不再重复拉取。
+      staleTime: 2_000,
+    })
+    return data.items.length
+  }, [invalidateCatalog, queryClient])
 
-  const toggleRegion = useCallback((code: string) => {
-    setRegions((prev) => (prev.includes(code) ? prev.filter((item) => item !== code) : [...prev, code]))
-  }, [])
+  /** 批次执行期间：输入只读、删除与添加禁用、不能切换导入方式（处理函数同样拒绝）。 */
+  const switchKind = (next: string) => {
+    if (importingRef.current) return
+    setKind(next as SubscriptionKind)
+    setImportNotice(null)
+  }
 
-  const startRun = useCallback(async () => {
-    if (nodeCount === 0 || selectedCheckItems.length === 0) return
-    setStarting(true)
-    setStartError(null)
-    setAbortError(null)
-    setAbortedJob(null)
-    setFinishedJob(null)
-    setStartedJob(null)
-    finishedRef.current = null
-    try {
-      const scope: RunScope =
-        scopeKind === 'all'
-          ? { kind: 'all' }
-          : scopeKind === 'subscription'
-            ? { kind: 'subscription', subscriptionId: activeSubscriptionId }
-            : {
-                kind: 'region',
-                regions: regions.map((code) => code.toUpperCase()).sort(),
-              }
-      const created = await createRun({
-        scope,
-        speedTest,
-        checkItems: selectedCheckItems,
-        speedVolumeMB,
-        runMode: 'incremental',
-      })
-      setRunId(created.id)
-      setStartedJob(created)
-      setStreamRunId(created.id)
-    } catch (error) {
-      // 屏 07：引擎不可用 / 启动失败都如实进入异常态，保留重试入口。
-      setStartError(errorMessage(error))
-    } finally {
-      setStarting(false)
-    }
-  }, [
-    activeSubscriptionId,
-    nodeCount,
-    regions,
-    scopeKind,
-    selectedCheckItems,
-    speedTest,
-    speedVolumeMB,
-  ])
+  const updateUrl = (id: string, value: string) => {
+    if (importingRef.current) return
+    const clientRequestId = crypto.randomUUID()
+    setUrlItems((prev) =>
+      prev.map((item) =>
+        item.id === id && item.status !== 'success' && item.status !== 'pending'
+          ? { ...item, url: value, clientRequestId: item.url === value ? item.clientRequestId : clientRequestId, status: 'idle', failure: undefined }
+          : item,
+      ),
+    )
+  }
 
-  const retryCheck = useCallback(async () => {
-    if (!checksReady) {
-      // 引擎还没上报检查能力：先重新探测，能力恢复后表单会自动回来。
-      setStartError(null)
-      await refresh()
-      return
-    }
-    await startRun()
-  }, [checksReady, refresh, startRun])
+  const touchUrl = (id: string) => {
+    setTouchedUrls((prev) => (prev.has(id) ? prev : new Set(prev).add(id)))
+  }
 
-  /** 有候选：真实完成引导（completed），主操作落在推荐页。 */
-  const finishToRecommend = useCallback(() => {
-    onFinish?.()
-    onClose()
-    navigate('/recommend')
-  }, [navigate, onClose, onFinish])
+  const addUrl = () => {
+    if (importingRef.current) return
+    const item = newUrlItem()
+    setUrlItems((prev) => [...prev, item])
+    setLastAddedUrlId(item.id)
+  }
 
-  /** 零候选：按 PRD 按「已跳过」处理并保留入口条，主操作落在评分与推荐设置。 */
-  const goToScoring = useCallback(() => {
-    onClose()
-    navigate('/settings/scoring')
-  }, [navigate, onClose])
+  const removeUrl = (id: string) => {
+    if (importingRef.current) return
+    setUrlItems((prev) => {
+      const next = prev.filter((item) => item.id !== id || item.status === 'success')
+      return next.length > 0 ? next : [newUrlItem()]
+    })
+    setImportNotice(null)
+    // 被删的那一行（连同它的删除按钮）即将消失，焦点交给「添加链接」而不是落回 body。
+    addUrlRef.current?.focus()
+  }
 
-  /** 推荐结论不可用时的诚实出路：关闭遮罩（记 skipped）去看完整报告。 */
-  const goToRuns = useCallback(() => {
-    onClose()
-    navigate('/runs')
-  }, [navigate, onClose])
-
-  /** 内核未通过校验时的修复出口（PRD 5.1.1（1）② 异常场景 → 5.1.7（3））。 */
-  const goToRuntime = useCallback(() => {
-    onClose()
-    navigate('/settings/runtime')
-  }, [navigate, onClose])
-
-  /** 中止视图出现时把焦点移到标题，读屏能立即读到「检查已中止」。 */
-  useEffect(() => {
-    if (abortedJob) abortHeadingRef.current?.focus()
-  }, [abortedJob])
+  const updatePaste = (value: string) => {
+    if (importingRef.current) return
+    const clientRequestId = crypto.randomUUID()
+    setPasteItem((prev) =>
+      prev.status === 'success' || prev.status === 'pending'
+        ? prev
+        : { ...prev, content: value, clientRequestId: prev.content === value ? prev.clientRequestId : clientRequestId, status: 'idle', failure: undefined },
+    )
+  }
 
   /**
-   * 确认中止（PRD 5.1.1（1）②）：留在第 2 步的「检查已中止」视图。
-   * 取消返回的任务就是报告来源：保留 runId 与已回填结果，分母只用实际
-   * 完成的节点数；绝不把中止显示成「完成」或跳到第 3 步。
+   * 多选文件：先以「读取中」占位入列（用户立刻看到选了什么），再逐个读出文本。
+   * 读取期间 readingRef > 0，「下一步」禁用且处理函数拒绝继续，读完才放行。
    */
-  const confirmAbort = useCallback(async () => {
-    if (!runId || cancelling) return
-    abortingRef.current = true
-    setCancelling(true)
-    setAbortError(null)
-    try {
-      const job = await cancelRun(runId)
-      // 任务已终态：关闭事件流，但保留 runId 作为报告来源。
-      setStreamRunId(null)
-      setCancelConfirmOpen(false)
-      if (job.status === 'done') {
-        // 取消与完成撞车：只认引擎返回的完成事实，如实进入第 3 步。
-        setAbortedJob(null)
-        setFinishedJob(job)
-        setStep(3)
-      } else {
-        setAbortedJob(job)
-        setFinishedJob(job)
-        setStep(2)
+  const pickFiles = async (event: ChangeEvent<HTMLInputElement>) => {
+    const picked = Array.from(event.target.files ?? [])
+    // 同一批文件重选也要触发 onChange。
+    event.target.value = ''
+    if (picked.length === 0 || importingRef.current) return
+    setImportNotice(null)
+    const placeholders = picked.map((file) => ({ file, item: filePlaceholder(file) }))
+    setFileItems((prev) => {
+      const known = new Set(prev.map((item) => item.fingerprint))
+      const fresh: FileImportItem[] = []
+      for (const { item } of placeholders) {
+        if (known.has(item.fingerprint)) continue
+        known.add(item.fingerprint)
+        fresh.push(item)
       }
-    } catch (error) {
-      const settled = finishedRef.current
-      if (settled?.status === 'done') {
-        // 取消没成功但任务已经完成：只认完成事实，如实进入第 3 步。
-        setStreamRunId(null)
-        setCancelConfirmOpen(false)
-        setAbortedJob(null)
-        setFinishedJob(settled)
-        setStep(3)
+      return [...prev, ...fresh]
+    })
+    readingRef.current += 1
+    setReadingFiles((count) => count + 1)
+    try {
+      for (const { file, item } of placeholders) {
+        const resolved = await readFileItem(file, item)
+        // 去重掉的占位、或读取期间被移除的条目都找不到 id，这里自然不会写回。
+        setFileItems((prev) => prev.map((entry) => (entry.id === item.id ? resolved : entry)))
+      }
+    } finally {
+      readingRef.current -= 1
+      setReadingFiles((count) => count - 1)
+    }
+  }
+
+  const removeFile = (id: string) => {
+    if (importingRef.current) return
+    setFileItems((prev) => prev.filter((item) => item.id !== id || item.status === 'success'))
+    setImportNotice(null)
+  }
+
+  /** 加锁：从批次开始到「刷新目录 → 进入检查」结束，整段都不接受编辑、删除与切换。 */
+  const lockImport = () => {
+    importingRef.current = true
+    setImporting(true)
+  }
+
+  const unlockImport = () => {
+    importingRef.current = false
+    setImporting(false)
+    setBatchProgress(null)
+  }
+
+  /** 逐项提交（调用方已加锁）；逐项进度写进 batchProgress。 */
+  const runBatchWithProgress = (items: readonly ImportItem[]) => {
+    let current = 0
+    return runImportBatch(items, submitOne, (id, patch) => {
+      if (patch.status === 'pending') {
+        current += 1
+        setBatchProgress({ current, total: items.length })
+      }
+      patchItem(id, patch)
+    })
+  }
+
+  const retryItem = async (item: ImportItem) => {
+    if (importingRef.current || readingRef.current > 0) return
+    setImportNotice(null)
+    lockImport()
+    try {
+      const result = await runBatchWithProgress([item])
+      if (result.succeeded > 0) void invalidateCatalog()
+    } finally {
+      unlockImport()
+    }
+  }
+
+  /* ------------------------------------------------------------------ *
+   * 第 2 步：检查（只认真实终态；断流与取消竞态都以引擎记录为准）
+   * ------------------------------------------------------------------ */
+
+  const track = useCallback((id: string) => {
+    epochRef.current += 1
+    setTrackKey({ id, epoch: epochRef.current })
+  }, [])
+
+  /** 收口：拿到引擎回报的终态。只有 done 进入系统页，其余留在检查页。 */
+  const settle = useCallback((job: RunJob) => {
+    if (job.id !== runIdRef.current) return
+    setLiveJob(job)
+    setTrackKey(null)
+    setCancelConfirmOpen(false)
+    if (job.status === 'done') {
+      setDoneJob(job)
+      setPhase('done')
+      setStep(2)
+      return
+    }
+    setPhase(job.status === 'canceled' ? 'canceled' : 'failed')
+  }, [])
+
+  useEffect(() => {
+    if (!trackKey) return
+    const { id } = trackKey
+    const controller = new AbortController()
+    void streamRunEvents(
+      id,
+      {
+        onEvent: (event) => {
+          if (runIdRef.current !== id) return
+          setLiveJob(event.job)
+          setHasProgress(true)
+          setReconnects(0)
+          if (event.type === 'finished') settle(event.job)
+        },
+        onReconnect: (attempt) => {
+          if (runIdRef.current === id) setReconnects(attempt)
+        },
+      },
+      { signal: controller.signal },
+    ).catch((error: unknown) => {
+      if (controller.signal.aborted || runIdRef.current !== id) return
+      // 重连用尽 / 进度流打不开 / 引擎换了实例：不知道任务是否已结束，留在检查页。
+      setTrackKey(null)
+      setCheckError(errorMessage(error))
+      setPhase('lost')
+    })
+    return () => controller.abort()
+  }, [settle, trackKey])
+
+  const startCheck = useCallback(async () => {
+    if (startingRef.current) return
+    startingRef.current = true
+    const clientRequestId = clientRequestIdRef.current ??= window.crypto.randomUUID()
+    runIdRef.current = null
+    setTrackKey(null)
+    setLiveJob(null)
+    setHasProgress(false)
+    setReconnects(0)
+    setCheckError(null)
+    setAbortError(null)
+    setDoneJob(null)
+    setCancelConfirmOpen(false)
+    setPhase('starting')
+    try {
+      const job = await createRun({ ...GUIDE_DEFAULT_RUN, clientRequestId })
+      runIdRef.current = job.id
+      setLiveJob(job)
+      if (TERMINAL_STATUSES.has(job.status)) {
+        settle(job)
         return
       }
-      // 中止失败留在运行中，如实显示原因，可以再试或继续等它跑完。
-      setAbortError(errorMessage(error))
+      setPhase('tracking')
+      track(job.id)
+    } catch (error) {
+      setCheckError(errorBannerText(error))
+      // 只有引擎明确拒绝（或请求尚未发出）才允许返回导入并清除请求编号。
+      // 连接断开、响应体解析失败和未知服务端错误都可能发生在受理之后。
+      const rejected = error instanceof ApiRequestError && (
+        (error.status >= 400 && error.status < 500 && error.code !== 'INTERNAL') ||
+        ['ENGINE_UNAVAILABLE', 'CHECKS_UNAVAILABLE', 'RUNS_UNAVAILABLE', 'STORE_UNAVAILABLE'].includes(error.code)
+      )
+      setPhase(rejected ? 'start-failed' : 'start-unknown')
     } finally {
-      abortingRef.current = false
-      setCancelling(false)
+      startingRef.current = false
     }
-  }, [runId, cancelling])
+  }, [settle, track])
 
-  /* ---- 第 3 步：结果（屏 08 / 09） ---- */
-  const results = useMemo(() => finishedJob?.results ?? [], [finishedJob])
-  const recommendationsReady = hasCapability('recommendations')
+  const retryCheck = () => {
+    if (phase === 'canceled' || phase === 'failed') {
+      clientRequestIdRef.current = null
+    }
+    void startCheck()
+  }
+
+  /** 请求超时 / 引擎切换后，用同一幂等键重发，让服务端返回已受理的原任务。 */
+  const recoverUnknownStart = async () => {
+    await reconnectEngine()
+    void startCheck()
+  }
+
+  const enterCheck = () => {
+    setStep(1)
+    void startCheck()
+  }
+
+  /**
+   * 「下一步」：一批提交当前方式。没有新输入且本机已有节点时直接检查已有节点；
+   * 有失败项就停在导入页（成功项已保留）；全部成功后先刷新节点目录再开始检查。
+   */
+  const handleNext = async () => {
+    if (importingRef.current) return
+    setImportNotice(null)
+    setQuitError(null)
+    if (readingRef.current > 0) {
+      // 按钮在读取期间已禁用；这里兜底，读完之前绝不拿已有节点直接开跑。
+      setImportNotice('正在读取所选文件，读取完成后再继续。')
+      return
+    }
+    if (kind === 'url') {
+      setValidateAllUrls(true)
+      if (urlItems.some((_, index) => urlItemProblem(urlItems, index))) {
+        setImportNotice('有链接没有通过校验：按行内提示修改，或删除该行后再继续。')
+        return
+      }
+    }
+    if (kind === 'file' && fileItems.some((item) => !item.reading && item.content === null)) {
+      setImportNotice('有文件超过上限或无法读取：请先移除这些文件再继续。')
+      return
+    }
+    if (kind === 'paste' && pasteItem.status !== 'success') {
+      const bytes = utf8Bytes(pasteItem.content)
+      if (bytes > MAX_SUBSCRIPTION_BYTES) {
+        setImportNotice(
+          `粘贴内容超过 ${SUBSCRIPTION_LIMIT_LABEL} 上限（当前 ${formatMiB(bytes)} MiB），请精简后重试或改用本地文件。`,
+        )
+        return
+      }
+    }
+
+    const batch = currentItems.filter(isSubmittable)
+    lockImport()
+    try {
+      if (batch.length > 0) {
+        const result = await runBatchWithProgress(batch)
+        if (result.failed > 0) {
+          if (result.succeeded > 0) void invalidateCatalog()
+          return
+        }
+      }
+      const nodeCount = await refreshNodeCatalog()
+      if (nodeCount === 0) {
+        setImportNotice(
+          batch.length === 0
+            ? emptyInputMessage(kind)
+            : '导入已完成，但节点目录里还没有可检查的节点；请换一个订阅再试。',
+        )
+        return
+      }
+      enterCheck()
+    } catch (error) {
+      setImportNotice(`读取节点目录失败：${errorBannerText(error)}`)
+    } finally {
+      unlockImport()
+    }
+  }
+
+  const reconnectEngine = useCallback(async () => {
+    setEngineBusy(true)
+    try {
+      if (engineStatus === 'unavailable' || engineStatus === 'stopped' || canRetry) {
+        await retryEngine()
+      }
+      refresh()
+    } finally {
+      setEngineBusy(false)
+    }
+  }, [canRetry, engineStatus, refresh, retryEngine])
+
+  /** 检查页的「重新连接引擎」：重连后按引擎记录的状态收口或继续跟踪，不猜结果。 */
+  const recoverCheck = async () => {
+    const id = runIdRef.current
+    setCheckError(null)
+    await reconnectEngine()
+    if (!id) return
+    setEngineBusy(true)
+    try {
+      const job = await getRun(id)
+      if (runIdRef.current !== id) return
+      if (TERMINAL_STATUSES.has(job.status)) {
+        settle(job)
+        return
+      }
+      setLiveJob(job)
+      setPhase('tracking')
+      track(id)
+    } catch (error) {
+      if (runIdRef.current === id) setCheckError(errorBannerText(error))
+    } finally {
+      setEngineBusy(false)
+    }
+  }
+
+  const closeConfirm = () => {
+    setCancelConfirmOpen(false)
+    abortTriggerRef.current?.focus()
+  }
+
+  /**
+   * 确认中止：取消受理后任务可能还在收尾，最终状态以事件流的 finished 为准——
+   * 可能是 canceled，也可能恰好已经 done（撞车时如实进入系统页）。
+   * 任务已结束（409）时读取引擎记录的终态，不把它说成「已中止」。
+   * 断流（lost）时同样可以中止同一个任务：受理后重新订阅事件流等它收口。
+   */
+  const confirmAbort = async () => {
+    const id = runIdRef.current
+    if (!id || phase === 'aborting') return
+    const resumePhase: CheckPhase = phase === 'lost' ? 'lost' : 'tracking'
+    setPhase('aborting')
+    setAbortError(null)
+    try {
+      const job = await cancelRun(id)
+      if (runIdRef.current !== id) return
+      setCancelConfirmOpen(false)
+      if (TERMINAL_STATUSES.has(job.status)) {
+        settle(job)
+        return
+      }
+      // 断流状态下没有在听的事件流：重新订阅，以引擎回报的终态为准。
+      if (resumePhase === 'lost') track(id)
+    } catch (error) {
+      if (runIdRef.current !== id) return
+      setCancelConfirmOpen(false)
+      if (error instanceof ApiRequestError && error.status === 409) {
+        try {
+          const job = await getRun(id)
+          settle(job)
+        } catch (readError) {
+          if (runIdRef.current !== id) return
+          setTrackKey(null)
+          setCheckError(errorBannerText(readError))
+          setPhase('lost')
+        }
+        return
+      }
+      setAbortError(errorBannerText(error))
+      // 中止没成功：任务仍在跑（除非期间已经收口），回到中止前的跟踪 / 断流状态。
+      setPhase((prev) => (prev === 'aborting' ? resumePhase : prev))
+    }
+  }
+
+  /**
+   * 返回导入只在终态已确认时可用（canceled / failed / start-failed）：断流或进行中的
+   * 任务可能还在跑，丢掉 runId 再「下一步」就会重复发起检查。
+   */
+  const backToImport = () => {
+    if (phase !== 'canceled' && phase !== 'failed' && phase !== 'start-failed') return
+    runIdRef.current = null
+    clientRequestIdRef.current = null
+    setTrackKey(null)
+    setCancelConfirmOpen(false)
+    setImportNotice(null)
+    setStep(0)
+  }
+
+  /* ------------------------------------------------------------------ *
+   * 第 3 步：系统
+   * ------------------------------------------------------------------ */
+
   const recommendationsEnabled =
-    step === 3 && checksReady && recommendationsReady && Boolean(runId)
-  const recommendationsQuery = useRecommendations(recommendationsEnabled, runId ?? undefined)
+    step === 2 && hasCapability('recommendations') && Boolean(doneJob)
+  const recommendationsQuery = useRecommendations(recommendationsEnabled, doneJob?.id)
   const reportData = recommendationsQuery.data
   const report = reportData?.hasRun ? reportData.report : null
-  /** 报告必须与本次 runId 同源；旧缓存或上一次运行的报告不得冒充本次结论。 */
-  const reportMatchesRun = Boolean(
-    report && runId && (reportData?.runId ?? report.runId) === runId,
-  )
-  const eligibleCandidates = useMemo(
-    () => (reportMatchesRun ? (report?.candidates ?? []).filter((item) => item.eligible) : []),
-    [report, reportMatchesRun],
-  )
-  const top3 = eligibleCandidates.slice(0, 3)
+  /** 推荐必须与本次运行同源：其他运行的旧报告不冒充本次结论。 */
+  const reportForRun =
+    report && doneJob && (reportData?.runId ?? report.runId) === doneJob.id ? report : null
+  const eligibleCount = reportForRun
+    ? reportForRun.candidates.filter((item) => item.eligible).length
+    : 0
 
-  const kernelUnavailable = !checksReady || startError !== null
-  const abortedResults = abortedJob?.results ?? []
-  const abortedCompleted = abortedResults.length || abortedJob?.completed || 0
-  const abortedTotal = abortedJob?.total ?? abortedCompleted
-  const abortedOk = abortedResults.filter((item) => item.status === 'ok').length
-  const abortedRate =
-    abortedCompleted > 0 ? Math.round((abortedOk / abortedCompleted) * 100) : null
+  const summary = useMemo(() => {
+    const results = doneJob?.results ?? []
+    const count = (status: string) => results.filter((item) => item.status === status).length
+    return {
+      total: doneJob?.total ?? results.length,
+      checked: results.length,
+      ok: count('ok'),
+      restricted: count('restricted'),
+      blocked: count('blocked'),
+      unknown: count('unknown'),
+    }
+  }, [doneJob])
 
-  const completedCount = report?.evaluated ?? results.length
-  const scopeLabel =
-    scopeKind === 'all'
-      ? '全部可用节点'
-      : scopeKind === 'subscription'
-        ? `订阅「${activeSubscription?.name ?? '—'}」`
-        : regions.length > 0
-          ? `地区 ${regions.join('、')}`
-          : '地区（未选择）'
+  const enterSystem = () => {
+    navigate('/overview')
+    onFinish()
+  }
+
+  /**
+   * 「关闭窗口」：经 renderer → preload → main 的受信桥接调用 app.quit()，
+   * 复用既有退出确认与引擎清理。引导状态不改写：首检保持未完成，下次启动继续。
+   */
+  const quitApp = async () => {
+    setQuitError(null)
+    const quit = window.ipcheck?.quitApp
+    if (!quit) {
+      setQuitError('当前不在桌面应用里运行，无法退出应用。')
+      return
+    }
+    setQuitting(true)
+    try {
+      await quit()
+    } catch (error) {
+      setQuitError(`退出失败：${errorMessage(error)}`)
+    } finally {
+      setQuitting(false)
+    }
+  }
+
+  /* ------------------------------------------------------------------ *
+   * 渲染
+   * ------------------------------------------------------------------ */
+
+  const title = step === 0 ? '开始前导入节点' : step === 1 ? checkTitle(phase) : '检查已完成'
+  const busy = importing || quitting
+  const running = isRunning(phase)
+  const completed = liveJob?.completed ?? 0
+  const total = liveJob?.total ?? 0
+  const readonly = Boolean(meta?.readonly)
+
+  const stepItems = STEP_TITLES.map((label, index) => ({
+    key: label,
+    title:
+      index < step ? (
+        <>
+          {label}
+          <span className="sr-only">（已完成）</span>
+        </>
+      ) : (
+        label
+      ),
+    ...(index === step ? { 'aria-current': 'step' as const } : {}),
+  }))
+
+  const engineNotice = (
+    <EngineNotice
+      status={engineStatus}
+      error={engineError}
+      readonly={readonly}
+      busy={engineBusy}
+      onReconnect={() => void reconnectEngine()}
+    />
+  )
+
+  const urlPane = (
+    <div className="app-guide-pane" data-testid="guide-url-pane">
+      <ol className="app-guide-list" aria-label="订阅链接列表">
+        {urlItems.map((item, index) => {
+          const problem =
+            validateAllUrls || touchedUrls.has(item.id) ? urlItemProblem(urlItems, index) : null
+          const problemId = `guide-${item.id}-problem`
+          const locked = item.status === 'success'
+          return (
+            <li
+              key={item.id}
+              className="app-guide-row"
+              data-status={item.status}
+              data-testid="guide-url-row"
+            >
+              <div className="app-guide-row__main">
+                <Input
+                  aria-label={`订阅链接 ${index + 1}`}
+                  className="app-guide-row__input"
+                  value={item.url}
+                  placeholder="https://example.com/api/v1/client/subscribe?token=…"
+                  inputMode="url"
+                  autoComplete="off"
+                  spellCheck={false}
+                  autoFocus={item.id === lastAddedUrlId}
+                  readOnly={locked || importing}
+                  disabled={item.status === 'pending'}
+                  status={problem ? 'error' : undefined}
+                  aria-invalid={problem ? true : undefined}
+                  aria-describedby={problem ? problemId : undefined}
+                  onChange={(event) => updateUrl(item.id, event.target.value)}
+                  onBlur={() => touchUrl(item.id)}
+                />
+                <Button
+                  aria-label={`删除第 ${index + 1} 条链接`}
+                  icon={<IconClose size={12} />}
+                  disabled={locked || item.status === 'pending' || importing}
+                  onClick={() => removeUrl(item.id)}
+                />
+              </div>
+              {problem && (
+                <p id={problemId} className="app-guide-row__problem">
+                  {problem}
+                </p>
+              )}
+              <ImportItemState item={item} busy={busy} onRetry={() => void retryItem(item)} />
+            </li>
+          )
+        })}
+      </ol>
+      <Button
+        ref={addUrlRef}
+        type="dashed"
+        block
+        icon={<IconPlus size={12} />}
+        onClick={addUrl}
+        disabled={importing}
+      >
+        添加链接
+      </Button>
+      <p className="app-guide-hint">每行一条 http(s) 订阅链接，逐条提交；失败的链接可以单独重试或删除。</p>
+    </div>
+  )
+
+  const pasteLocked = pasteItem.status === 'success'
+  const pastePane = (
+    <div className="app-guide-pane" data-testid="guide-paste-pane">
+      <Input.TextArea
+        aria-label="订阅内容"
+        className="app-guide-textarea"
+        value={pasteItem.content}
+        rows={7}
+        readOnly={pasteLocked || importing}
+        disabled={pasteItem.status === 'pending'}
+        spellCheck={false}
+        placeholder={
+          '每行一条 ss:// vmess:// vless:// trojan:// hysteria2:// 链接，或整份 base64 订阅\n也可以直接粘贴 Clash / mihomo YAML（含 proxies: 段）'
+        }
+        onChange={(event) => updatePaste(event.target.value)}
+      />
+      <ImportItemState item={pasteItem} busy={busy} onRetry={() => void retryItem(pasteItem)} />
+      {pasteLocked && (
+        <Button size="small" disabled={importing} onClick={() => setPasteItem(newPasteItem())}>
+          粘贴新的内容
+        </Button>
+      )}
+      <p className="app-guide-hint">
+        支持链接列表、base64 订阅或 Clash / mihomo YAML；单次不超过 {SUBSCRIPTION_LIMIT_LABEL}。
+      </p>
+    </div>
+  )
+
+  const filePane = (
+    <div className="app-guide-pane" data-testid="guide-file-pane">
+      <div className="app-guide-file-pick">
+        <Button
+          icon={<IconFolder size={14} />}
+          onClick={() => fileInputRef.current?.click()}
+          disabled={importing}
+        >
+          选择本地 YAML
+        </Button>
+        <span className="app-guide-hint">可一次多选；订阅名使用完整文件名。</span>
+      </div>
+      <input
+        ref={fileInputRef}
+        type="file"
+        multiple
+        accept=".txt,.conf,.yaml,.yml,text/plain"
+        className="sr-only"
+        tabIndex={-1}
+        aria-label="选择本地订阅文件"
+        onChange={(event) => void pickFiles(event)}
+      />
+      {fileItems.length === 0 ? (
+        <p className="app-guide-empty" data-testid="guide-file-empty">
+          尚未选择文件
+        </p>
+      ) : (
+        <ul className="app-guide-list" aria-label="已选择的文件">
+          {fileItems.map((item) => (
+            <li
+              key={item.id}
+              className="app-guide-row"
+              data-status={item.status}
+              data-testid="guide-file-row"
+            >
+              <div className="app-guide-row__main">
+                <span className="app-guide-file__name" title={item.fileName}>
+                  {item.fileName}
+                </span>
+                <span className="app-guide-file__size">{formatSize(item.size)}</span>
+                <Button
+                  aria-label={`移除 ${item.fileName}`}
+                  icon={<IconClose size={12} />}
+                  disabled={item.status === 'success' || item.status === 'pending' || importing}
+                  onClick={() => removeFile(item.id)}
+                />
+              </div>
+              <ImportItemState item={item} busy={busy} onRetry={() => void retryItem(item)} />
+            </li>
+          ))}
+        </ul>
+      )}
+      <p className="app-guide-hint">
+        支持 .txt / .conf / .yaml / .yml：链接列表、base64 订阅或 Clash / mihomo YAML；单个文件不超过{' '}
+        {SUBSCRIPTION_LIMIT_LABEL}。
+      </p>
+    </div>
+  )
+
+  const importBody = (
+    <div className="app-guide-import" data-testid="guide-import">
+      {engineNotice}
+      <Tabs
+        className="app-guide-tabs"
+        activeKey={kind}
+        onChange={switchKind}
+        tabBarGutter={0}
+        items={(['url', 'paste', 'file'] as const).map((key) => ({
+          key,
+          label: KIND_LABELS[key],
+          // 批次执行期间不能切换方式：本批只提交开始时的那一种。
+          disabled: importing && key !== kind,
+          children: key === 'url' ? urlPane : key === 'paste' ? pastePane : filePane,
+        }))}
+      />
+      {batchProgress && (
+        <p className="app-guide-hint" role="status" data-testid="guide-import-progress">
+          正在逐项导入（第 {batchProgress.current} / {batchProgress.total} 项），完成前不能修改、删除或切换导入方式。
+        </p>
+      )}
+      {readingFiles > 0 && (
+        <p className="app-guide-hint" role="status" data-testid="guide-file-reading">
+          正在读取所选文件，读取完成后才能继续。
+        </p>
+      )}
+      {existingNodes > 0 && (
+        <p className="app-guide-hint" data-testid="guide-existing-nodes">
+          本机已有 {existingNodes} 个节点：当前方式没有新的输入时，直接点「下一步」会用这些节点检查。
+        </p>
+      )}
+      {failureSummary && (
+        <div className="app-guide-notice is-error" role="alert" data-testid="guide-import-summary">
+          <IconAlert size={14} />
+          <span>{failureSummary}</span>
+        </div>
+      )}
+      {importNotice && (
+        <div className="app-guide-notice is-error" role="alert" data-testid="guide-import-notice">
+          <IconAlert size={14} />
+          <span>{importNotice}</span>
+        </div>
+      )}
+      {quitError && (
+        <div className="app-guide-notice is-error" role="alert" data-testid="guide-quit-error">
+          <IconAlert size={14} />
+          <span>{quitError}</span>
+        </div>
+      )}
+    </div>
+  )
+
+  const showCount = hasProgress && liveJob !== null && liveJob.status !== 'queued'
+  const runStatusText =
+    phase === 'starting'
+      ? '正在发起检查…'
+      : phase === 'aborting'
+        ? '正在中止，最终状态以引擎回报为准'
+        : !hasProgress
+          ? '检查已提交，正在等待进度回报…'
+          : liveJob?.status === 'queued'
+            ? liveJob.queuePosition
+              ? `排队中（第 ${liveJob.queuePosition} 位），前面的检查结束后开始`
+              : '排队中，前面的检查结束后开始'
+            : '正在检查节点，结果按节点逐个回填'
+
+  const problemReason =
+    phase === 'canceled'
+      ? '本次检查已中止：已完成的结果会保留，但不会当成完整结论。'
+      : phase === 'failed'
+        ? liveJob?.status === 'interrupted'
+          ? '引擎重启或退出，本次检查被中断。'
+          : liveJob?.error
+            ? `引擎报告检查失败：${liveJob.error}`
+            : '引擎报告本次检查失败。'
+        : phase === 'start-failed'
+          ? '检查没有发起：引擎没有受理这次请求。'
+          : phase === 'start-unknown'
+            ? '无法确认检查是否已受理。重新连接时会使用同一个请求编号，服务端会恢复已经受理的任务，避免重复创建。'
+          : '与引擎的进度连接中断，暂时无法确认检查是否已经结束；重新连接后以引擎记录的状态为准。'
+
+  const checkBody = (
+    <div className="app-guide-check" data-testid="guide-check">
+      {engineNotice}
+      {running ? (
+        <div className="app-guide-progress" data-testid="guide-check-running">
+          <Spin size="large" />
+          <p className="app-guide-progress__status" role="status" data-testid="guide-check-status">
+            {runStatusText}
+            {showCount && (
+              <span className="app-guide-progress__count" data-testid="guide-check-count">
+                已完成 {completed} / 共 {total} 个节点
+              </span>
+            )}
+          </p>
+          {reconnects > 0 && (
+            <p className="app-guide-hint" data-testid="guide-stream-reconnecting">
+              进度连接中断，正在第 {reconnects} 次重连…
+            </p>
+          )}
+          {abortError && (
+            <div className="app-guide-notice is-error" role="alert" data-testid="guide-abort-error">
+              <IconAlert size={14} />
+              <span>中止失败：{abortError}。任务仍在运行，可以再试一次或继续等待。</span>
+            </div>
+          )}
+          <p className="app-guide-hint">
+            默认检查：全部可用节点 · AI 服务 · 流媒体 · 纯净度 · 不测速 · 增量模式
+          </p>
+        </div>
+      ) : (
+        <div className="app-guide-problem" data-testid={`guide-check-${phase}`}>
+          <span className="app-guide-problem__icon" aria-hidden="true">
+            <IconAlert size={22} />
+          </span>
+          <p className="app-guide-problem__reason">{problemReason}</p>
+          {(phase === 'canceled' || phase === 'failed') && liveJob && (
+            <p className="app-guide-hint" data-testid="guide-check-partial">
+              已完成 {completed} / 共 {total} 个节点；结果已保留，进入系统后可在「检查任务」页回看。
+            </p>
+          )}
+          {phase === 'lost' && hasProgress && liveJob && (
+            <p className="app-guide-hint" data-testid="guide-check-last-known">
+              断开前最后一次回报：已完成 {completed} / 共 {total} 个节点。重新连接会继续跟踪同一个任务，不会另起一次检查。
+            </p>
+          )}
+          {checkError && (
+            <p className="app-guide-problem__detail" data-testid="guide-check-error">
+              {checkError}
+            </p>
+          )}
+        </div>
+      )}
+    </div>
+  )
+
+  const recommendLine = !hasCapability('recommendations')
+    ? '推荐结论暂不可用，不影响进入系统。'
+    : recommendationsQuery.isLoading
+      ? '正在读取本次推荐结论…'
+      : recommendationsQuery.isError
+        ? '推荐结论读取失败，不影响进入系统；可在「推荐」页重试。'
+        : !reportForRun
+          ? '还没有本次运行的推荐报告，不影响进入系统。'
+          : eligibleCount > 0
+            ? `按当前门槛可推荐 ${eligibleCount} 个节点，进入系统后在「推荐」页查看。`
+            : '当前门槛下暂无可推荐节点，进入系统后可在「设置 · 评分与推荐」调整门槛。'
+
+  const systemBody = (
+    <div className="app-guide-system" data-testid="guide-result">
+      <span className="app-guide-system__icon" aria-hidden="true">
+        <IconCheck size={24} />
+      </span>
+      <p className="app-guide-system__lead" data-testid="guide-summary-total">
+        本次检查了 {summary.checked} 个节点
+        {summary.total > summary.checked ? `（共 ${summary.total} 个）` : ''}
+      </p>
+      <dl className="app-guide-summary" data-testid="guide-summary">
+        <div>
+          <dt>正常</dt>
+          <dd>{summary.ok}</dd>
+        </div>
+        <div>
+          <dt>受限</dt>
+          <dd>{summary.restricted}</dd>
+        </div>
+        <div>
+          <dt>拦截</dt>
+          <dd>{summary.blocked}</dd>
+        </div>
+        <div>
+          <dt>无法判定</dt>
+          <dd>{summary.unknown}</dd>
+        </div>
+      </dl>
+      <p className="app-guide-hint" data-testid="guide-recommend-line">
+        {recommendLine}
+      </p>
+    </div>
+  )
+
+  let footer: ReactNode
+  if (step === 0) {
+    footer = (
+      <>
+        <Button size="large" onClick={() => void quitApp()} loading={quitting} disabled={importing}>
+          关闭窗口
+        </Button>
+        <Button
+          size="large"
+          type="primary"
+          onClick={() => void handleNext()}
+          loading={importing}
+          disabled={readingFiles > 0}
+        >
+          下一步
+        </Button>
+      </>
+    )
+  } else if (step === 1 && running) {
+    footer = (
+      <Button
+        ref={abortTriggerRef}
+        size="large"
+        disabled={phase !== 'tracking'}
+        onClick={() => setCancelConfirmOpen(true)}
+      >
+        中止检查
+      </Button>
+    )
+  } else if (step === 1 && phase === 'lost') {
+    // 断流：任务可能还在跑。不给「返回导入 / 重试检查」（会丢掉 runId、重复发起），
+    // 只给恢复同一个任务的重连，以及对它的中止控制。
+    footer = (
+      <>
+        <Button
+          ref={abortTriggerRef}
+          size="large"
+          disabled={engineBusy}
+          onClick={() => setCancelConfirmOpen(true)}
+        >
+          中止检查
+        </Button>
+        <Button size="large" type="primary" loading={engineBusy} onClick={() => void recoverCheck()}>
+          重新连接引擎
+        </Button>
+      </>
+    )
+  } else if (step === 1 && phase === 'start-unknown') {
+    footer = (
+      <Button
+        size="large"
+        type="primary"
+        loading={engineBusy}
+        disabled={engineBusy}
+        onClick={() => void recoverUnknownStart()}
+      >
+        重新连接并确认检查
+      </Button>
+    )
+  } else if (step === 1) {
+    footer = (
+      <>
+        <Button size="large" onClick={backToImport}>
+          返回导入
+        </Button>
+        {phase !== 'canceled' && (
+          <Button size="large" loading={engineBusy} onClick={() => void recoverCheck()}>
+            重新连接引擎
+          </Button>
+        )}
+        <Button size="large" type="primary" disabled={engineBusy} onClick={retryCheck}>
+          {phase === 'canceled' ? '重新检查' : '重试检查'}
+        </Button>
+      </>
+    )
+  } else {
+    footer = (
+      <Button size="large" type="primary" onClick={enterSystem}>
+        进入系统
+      </Button>
+    )
+  }
 
   return (
     <div className="app-guide-overlay" data-testid="first-run-guide">
-      {/* PRD：点击遮罩空白处不关闭首检向导（误触会丢掉导入进度）。
-          明确关闭路径只有卡内关闭按钮与 Esc。 */}
-      <div className="app-dialog__backdrop" aria-hidden="true" />
-      <div
-        className="app-guide"
-        role="dialog"
-        aria-modal="true"
-        aria-label="第一次检查，三步搞定"
-        data-testid={`guide-step-${step}`}
-        ref={dialogRef}
-        tabIndex={-1}
-      >
-        <header className="app-dialog__head">
-          <div>
-            <h2 className="app-dialog__title">第一次检查，三步搞定</h2>
-            {/* 步骤变化是「同页内容替换」：aria-live 播报第 N 步，读屏不必自己重新探索。 */}
-            <p className="app-dialog__subtitle" aria-live="polite">
-              第 {step} 步 / 共 3 步 · {STEP_LABELS[step - 1]}
-            </p>
-          </div>
-          <button
-            type="button"
-            className="app-icon-button"
-            onClick={onClose}
-            aria-label="关闭首检引导"
-            disabled={starting}
-          >
-            <IconClose size={14} />
-          </button>
-        </header>
-
-        <ol className="app-guide__steps" aria-label="首检步骤">
-          {STEP_LABELS.map((label, index) => (
-            <li key={label} data-active={step === index + 1} aria-current={step === index + 1 ? 'step' : undefined}>
-              <span className="app-guide__step-no">{index + 1}</span>
-              {label}
-            </li>
-          ))}
-        </ol>
-
-        <div className="app-dialog__body">
-          {step === 1 && (
-            <div data-testid="guide-import">
-              <SegmentedControl
-                ariaLabel="导入方式"
-                options={KIND_OPTIONS}
-                value={kind}
-                onChange={(value) => {
-                  setKind(value as SubscriptionKind)
-                  setLocalError(null)
-                  setImportFailure(null)
-                }}
+      {/* 标题栏被盖住后窗口仍要能拖动：顶部留一条与原标题栏等高的拖拽区。 */}
+      <div className="app-guide-overlay__drag" aria-hidden="true" />
+      <div className="app-guide-overlay__center">
+        <section
+          ref={dialogRef}
+          className="app-guide"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby={titleId}
+          data-testid={`guide-step-${step + 1}`}
+        >
+          <header className="app-guide__head">
+            <h2 id={titleId} ref={headingRef} className="app-guide__title" tabIndex={-1}>
+              {title}
+            </h2>
+            <div className="app-guide__steps" role="group" aria-label="首检步骤">
+              <Steps
+                current={step}
+                titlePlacement="vertical"
+                iconRender={renderStepIcon}
+                classNames={{ item: 'app-guide__step' }}
+                items={stepItems}
               />
-              {kind === 'url' && (
-                <label className="app-field">
-                  <span className="app-field__label">订阅地址</span>
-                  <input
-                    className="app-input"
-                    type="url"
-                    inputMode="url"
-                    placeholder="https://example.com/api/v1/client/subscribe?token=..."
-                    value={url}
-                    disabled={importMutation.isPending}
-                    onChange={(event) => setUrl(event.target.value)}
-                    aria-label="订阅地址"
-                  />
-                </label>
-              )}
-              {kind === 'paste' && (
-                <label className="app-field">
-                  <span className="app-field__label">订阅内容</span>
-                  <textarea
-                    className="app-textarea"
-                    rows={6}
-                    placeholder={
-                      '每行一条 ss:// vmess:// vless:// trojan:// hysteria2:// 链接，或整份 base64 订阅\n也可以直接粘贴 Clash / mihomo YAML（含 proxies: 段）'
-                    }
-                    value={content}
-                    disabled={importMutation.isPending}
-                    onChange={(event) => setContent(event.target.value)}
-                    aria-label="订阅内容"
-                  />
-                </label>
-              )}
-              {kind === 'file' && (
-                <div className="app-field">
-                  <span className="app-field__label">本地订阅文件</span>
-                  <div className="app-row">
-                    <Button
-                      size="sm"
-                      onClick={() => fileInputRef.current?.click()}
-                      disabled={importMutation.isPending}
-                    >
-                      选择本地 YAML
-                    </Button>
-                    <span className="app-muted" data-testid="guide-file-name">
-                      {fileName || '尚未选择文件'}
-                    </span>
-                  </div>
-                  <input
-                    ref={fileInputRef}
-                    type="file"
-                    accept=".txt,.conf,.yaml,.yml,text/plain"
-                    className="sr-only"
-                    aria-label="选择本地订阅文件"
-                    onChange={(event) => void pickFile(event)}
-                  />
-                  <span className="app-muted">
-                    支持 .txt / .conf / .yaml / .yml：链接列表、base64 订阅或 Clash / mihomo YAML。
-                  </span>
-                </div>
-              )}
-              <label className="app-field">
-                <span className="app-field__label">显示名称（可选）</span>
-                <input
-                  className="app-input"
-                  type="text"
-                  placeholder="留空时按来源自动命名"
-                  value={name}
-                  disabled={importMutation.isPending}
-                  onChange={(event) => setName(event.target.value)}
-                  aria-label="显示名称"
-                />
-              </label>
-              {localError && (
-                <div
-                  className="app-inline-error"
-                  role="alert"
-                  data-testid="guide-import-local-error"
-                >
-                  <IconAlert size={14} />
-                  <span>{localError}</span>
-                </div>
-              )}
-              {importFailure && (
-                <SubscriptionFailureNotice
-                  failure={importFailure}
-                  testId="guide-import-error"
-                  onAction={handleImportFailureAction}
-                  note="失败时向导停留在第 1 步，本次没有创建订阅。"
-                />
-              )}
-              {nodes.length > 0 && (
-                <p className="app-muted">
-                  本机已有 {nodes.length} 个节点；也可以直接
-                  <Button size="sm" variant="ghost" onClick={() => setStep(2)}>
-                    跳到检查
-                  </Button>
-                  。
-                </p>
-              )}
             </div>
-          )}
-
-          {step === 2 && (
-            <div data-testid="guide-check">
-              {importedNote && <p className="app-muted">{importedNote}</p>}
-              {abortedJob ? (
-                <div className="app-guide__error" data-testid="guide-aborted">
-                  <IconAlert size={18} />
-                  <h3 tabIndex={-1} ref={abortHeadingRef}>
-                    检查已中止
-                  </h3>
-                  <p role="status" aria-live="polite">
-                    已完成的节点结果会保留，不会当成全部结论。
-                  </p>
-                  <p>
-                    已完成 {abortedCompleted} / 共 {abortedTotal} 个节点
-                    {abortedRate !== null
-                      ? ` · 正常 ${abortedOk} / 已完成 ${abortedCompleted} · 通过率 ${abortedRate}%（分母为实际完成的 ${abortedCompleted} 个节点）`
-                      : ' · 还没有节点回填结果，无法计算通过率'}
-                    。
-                  </p>
-                  <p className="app-muted" data-testid="guide-aborted-run">
-                    本次运行编号 <span className="mono">{runId}</span>
-                    ：已完成结果与报告来源均已保留，可在检查任务页按此编号回看。
-                  </p>
-                  {abortedResults.length > 0 && (
-                    <ul className="app-check-list" aria-label="已完成的节点结果">
-                      {abortedResults.map((item) => (
-                        <li key={item.nodeId}>
-                          <div className="app-check-item">
-                            <span className="app-check-item__name">{item.nodeName}</span>
-                            <span className="app-muted">
-                              {resultStatusLabel(item.status)}
-                              {item.exitIp?.ip ? ` · ${item.exitIp.ip}` : ''}
-                            </span>
-                          </div>
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                  <Button
-                    variant="primary"
-                    iconLeft={<IconPlay size={13} />}
-                    loading={starting}
-                    disabled={nodeCount === 0}
-                    onClick={() => void startRun()}
-                  >
-                    重新发起
-                  </Button>
-                  <p className="app-muted">
-                    重新发起会按当前范围与检查项创建一次新运行，不会覆盖上面这次的中止记录。
-                  </p>
-                </div>
-              ) : kernelUnavailable ? (
-                <div
-                  className="app-guide__error"
-                  role="alert"
-                  data-testid="guide-kernel-unavailable"
-                >
-                  <IconAlert size={18} />
-                  <h3>{checksReady ? '启动检查失败' : '内核不可用'}</h3>
-                  <p>
-                    {checksReady
-                      ? (startError ?? '引擎拒绝了本次检查请求')
-                      : '本地引擎尚未上报检查能力（checks=false），无法发起真实检查。不显示任何模拟结果。'}
-                  </p>
-                  <Button
-                    variant="primary"
-                    iconLeft={<IconRefresh size={13} />}
-                    loading={starting || engineLoading}
-                    onClick={() => void retryCheck()}
-                  >
-                    重试
-                  </Button>
-                  {!checksReady && (
-                    <Button variant="ghost" onClick={goToRuntime}>
-                      去运行参数修复
-                    </Button>
-                  )}
-                </div>
-              ) : running ? (
-                <div className="app-guide__running" data-testid="guide-check-running">
-                  <p role="status" aria-live="polite">
-                    正在检查：第 {liveJob?.completed ?? 0} / 共 {liveJob?.total ?? nodeCount} 个节点
-                  </p>
-                  <progress
-                    aria-label="检查进度"
-                    value={liveJob?.completed ?? 0}
-                    max={Math.max(liveJob?.total ?? nodeCount, 1)}
-                    style={{ width: '100%' }}
-                  />
-                  {liveJob?.results?.length ? (
-                    <p className="app-muted">
-                      最近完成节点：{liveJob.results[liveJob.results.length - 1]?.nodeName}
-                    </p>
-                  ) : null}
-                  {etaText && (
-                    <p className="app-muted" data-testid="guide-eta">
-                      {etaText}
-                    </p>
-                  )}
-                  <ul className="app-issue-list" aria-label="已完成节点">
-                    {(liveJob?.results ?? []).map((item) => (
-                      <li key={item.nodeId}>
-                        {item.nodeName} · {resultStatusLabel(item.status)}
-                      </li>
-                    ))}
-                  </ul>
-                  <div className="app-row">
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      disabled={cancelling}
-                      onClick={() => setCancelConfirmOpen(true)}
-                    >
-                      中止检查
-                    </Button>
-                  </div>
-                  {abortError && (
-                    <p className="app-inline-error" role="alert" data-testid="guide-abort-error">
-                      <IconAlert size={14} />
-                      <span>中止失败：{abortError}。任务仍在运行，可重试或继续等待。</span>
-                    </p>
-                  )}
-                  <p className="app-muted">进度来自引擎事件流；结果按节点逐个回填，不做占位假数据。</p>
-                </div>
-              ) : nodesQuery.isError ? (
-                <div className="app-inline-error" role="alert">
-                  <IconAlert size={14} />
-                  <span>读取节点失败：{errorMessage(nodesQuery.error)}</span>
-                </div>
-              ) : nodes.length === 0 ? (
-                <EmptyState
-                  compact
-                  title="还没有可检查的节点"
-                  description="请先在第 1 步导入订阅，检查只针对你自己的节点。"
-                  actions={
-                    <Button size="sm" onClick={() => setStep(1)}>
-                      返回导入
-                    </Button>
-                  }
-                />
-              ) : (
-                <div>
-                  <h3 className="app-guide__section-title">发起第一次检查</h3>
-                  <div className="app-field">
-                    <span className="app-field__label" id="guide-scope-label">
-                      检查范围
-                    </span>
-                    <div role="radiogroup" aria-labelledby="guide-scope-label" style={{ display: 'flex', flexDirection: 'column' }}>
-                      {(
-                        [
-                          ['all', '全部可用节点'],
-                          ['subscription', '按订阅'],
-                          ['region', '按地区'],
-                        ] as Array<[ScopeKind, string]>
-                      ).map(([value, label]) => (
-                        <label key={value} className="app-check-option" style={CHECK_OPTION_STYLE}>
-                          <input
-                            type="radio"
-                            name="guide-scope"
-                            value={value}
-                            checked={scopeKind === value}
-                            onChange={() => setScopeKind(value)}
-                          />
-                          <span>{label}</span>
-                        </label>
-                      ))}
-                    </div>
-                  </div>
-
-                  {scopeKind === 'subscription' && (
-                    <label className="app-field">
-                      <span className="app-field__label">订阅</span>
-                      <select
-                        className="app-input"
-                        aria-label="选择订阅"
-                        value={activeSubscriptionId}
-                        onChange={(event) => setSubscriptionId(event.target.value)}
-                      >
-                        {subscriptions.length === 0 ? (
-                          <option value="">还没有订阅</option>
-                        ) : (
-                          subscriptions.map((item) => (
-                            <option key={item.id} value={item.id}>
-                              {item.name}（{nodes.filter((node) => node.subscriptionId === item.id).length}）
-                            </option>
-                          ))
-                        )}
-                      </select>
-                      {subscriptionsQuery.isError && (
-                        <span className="app-inline-error" role="alert">
-                          读取订阅失败：{errorMessage(subscriptionsQuery.error)}
-                        </span>
-                      )}
-                    </label>
-                  )}
-
-                  {scopeKind === 'region' && (
-                    <fieldset className="app-field" style={{ border: 'none', padding: 0, margin: 0 }}>
-                      <legend className="app-field__label">选择地区</legend>
-                      {regionOptions.length === 0 ? (
-                        <span className="app-muted">
-                          当前节点没有可识别的地区；地区来自节点名里的旗帜或地区词。
-                        </span>
-                      ) : (
-                        <div style={{ maxHeight: 160, overflowY: 'auto' }}>
-                          {regionOptions.map(([code, count]) => (
-                            <label key={code} className="app-check-option" style={CHECK_OPTION_STYLE}>
-                              <input
-                                type="checkbox"
-                                checked={regions.includes(code)}
-                                onChange={() => toggleRegion(code)}
-                                aria-label={`${code}（${count} 个节点）`}
-                              />
-                              <span>
-                                {code}（{count}）
-                              </span>
-                            </label>
-                          ))}
-                        </div>
-                      )}
-                    </fieldset>
-                  )}
-
-                  <div className="app-field">
-                    <span className="app-field__label" id="guide-checks-label">
-                      检查项
-                    </span>
-                    <div role="group" aria-labelledby="guide-checks-label" style={{ display: 'flex', flexDirection: 'column' }}>
-                      {CHECK_ITEM_OPTIONS.map((item) => (
-                        <label key={item.key} className="app-check-option" style={CHECK_OPTION_STYLE}>
-                          <input
-                            type="checkbox"
-                            checked={checks[item.key]}
-                            onChange={() => toggleCheck(item.key)}
-                          />
-                          <span>{item.label}</span>
-                        </label>
-                      ))}
-                    </div>
-                  </div>
-
-                  {speedTest && (
-                    <div className="app-field">
-                      <span className="app-field__label" id="guide-volume-label">
-                        单节点下载量
-                      </span>
-                      <div role="radiogroup" aria-labelledby="guide-volume-label" style={{ display: 'flex', flexDirection: 'column' }}>
-                        {SPEED_VOLUMES.map((volume) => (
-                          <label key={volume} className="app-check-option" style={CHECK_OPTION_STYLE}>
-                            <input
-                              type="radio"
-                              name="guide-speed-volume"
-                              value={volume}
-                              checked={speedVolumeMB === volume}
-                              onChange={() => setSpeedVolumeMB(volume)}
-                            />
-                            <span>{volume} MB</span>
-                          </label>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-
-                  <p className="app-muted" data-testid="guide-scope-summary">
-                    本次范围：{scopeLabel} · 共 {nodeCount} 个节点
-                  </p>
-
-                  {nodeCount > 0 && (
-                    <ul
-                      className="app-check-list"
-                      aria-label="本次范围节点预览"
-                      data-testid="guide-scope-preview"
-                      tabIndex={0}
-                      style={{ maxHeight: 180, overflowY: 'auto' }}
-                    >
-                      {scopedNodes.map((node) => (
-                        <li key={node.id}>
-                          <div className="app-check-item">
-                            <span className="app-check-item__name">{node.name}</span>
-                            <span className="mono app-cell-ellipsis">
-                              {node.host}:{node.port}
-                            </span>
-                          </div>
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-
-                  <p className="app-muted" data-testid="guide-estimate" aria-live="polite">
-                    {nodeCount === 0 ? (
-                      <>
-                        共 0 个节点 · 预计 — · 额外流量 约 0 MB
-                      </>
-                    ) : (
-                      <>
-                        共 {nodeCount} 个节点 · 预计 {estimate.low}–{estimate.high} 分钟 · 额外流量{' '}
-                        {formatTraffic(estimate.trafficMB)}
-                      </>
-                    )}
-                  </p>
-                  <p className="app-muted">
-                    {speedTest
-                      ? `流量按 ${nodeCount} 个节点 × ${speedVolumeMB} MB 计；测速会占用额外带宽。`
-                      : '测速未勾选 · 不产生下载流量；勾选后可选 10 / 25 / 50 MB。'}
-                  </p>
-
-                  <p className="app-muted">
-                    想手动挑节点、改运行模式，跳过引导后用右下角「新建检查」，那些选项在那里。
-                  </p>
-
-                  {nodeCount === 0 && (
-                    <p className="app-inline-error" role="alert">
-                      <IconAlert size={14} />
-                      <span>
-                        当前范围没有可检查的节点；换一个范围，或回第 1 步导入订阅。
-                      </span>
-                    </p>
-                  )}
-                  {selectedCheckItems.length === 0 && (
-                    <p className="app-inline-error" role="alert">
-                      <IconAlert size={14} />
-                      <span>至少选择一项检查项，否则这次运行没有可执行的探测。</span>
-                    </p>
-                  )}
-
-                  <Button
-                    variant="primary"
-                    iconLeft={<IconPlay size={13} />}
-                    loading={starting}
-                    disabled={nodeCount === 0 || selectedCheckItems.length === 0}
-                    onClick={() => void startRun()}
-                  >
-                    开始检查（{nodeCount}）
-                  </Button>
-                </div>
-              )}
-            </div>
-          )}
-
-          {step === 3 && (
-            <div data-testid="guide-result">
-              <h3 className="app-guide__section-title">看推荐结论</h3>
-              {!recommendationsReady ? (
-                <div data-testid="guide-recommend-unavailable">
-                  <EmptyState
-                    icon={<IconAlert size={22} />}
-                    title="推荐结论暂不可用"
-                    description="引擎当前未上报推荐能力（recommendations=false）。这里不会用「判定正常」冒充按门槛筛出的候选。"
-                    actions={
-                      <Button onClick={goToRuns}>查看完整报告</Button>
-                    }
-                  />
-                </div>
-              ) : recommendationsQuery.isLoading ? (
-                <p className="app-muted" role="status">
-                  正在读取本次运行的推荐结论…
-                </p>
-              ) : recommendationsQuery.isError ? (
-                <div className="app-inline-error" role="alert">
-                  <IconAlert size={14} />
-                  <span>推荐报告读取失败：{errorMessage(recommendationsQuery.error)}</span>
-                  <Button size="sm" onClick={() => void recommendationsQuery.refetch()}>
-                    重试
-                  </Button>
-                </div>
-              ) : !reportMatchesRun ? (
-                <div data-testid="guide-recommend-unavailable">
-                  <EmptyState
-                    icon={<IconAlert size={22} />}
-                    title="还没有本次运行的推荐报告"
-                    description="推荐结论必须由本次 runId 的真实结果生成；没有就先看完整报告，不会展示其他运行的旧结论。"
-                    actions={
-                      <Button onClick={goToRuns}>查看完整报告</Button>
-                    }
-                  />
-                </div>
-              ) : eligibleCandidates.length === 0 ? (
-                <div data-testid="guide-zero-candidates">
-                  <EmptyState
-                    icon={<IconAlert size={22} />}
-                    title="当前门槛下没有可用节点"
-                    description="没有节点同时满足今天的门槛。可以放宽门槛，也可以先看全部节点的原始判定。"
-                    actions={
-                      <Button variant="primary" onClick={() => void goToScoring()}>
-                        放宽门槛再看
-                      </Button>
-                    }
-                  />
-                </div>
-              ) : (
-                <div data-testid="guide-candidates">
-                  <p className="app-muted">
-                    本次 {completedCount} 个节点跑完了，按当前门槛筛出 {eligibleCandidates.length}{' '}
-                    个可推荐（凡通过门槛的都入选，不按地区去重）。
-                  </p>
-                  <div data-testid="guide-top3" className="app-guide__top3">
-                    <h3 className="app-guide__section-title">Top 3 推荐节点</h3>
-                    {report && (
-                      <p className="app-muted">
-                        当前门槛：纯净度 ≥ {report.thresholds.minPurity} · 速度 ≥{' '}
-                        {report.thresholds.minSpeedMbps} Mbps · 延迟 ≤{' '}
-                        {report.thresholds.maxLatencyMs}ms
-                      </p>
-                    )}
-                    <ol className="app-check-list" aria-label="Top 3 推荐节点列表">
-                      {top3.map((item) => (
-                        <li key={item.nodeId}>
-                          <div className="app-check-item is-selected">
-                            <span className="app-guide__rank">第 {item.rank} 名</span>
-                            <span className="app-check-item__name">{item.nodeName}</span>
-                            <span className="mono app-cell-ellipsis">
-                              {item.exitIp ?? '—'} · Google {item.latencyMs} ms · 纯净{' '}
-                              {item.purity.finalScore}
-                              {' · '}综合 {item.total}
-                            </span>
-                          </div>
-                        </li>
-                      ))}
-                    </ol>
-                    {eligibleCandidates.length > 3 && (
-                      <p className="app-muted">
-                        其余 {eligibleCandidates.length - 3} 个在推荐页完整列表。
-                      </p>
-                    )}
-                  </div>
-                </div>
-              )}
-            </div>
-          )}
-        </div>
-
-        <footer className="app-dialog__foot app-guide__footer">
-          {step > 1 && step < 3 && (
-            <Button variant="ghost" onClick={() => setStep(1)}>
-              上一步
-            </Button>
-          )}
-          <div className="app-row">
-            {step === 3 && reportMatchesRun && eligibleCandidates.length > 0 && (
-              <Button variant="primary" onClick={finishToRecommend}>
-                看全部推荐
-              </Button>
-            )}
-            {step === 1 && (
-              <Button variant="primary" loading={importMutation.isPending} onClick={submitImport}>
-                开始导入
-              </Button>
-            )}
+          </header>
+          <div className="app-guide__body">
+            {step === 0 ? importBody : step === 1 ? checkBody : systemBody}
           </div>
-        </footer>
+          <footer className="app-guide__footer">{footer}</footer>
+        </section>
       </div>
 
-      {/* 中止确认（Task 7）：讲清已完成部分会保留、不可续跑，确认后才取消。 */}
+      {/* 中止确认（保留既有口径）：讲清已完成部分会保留、不可续跑，确认后才取消。 */}
       {cancelConfirmOpen && (
-        <div className="app-dialog" role="presentation">
+        <div className="app-guide-confirm" role="presentation">
           <div
-            className="app-dialog__backdrop"
-            onClick={() => !cancelling && setCancelConfirmOpen(false)}
+            className="app-guide-confirm__backdrop"
+            aria-hidden="true"
+            onClick={() => {
+              if (phase !== 'aborting') closeConfirm()
+            }}
           />
           <div
-            className="app-dialog__panel"
+            ref={confirmRef}
+            className="app-guide-confirm__panel"
             role="dialog"
             aria-modal="true"
-            aria-labelledby="guide-cancel-title"
+            aria-labelledby={cancelTitleId}
+            aria-describedby={cancelDescId}
             data-testid="guide-cancel-confirm"
           >
-            <header className="app-dialog__head">
-              <div>
-                <h2 className="app-dialog__title" id="guide-cancel-title">
-                  中止本次检查？
-                </h2>
-                <p className="app-dialog__subtitle">中止会立即停止剩余节点的检查</p>
-              </div>
-            </header>
-            <div className="app-dialog__body">
-              <p>
-                已完成 {liveJob?.completed ?? 0} 个节点的结果会保留；剩余节点不会继续检查，
-                本次运行不可续跑。中止后会停留在这一步，可重新发起。
-              </p>
-            </div>
-            <footer className="app-dialog__foot app-row">
-              <Button variant="ghost" disabled={cancelling} onClick={() => setCancelConfirmOpen(false)}>
+            <h3 id={cancelTitleId} className="app-guide-confirm__title">
+              中止本次检查？
+            </h3>
+            <p id={cancelDescId} className="app-guide-confirm__desc">
+              已完成 {completed} 个节点的结果会保留；剩余节点不会继续检查，本次运行不可续跑。中止后停留在这一步，可以重新检查或返回导入。
+            </p>
+            <div className="app-guide-confirm__actions">
+              <Button ref={keepCheckingRef} disabled={phase === 'aborting'} onClick={closeConfirm}>
                 继续检查
               </Button>
-              <Button variant="danger" loading={cancelling} onClick={() => void confirmAbort()}>
+              <Button
+                type="primary"
+                danger
+                loading={phase === 'aborting'}
+                onClick={() => void confirmAbort()}
+              >
                 确认中止
               </Button>
-            </footer>
+            </div>
           </div>
         </div>
       )}

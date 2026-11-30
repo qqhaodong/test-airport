@@ -61,9 +61,7 @@ describe('导航与路由', () => {
     renderRoute('/overview')
 
     fireEvent.click(await screen.findByRole('radio', { name: '深色' }))
-    await waitFor(() => {
-      expect(document.documentElement.dataset.theme).toBe('dark')
-    })
+    expect(document.documentElement.dataset.theme).toBe('dark')
   })
 
   it('未知设置 Tab 回到订阅管理', async () => {

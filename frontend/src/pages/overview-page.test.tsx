@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it } from 'vitest'
 import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import type { RecommendationCandidate, RunJob, RunNodeResult } from '@ipcheck/contracts'
 import { M4_CAPABILITIES } from '@ipcheck/contracts'
-import { TEST_SUBSCRIPTION, clearGuideState, installBridge, m4Meta, makeNode, renderRoute, resetHarness } from '../test/harness'
+import { TEST_SUBSCRIPTION, clearGuideState, installBridge, m4Meta, makeNode, renderRoute, resetHarness, setGuideState } from '../test/harness'
 import { json, mockApi, apiError } from '../test/api-mock'
 
 /**
@@ -1457,11 +1457,10 @@ describe('OverviewPage 均延涨跌基准（Qoder v4 第6项）', () => {
   })
 })
 
-describe('首检引导关闭后入口条稳定可见（Task 7 attempt 3 · 真实窗口链回归）', () => {
+describe('首检引导与概览入口条（全窗引导改版）', () => {
   /**
-   * 复刻独立验收的真实窗口链（a7-window-chain stage-0）：
-   * 默认 userData 首启 → 引导自动弹出 → 真实点击「关闭首检引导」→
-   * 概览入口条（稍后再说）必须在 8 秒内出现且可点。此前真实链在这里超时。
+   * 首启（未完成）自动打开全窗引导，没有关闭 / 跳过入口；只有历史「已跳过」状态
+   * 才在概览顶部保留入口条，「稍后再说」仍记为 skipped。
    */
   function guideClosedRoutes() {
     return [
@@ -1473,34 +1472,33 @@ describe('首检引导关闭后入口条稳定可见（Task 7 attempt 3 · 真�
     ]
   }
 
-  it('首次启动自动弹出引导，点击「关闭首检引导」后入口条出现且「稍后再说」可点', async () => {
+  it('首次启动自动打开全窗引导：没有关闭 / 跳过入口，Esc 不关闭，状态保持未完成', async () => {
     clearGuideState() // 默认 userData：无引导记录 → unfinished，唯一自动弹出态
     mockApi(guideClosedRoutes(), m4Meta({ counts: { subscriptions: 1, nodes: 3, runs: 0 } }))
     installBridge()
     renderRoute('/overview')
 
     const guide = await screen.findByTestId('first-run-guide')
-    fireEvent.click(within(guide).getByRole('button', { name: '关闭首检引导' }))
-    await waitFor(() => expect(screen.queryByTestId('first-run-guide')).toBeNull())
-
-    const entry = await screen.findByTestId('first-run-entry-bar', {}, { timeout: 8000 })
-    expect(within(entry).getByRole('button', { name: '稍后再说' })).toBeTruthy()
-    // skipped 语义：关闭遮罩写「已跳过」，不是「不再提示」
-    expect(window.localStorage.getItem('ipcheck.guide.state')).toBe('skipped')
+    expect(within(guide).queryByRole('button', { name: /关闭首检引导|稍后再说|跳过/ })).toBeNull()
+    fireEvent.keyDown(window, { key: 'Escape' })
+    expect(screen.getByTestId('first-run-guide')).toBeTruthy()
+    // 入口条在背景里（inert），引导关不掉就点不到
+    expect(document.querySelector('.app-body')?.hasAttribute('inert')).toBe(true)
+    expect(window.localStorage.getItem('ipcheck.guide.state')).toBeNull()
   })
 
-  it('Esc 键盘关闭引导后入口条同样出现（键盘关闭语义保持）', async () => {
-    clearGuideState()
+  it('历史「已跳过」：不自动弹出，入口条可「开始首检」重开，「稍后再说」仍记 skipped', async () => {
+    setGuideState('skipped')
     mockApi(guideClosedRoutes(), m4Meta({ counts: { subscriptions: 1, nodes: 3, runs: 0 } }))
     installBridge()
     renderRoute('/overview')
 
-    await screen.findByTestId('first-run-guide')
-    fireEvent.keyDown(window, { key: 'Escape' })
-    await waitFor(() => expect(screen.queryByTestId('first-run-guide')).toBeNull())
-
     const entry = await screen.findByTestId('first-run-entry-bar', {}, { timeout: 8000 })
-    expect(within(entry).getByRole('button', { name: '稍后再说' })).toBeTruthy()
+    expect(screen.queryByTestId('first-run-guide')).toBeNull()
+    fireEvent.click(within(entry).getByRole('button', { name: '稍后再说' }))
+    expect(window.localStorage.getItem('ipcheck.guide.state')).toBe('skipped')
+    fireEvent.click(within(entry).getByRole('button', { name: '开始首检' }))
+    expect(await screen.findByTestId('first-run-guide')).toBeTruthy()
   })
 
   it('meta 首发失败时自动快速重试，恢复后入口条出现（真实窗口链 8 秒窗口回归）', async () => {
@@ -1508,8 +1506,9 @@ describe('首检引导关闭后入口条稳定可见（Task 7 attempt 3 · 真�
      * 复现真实验收失败：启动窗口内 /api/v1/meta 首发 503（引擎就绪晚/负载抖动），
      * metaQuery 此前 retry:0、下一次轮询要等 15 秒——入口条依赖 counts.runs，
      * 在验收的 8 秒窗口内一直缺失。本用例要求 meta 失败后在秒级内重试并恢复。
+     * （全窗引导改版后首启不能跳过，这里用历史「已跳过」状态验证入口条。）
      */
-    clearGuideState()
+    setGuideState('skipped')
     let metaCalls = 0
     mockApi(guideClosedRoutes(), () => {
       metaCalls += 1
@@ -1520,10 +1519,6 @@ describe('首检引导关闭后入口条稳定可见（Task 7 attempt 3 · 真�
     })
     installBridge()
     renderRoute('/overview')
-
-    const guide = await screen.findByTestId('first-run-guide')
-    fireEvent.click(within(guide).getByRole('button', { name: '关闭首检引导' }))
-    await waitFor(() => expect(screen.queryByTestId('first-run-guide')).toBeNull())
 
     // 重试成功后入口条必须出现——远小于 15 秒的轮询间隔
     const entry = await screen.findByTestId('first-run-entry-bar', {}, { timeout: 4000 })
@@ -1861,7 +1856,8 @@ describe('Task 13R：概览与节点管理设计层不变式', () => {
     expect(block).toMatch(/:is\([^)]*\.app-tag,/)
     expect(block).toMatch(/:is\([^)]*\.app-table__sort-arrow,/)
     expect(block).toMatch(/:is\([^)]*\.app-toast,/)
-    expect(block).toMatch(/:is\([^)]*\.app-guide__steps,/)
+    // 全窗引导自带字号阶梯，不再借 body:has(...) 进入页面作用域（否则字号随背后页面变化）。
+    expect(block).not.toMatch(/body:has\(\.app-page--t13-text\) \.app-guide-overlay\s*[{,)]/)
     expect(block).toMatch(/:is\([^)]*\.ui-card__title,/)
     expect(block).toMatch(/:is\([^)]*\.ui-metric__label,/)
     expect(block).toMatch(/:is\([^)]*\.ui-button,/)

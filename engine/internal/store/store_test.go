@@ -53,8 +53,8 @@ func TestOpenMigratesIdempotently(t *testing.T) {
 	if err := second.db.QueryRowContext(ctx, `SELECT MAX(version) FROM schema_migrations`).Scan(&version); err != nil {
 		t.Fatalf("读取迁移版本失败: %v", err)
 	}
-	if version != 11 {
-		t.Fatalf("迁移版本应为 11（…v9 订阅自动更新调度，v10 schedules.version，v11 节点规范运行配置），实际 %d", version)
+	if version != 13 {
+		t.Fatalf("迁移版本应为 13（…v12 检查请求幂等键，v13 订阅导入幂等键），实际 %d", version)
 	}
 }
 

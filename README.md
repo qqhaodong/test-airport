@@ -49,11 +49,14 @@
 ## 开发运行
 
 环境要求：Node.js 22 或更高版本、pnpm 9、Go 1.24。
+macOS 图标资源由 `desktop/assets/icon.svg` 自动生成；生成 `.icns` 需要系统自带的 `sips` 和 `iconutil`。
 
 ```bash
 pnpm install
 pnpm dev
 ```
+
+应用图标变更后，`pnpm dev` 和 `pnpm build` 会自动更新 Dock、窗口、favicon 与 macOS 打包图标资源。
 
 运行测试：
 

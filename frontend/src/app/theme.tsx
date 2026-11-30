@@ -51,23 +51,23 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (typeof window.matchMedia !== 'function') return
     const media = window.matchMedia('(prefers-color-scheme: dark)')
-    const handler = (event: MediaQueryListEvent) => setPrefersDark(event.matches)
+    const handler = (event: MediaQueryListEvent) => {
+      document.documentElement.dataset.theme = resolveTheme(preference, event.matches)
+      setPrefersDark(event.matches)
+    }
     media.addEventListener('change', handler)
     return () => media.removeEventListener('change', handler)
-  }, [])
-
-  useEffect(() => {
-    document.documentElement.dataset.theme = resolved
-  }, [resolved])
+  }, [preference])
 
   const setPreference = useCallback((next: ThemePreference) => {
+    document.documentElement.dataset.theme = resolveTheme(next, prefersDark)
     setPreferenceState(next)
     try {
       window.localStorage.setItem(STORAGE_KEY, next)
     } catch {
       // 忽略存储失败，主题仍然在当前会话生效
     }
-  }, [])
+  }, [prefersDark])
 
   const value = useMemo(
     () => ({ preference, resolved, setPreference }),

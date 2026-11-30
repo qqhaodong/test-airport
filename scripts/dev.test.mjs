@@ -16,6 +16,7 @@ import { describe, expect, it } from 'vitest'
 
 const scriptsDir = path.dirname(fileURLToPath(import.meta.url))
 const devSource = readFileSync(path.join(scriptsDir, 'dev.mjs'), 'utf8')
+const viteLauncherSource = readFileSync(path.join(scriptsDir, 'dev-vite.mjs'), 'utf8')
 const isolationSource = readFileSync(path.join(scriptsDir, 'lib', 'smoke-isolation.mjs'), 'utf8')
 
 describe('scripts/dev.mjs 接线契约', () => {
@@ -58,5 +59,13 @@ describe('scripts/dev.mjs 接线契约', () => {
   it('不引入 --no-sandbox，也不改动 Electron 沙箱参数顺序', () => {
     expect(devSource).not.toContain('--no-sandbox')
     expect(devSource).not.toContain('sandbox: false')
+  })
+
+  it('直接用 Node 启动 Vite 和 Electron，避免 pnpm PATH 解析项目路径', () => {
+    expect(devSource).toContain("path.join(root, 'scripts', 'dev-vite.mjs')")
+    expect(devSource).toContain("path.join(root, 'desktop', 'node_modules', 'electron', 'cli.js')")
+    expect(devSource).not.toContain("start('frontend', 'pnpm'")
+    expect(devSource).not.toContain("start('desktop', 'pnpm'")
+    expect(viteLauncherSource).toMatch(/fs:\s*\{\s*strict:\s*false/s)
   })
 })

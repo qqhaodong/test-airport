@@ -135,15 +135,16 @@ type Evidence struct {
 
 // Job 是一次检查任务。
 type Job struct {
-	ID         string       `json:"id"`
-	Status     Status       `json:"status"`
-	CreatedAt  time.Time    `json:"createdAt"`
-	StartedAt  time.Time    `json:"startedAt"`
-	FinishedAt time.Time    `json:"finishedAt,omitempty"`
-	Total      int          `json:"total"`
-	Completed  int          `json:"completed"`
-	Results    []NodeResult `json:"results"`
-	Error      string       `json:"error,omitempty"`
+	ID              string       `json:"id"`
+	ClientRequestID string       `json:"clientRequestId,omitempty"`
+	Status          Status       `json:"status"`
+	CreatedAt       time.Time    `json:"createdAt"`
+	StartedAt       time.Time    `json:"startedAt"`
+	FinishedAt      time.Time    `json:"finishedAt,omitempty"`
+	Total           int          `json:"total"`
+	Completed       int          `json:"completed"`
+	Results         []NodeResult `json:"results"`
+	Error           string       `json:"error,omitempty"`
 	// SpeedTest 表示本任务是否包含测速（可选能力）。
 	SpeedTest bool `json:"speedTest"`
 	// Options 记录这次任务实际开了哪几类探针，供界面与测试核对
@@ -230,11 +231,12 @@ func FullOptions() Options {
 // 为什么不让调用方自己拼 Job：默认值、校验与「口径四件套」的一致性必须由
 // 队列一处保证，否则界面与定时任务会各自解释一遍 Word 表14。
 type Spec struct {
-	Nodes         []NodeRef
-	Options       Options
-	Scope         Scope
-	CheckItems    []string
-	SpeedVolumeMB int
+	Nodes           []NodeRef
+	Options         Options
+	Scope           Scope
+	CheckItems      []string
+	SpeedVolumeMB   int
+	ClientRequestID string
 	// QueuedBy 记录这次任务从哪来（manual / schedule），只用于诊断与日志。
 	QueuedBy string
 }
@@ -292,15 +294,16 @@ type Event struct {
 
 // Runner 是单任务队列 + 事件总线。
 type Runner struct {
-	mu       sync.Mutex
-	executor Executor
-	jobs     map[string]*Job
-	order    []string
-	active   string
-	cancel   context.CancelFunc
-	events   map[string][]Event
-	subs     map[string]map[*subscriber]struct{}
-	seq      int
+	mu          sync.Mutex
+	executor    Executor
+	jobs        map[string]*Job
+	requestJobs map[string]string
+	order       []string
+	active      string
+	cancel      context.CancelFunc
+	events      map[string][]Event
+	subs        map[string]map[*subscriber]struct{}
+	seq         int
 	// parent 来自生产入口的可取消上下文；任务 ctx 都从它派生。
 	parent context.Context
 	// activeDone 在活动任务真正退出时关闭，供 Shutdown 等待。
@@ -375,6 +378,7 @@ func (r *Runner) SetOnStateChange(hook func(Job)) {
 //  2. 版本复核：快照的 persistSeq 不等于当前版本 ⇒ 已被更新的状态取代，
 //     直接跳过（SQLite 保持新状态与完整载荷）。锁外复核+锁外写库之间存在
 //     理论窗口，由落库锁串行化补齐：复核与回调共用同一把锁的临界区。
+//
 // 回调不得反过来调用 Runner 的状态变更接口（生产接线是纯写库），否则死锁。
 func (r *Runner) notifyState(snapshot Job, seq uint64) {
 	if !r.beginPersist(snapshot.ID, seq) {
@@ -399,7 +403,7 @@ func (r *Runner) notifyFinished(snapshot Job, seq uint64) {
 }
 
 // beginPersist 取任务落库锁并复核快照版本；返回 false 表示快照已过期
-//（已被更新的状态取代或任务已淘汰），调用方直接跳过落库。版本复核在拿到
+// （已被更新的状态取代或任务已淘汰），调用方直接跳过落库。版本复核在拿到
 // 落库锁之后进行——复核与回调写库共用同一临界区，消除复核后写库前的窗口。
 func (r *Runner) beginPersist(jobID string, seq uint64) bool {
 	r.mu.Lock()
@@ -454,6 +458,7 @@ func NewRunnerWithContext(parent context.Context, executor Executor) *Runner {
 		executor:     executor,
 		parent:       parent,
 		jobs:         make(map[string]*Job),
+		requestJobs:  make(map[string]string),
 		events:       make(map[string][]Event),
 		subs:         make(map[string]map[*subscriber]struct{}),
 		jobVersions:  make(map[string]uint64),
@@ -527,6 +532,16 @@ func (r *Runner) StartSpec(spec Spec) (Job, error) {
 	spec = normalized
 
 	r.mu.Lock()
+	if spec.ClientRequestID != "" {
+		if existingID, ok := r.requestJobs[spec.ClientRequestID]; ok {
+			if existing, exists := r.jobs[existingID]; exists {
+				snapshot := existing.clone()
+				r.mu.Unlock()
+				return snapshot, nil
+			}
+			delete(r.requestJobs, spec.ClientRequestID)
+		}
+	}
 	if r.closed {
 		r.mu.Unlock()
 		return Job{}, ErrRunnerClosed
@@ -541,22 +556,26 @@ func (r *Runner) StartSpec(spec Spec) (Job, error) {
 	}
 	r.seq++
 	job := &Job{
-		ID:            fmt.Sprintf("run_%d_%d", time.Now().UnixNano(), r.seq),
-		Status:        StatusQueued,
-		CreatedAt:     time.Now(),
-		Total:         len(spec.Nodes),
-		Results:       make([]NodeResult, 0, len(spec.Nodes)),
-		slots:         make([]NodeResult, len(spec.Nodes)),
-		slotsFilled:   make([]bool, len(spec.Nodes)),
-		SpeedTest:     spec.Options.SpeedTest,
-		Options:       spec.Options,
-		RunMode:       spec.Options.RunMode,
-		Scope:         spec.Scope,
-		CheckItems:    spec.CheckItems,
-		SpeedVolumeMB: spec.SpeedVolumeMB,
-		Trigger:       spec.QueuedBy,
+		ID:              fmt.Sprintf("run_%d_%d", time.Now().UnixNano(), r.seq),
+		ClientRequestID: spec.ClientRequestID,
+		Status:          StatusQueued,
+		CreatedAt:       time.Now(),
+		Total:           len(spec.Nodes),
+		Results:         make([]NodeResult, 0, len(spec.Nodes)),
+		slots:           make([]NodeResult, len(spec.Nodes)),
+		slotsFilled:     make([]bool, len(spec.Nodes)),
+		SpeedTest:       spec.Options.SpeedTest,
+		Options:         spec.Options,
+		RunMode:         spec.Options.RunMode,
+		Scope:           spec.Scope,
+		CheckItems:      spec.CheckItems,
+		SpeedVolumeMB:   spec.SpeedVolumeMB,
+		Trigger:         spec.QueuedBy,
 	}
 	r.jobs[job.ID] = job
+	if spec.ClientRequestID != "" {
+		r.requestJobs[spec.ClientRequestID] = job.ID
+	}
 	r.order = append([]string{job.ID}, r.order...)
 	r.evictLocked()
 	r.mu.Unlock()
@@ -667,6 +686,10 @@ func (r *Runner) evictLocked() {
 				count++
 			}
 			continue
+		}
+		job := r.jobs[id]
+		if job != nil && job.ClientRequestID != "" {
+			delete(r.requestJobs, job.ClientRequestID)
 		}
 		delete(r.jobs, id)
 		delete(r.events, id)
@@ -982,7 +1005,7 @@ func (r *Runner) finish(jobID string, ctx context.Context) {
 }
 
 // persistedSnapshot 是「待落库快照 + 其持久化版本」——落库必须带版本号
-//（f623 Q1：publishLocked 返回的 seq 与快照一一对应，值语义不可拆散）。
+// （f623 Q1：publishLocked 返回的 seq 与快照一一对应，值语义不可拆散）。
 type persistedSnapshot struct {
 	job Job
 	seq uint64

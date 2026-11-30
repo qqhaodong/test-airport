@@ -93,7 +93,11 @@ function resolveEvidenceDir() {
 const OUT = resolveEvidenceDir()
 mkdirSync(OUT, { recursive: true })
 
-const ELECTRON = path.join(ROOT, 'node_modules/electron/dist/Electron.app/Contents/MacOS/Electron')
+// Electron 依赖装在 desktop 工作区（与 qa_package.mjs 同一路径）；旧布局的根目录副本作兜底。
+const ELECTRON = [
+  path.join(ROOT, 'desktop/node_modules/electron/dist/Electron.app/Contents/MacOS/Electron'),
+  path.join(ROOT, 'node_modules/electron/dist/Electron.app/Contents/MacOS/Electron'),
+].find((candidate) => existsSync(candidate)) ?? path.join(ROOT, 'desktop/node_modules/electron/dist/Electron.app/Contents/MacOS/Electron')
 const APP = path.join(ROOT, 'desktop')
 const FIXTURE = path.join(ROOT, 'scripts/evidence/fixtures/a7-fake-engine.py')
 const USER_DATA = process.env.A7_USER_DATA ?? path.join(os.tmpdir(), `a7-user-data-${Date.now()}`)
@@ -292,7 +296,9 @@ const SEL = {
   nameInput: `[...document.querySelectorAll('.app-dialog input[type="text"]')].find(i => i.getAttribute('aria-label') === '订阅名称')`,
   startImport: `[...document.querySelectorAll('button')].find(b => b.textContent.trim() === '开始导入')`,
   importDone: `document.querySelector('[data-testid="import-result"]')`,
-  dismissGuide: `[...document.querySelectorAll('button')].filter(b => b.textContent.includes('稍后再说')).find(b => { const r = b.getBoundingClientRect(); const el = document.elementFromPoint(r.x + r.width / 2, r.y + Math.min(r.height / 2, 8)); return !!el && (el === b || b.contains(el)); })`,
+  // 首检全窗引导（导入 → 检查 → 系统）：按钮文案去空白比较（antd 不给四字/三字按钮插空格，保险起见）。
+  guideNext: `[...document.querySelectorAll('[data-testid="first-run-guide"] button')].find(b => b.textContent.replace(/\\s/g, '') === '下一步')`,
+  guideEnterSystem: `[...document.querySelectorAll('[data-testid="first-run-guide"] button')].find(b => b.textContent.replace(/\\s/g, '') === '进入系统')`,
   nodeCheckbox: `document.querySelector('.app-check-list input[type="checkbox"]')`,
   speedCheckbox: `[...document.querySelectorAll('.app-check-option')].find(l => l.textContent.includes('测速'))?.querySelector('input')`,
   startCheck: `[...document.querySelectorAll('button')].find(b => b.textContent.includes('开始检查'))`,
@@ -315,6 +321,7 @@ function assertFreshBuild() {
     'frontend/src/pages/RunsPage.tsx',
     'frontend/src/styles/global.css',
     'frontend/src/components/import-subscription-dialog.tsx',
+    'frontend/src/components/first-run-guide.tsx',
   ]
   for (const relative of sources) {
     const file = path.join(ROOT, relative)
@@ -390,24 +397,41 @@ async function runChain() {
   console.log(`[chain] 初始窗口内容区: ${JSON.stringify(initialViewport)}`)
   check('窗口使用应用默认尺寸（未为取证临时加高）', initialViewport.h <= 900, JSON.stringify(initialViewport))
 
-  // —— 1. 首检引导：先真实关闭全屏引导，再真实点入口条「稍后再说」 ——
+  // —— 1. 首检全窗引导：首启自动打开、没有跳过入口；真实点「下一步 → 进入系统」走完 ——
+  // 旧链路「关闭首检引导 → 入口条稍后再说」已随全窗改版移除：引导只能走完三步或退出应用。
   await navigate('/overview')
   const guideOverlay = `document.querySelector('[data-testid="first-run-guide"]')`
-  check('首检引导全屏遮罩出现（runs=0 真实首启）', await waitForSelector(guideOverlay, 15000))
-  const closeGuide = `document.querySelector('[aria-label="关闭首检引导"]')`
-  if (await evaluate(`!!${closeGuide}`)) {
-    await realClick(closeGuide, { label: '关闭首检引导', scrollArea: false })
-    await sleep(500)
-  }
-  check('真实点击关闭后全屏引导消失', !(await evaluate(`!!${guideOverlay}`)))
-  check('首检引导入口条出现（未完成入口态）', await waitForSelector(SEL.dismissGuide, 8000))
-  await realClick(SEL.dismissGuide, { label: '入口条「稍后再说」' })
-  await sleep(400)
+  check('首检全窗引导出现（runs=0 真实首启）', await waitForSelector(guideOverlay, 15000))
   check(
-    '入口条「稍后再说」= 跳过但保留入口（skipped 语义，不是不再提示）',
-    await evaluate(`!!${SEL.dismissGuide}`),
+    '引导没有关闭 / 跳过入口（遮罩、Esc、右上角都不提供跳过）',
+    !(await evaluate(
+      `!!document.querySelector('[aria-label="关闭首检引导"]') || [...document.querySelectorAll('[data-testid="first-run-guide"] button')].some(b => /跳过|稍后再说/.test(b.textContent))`,
+    )),
   )
+  check(
+    '背景标题区 / 侧栏与主面板 / 状态条全部 inert',
+    await evaluate(
+      `['.app-titlebar', '.app-body', '.app-statusbar'].every(s => document.querySelector(s)?.hasAttribute('inert'))`,
+    ),
+  )
+  await realEsc()
+  await sleep(300)
+  check('真实 Esc 不关闭引导', await evaluate(`!!${guideOverlay}`))
+  // 隔离假引擎自带 3 个节点：当前方式没有新输入时，「下一步」直接用已有节点检查。
+  check(
+    '导入页提示本机已有节点',
+    await waitForSelector(`document.querySelector('[data-testid="guide-existing-nodes"]')`, 8000),
+  )
+  await realClick(SEL.guideNext, { label: '引导「下一步」', scrollArea: false })
+  check('自动发起的默认检查跑完后进入系统页（只认真实 done）', await waitForText('检查已完成', 15000))
   await screenshot('stage-0-guide.png')
+  await realClick(SEL.guideEnterSystem, { label: '引导「进入系统」', scrollArea: false })
+  await sleep(500)
+  check('真实点击「进入系统」后引导关闭', !(await evaluate(`!!${guideOverlay}`)))
+  check(
+    '引导记为已完成（下次启动不再自动打开）',
+    (await evaluate(`localStorage.getItem('ipcheck.guide.state')`)) === 'completed',
+  )
 
   // —— 2. UI 导入订阅（真实指针 + insertText）——
   await navigate('/nodes')

@@ -31,10 +31,11 @@ func wirePersistence(t *testing.T, runner *check.Runner, st *store.Store) {
 			return
 		}
 		if err := st.SaveCheckRun(ctx, store.CheckRun{
-			ID:        job.ID,
-			Status:    string(job.Status),
-			CreatedAt: job.CreatedAt,
-			Payload:   payload,
+			ID:              job.ID,
+			ClientRequestID: job.ClientRequestID,
+			Status:          string(job.Status),
+			CreatedAt:       job.CreatedAt,
+			Payload:         payload,
 		}); err != nil {
 			t.Logf("persist failed: %v", err)
 		}
@@ -60,6 +61,62 @@ func waitTerminal(t *testing.T, server *Server, runID string) check.Job {
 	return check.Job{}
 }
 
+func TestCreateRunDoesNotStartWhenRequestIDLookupFails(t *testing.T) {
+	st, err := store.Open(context.Background(), filepath.Join(t.TempDir(), "ipcheck.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.Close(); err != nil {
+		t.Fatal(err)
+	}
+	runner := check.NewRunner(&immediateExecutor{})
+	server := newTestServer(t, func(options *Options) {
+		options.Store = st
+		options.Runs = runner
+		options.NodeRefs = func(context.Context, []string) ([]check.NodeRef, error) {
+			return []check.NodeRef{{ID: "n1", Name: "节点一"}}, nil
+		}
+	})
+	response := postJSON(server, "/api/v1/runs", `{"clientRequestId":"retry-key","nodeIds":["n1"]}`, testToken)
+	if response.Code != http.StatusInternalServerError {
+		t.Fatalf("查询幂等键失败应返回 500，实际 %d（%s）", response.Code, response.Body.String())
+	}
+	if code := decodeError(t, response).Error.Code; code != "STORE_ERROR" {
+		t.Fatalf("错误码应为 STORE_ERROR，实际 %s", code)
+	}
+	if jobs := runner.List(); len(jobs) != 0 {
+		t.Fatalf("无法确认已有任务时不能创建新任务，实际 %d 条", len(jobs))
+	}
+}
+
+func TestCreateRunDoesNotStartWhenRequestIDRecordIsCorrupt(t *testing.T) {
+	st, err := store.Open(context.Background(), filepath.Join(t.TempDir(), "ipcheck.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	if err := st.SaveCheckRun(context.Background(), store.CheckRun{
+		ID: "old-run", ClientRequestID: "retry-key", Status: "done", Payload: []byte(`{`),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	runner := check.NewRunner(&immediateExecutor{})
+	server := newTestServer(t, func(options *Options) {
+		options.Store = st
+		options.Runs = runner
+		options.NodeRefs = func(context.Context, []string) ([]check.NodeRef, error) {
+			return []check.NodeRef{{ID: "n1", Name: "节点一"}}, nil
+		}
+	})
+	response := postJSON(server, "/api/v1/runs", `{"clientRequestId":"retry-key","nodeIds":["n1"]}`, testToken)
+	if response.Code != http.StatusInternalServerError {
+		t.Fatalf("历史任务载荷损坏应返回 500，实际 %d（%s）", response.Code, response.Body.String())
+	}
+	if jobs := runner.List(); len(jobs) != 0 {
+		t.Fatalf("无法恢复历史任务时不能创建新任务，实际 %d 条", len(jobs))
+	}
+}
+
 // TestCheckRunPersistsAcrossRestart 兑现「已完成的结果会保留」：
 // 任务终态落库后，重启（同库新 Store + 新 Runner 内存为空）仍能列出并读到
 // 完整结果，meta counts.runs 不再归零。
@@ -81,7 +138,8 @@ func TestCheckRunPersistsAcrossRestart(t *testing.T) {
 		}
 	})
 	wirePersistence(t, runner, st)
-	created := postJSON(server, "/api/v1/runs", `{"nodeIds":["n1"]}`, testToken)
+	requestBody := `{"clientRequestId":"guide-first-run-persisted","nodeIds":["n1"]}`
+	created := postJSON(server, "/api/v1/runs", requestBody, testToken)
 	if created.Code != http.StatusAccepted {
 		t.Fatalf("创建任务应 202，实际 %d（%s）", created.Code, created.Body.String())
 	}
@@ -143,6 +201,19 @@ func TestCheckRunPersistsAcrossRestart(t *testing.T) {
 	}
 	if len(persisted.Results) != 1 || persisted.Results[0].NodeID != "n1" || persisted.Results[0].Status != "ok" {
 		t.Fatalf("历史任务应保留完整逐节点结果: %+v", persisted.Results)
+	}
+
+	replayed := postJSON(restartServer, "/api/v1/runs", requestBody, testToken)
+	if replayed.Code != http.StatusAccepted {
+		t.Fatalf("重启后用相同 request id 重试应返回已有任务，实际 %d（%s）", replayed.Code, replayed.Body.String())
+	}
+	var replayedJob check.Job
+	if err := json.Unmarshal(replayed.Body.Bytes(), &replayedJob); err != nil {
+		t.Fatalf("重试响应不是任务 JSON: %v", err)
+	}
+	if replayedJob.ID != started.ID || len(restartRunner.List()) != 0 {
+		t.Fatalf("重启后的重试应复用历史任务，原 id=%s，实际 id=%s，内存新任务数=%d",
+			started.ID, replayedJob.ID, len(restartRunner.List()))
 	}
 
 	detail := doRequest(restartServer, http.MethodGet, "/api/v1/runs/"+started.ID, "127.0.0.1:8787", testToken)
@@ -231,7 +302,7 @@ func TestNodesLatestResultsAggregatesPerNode(t *testing.T) {
 	}
 
 	// queued 任务不参与聚合：再落一条更长的 queued（带 n1 结果），结论不变
-	mustSave(t, check.Job{ID: "run-queued", Status: check.StatusQueued, CreatedAt: base.Add(2*time.Minute), Results: []check.NodeResult{
+	mustSave(t, check.Job{ID: "run-queued", Status: check.StatusQueued, CreatedAt: base.Add(2 * time.Minute), Results: []check.NodeResult{
 		{NodeID: "n1", Status: "blocked"},
 	}})
 	recorder = doRequest(server, http.MethodGet, "/api/v1/nodes/latest-results", "127.0.0.1:8787", testToken)

@@ -1494,54 +1494,396 @@ a:hover {
   word-break: break-all;
 }
 
-/* 首检引导 */
-
+/* ---------- 首检引导：全窗容器（导入 → 检查 → 系统） ----------
+ * 引导打开时它就是整个窗口：窗口底色（不透明）盖住标题区、侧栏、主面板与状态条，
+ * 背景四块同时被壳层设为 inert。z-index 高于 toast，背景里的任何浮层都透不上来。
+ * 顶部留一条与原标题栏等高的拖拽区，标题栏被盖住后窗口仍能拖动；容器其余部分
+ * no-drag，避免原标题栏的拖拽区穿透到引导上吞掉点击。
+ * 面板居中、最高到可用高度：标题与步骤条、底部按钮固定，中间内容区自己滚动，
+ * 1024×680 小窗或文件很多时只滚内容，按钮始终在可视区内。
+ * 字号沿用壳层 15px 基线（见「11pt 文本基线（壳层）」），辅助说明 13px。 */
 .app-guide-overlay {
   position: fixed;
   inset: 0;
-  z-index: 60;
-  background: var(--color-bg-overlay);
+  z-index: 300;
+  display: flex;
+  flex-direction: column;
+  background: var(--color-bg-window);
+  color: var(--color-text-primary);
+  -webkit-app-region: no-drag;
+}
+
+.app-guide-overlay__drag {
+  flex: 0 0 var(--layout-toolbar);
+  -webkit-app-region: drag;
+}
+
+.app-guide-overlay__center {
+  flex: 1 1 auto;
+  min-height: 0;
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 24px;
+  padding: 0 var(--space-5) var(--space-5);
+  overflow: auto;
 }
 
 .app-guide {
-  width: min(680px, 100%);
-  max-height: calc(100vh - 48px);
-  overflow: auto;
-  background: var(--color-bg-card);
-  border-radius: 14px;
-  border: 1px solid var(--color-border-hairline);
-  padding: 20px 22px;
   display: flex;
   flex-direction: column;
-  gap: 14px;
-  /* 真实窗口回归（a7）：遮罩是绝对定位、卡片原来是 static，
-     定位元素会画在卡片之上——整张引导卡（含「下一步 / 开始检查」）
-     点不到，点哪儿都只会命中遮罩并关闭引导。这里把卡片抬到遮罩之上。 */
-  position: relative;
-  z-index: 1;
+  width: min(640px, 100%);
+  max-height: 100%;
+  background: var(--color-bg-card);
+  border: 1px solid var(--color-border-hairline);
+  border-radius: var(--radius-sheet);
+  box-shadow: var(--shadow-card);
+  overflow: hidden;
 }
 
-.app-guide__steps {
+.app-guide__head {
+  flex: none;
   display: flex;
-  gap: 8px;
-  font-size: var(--text-caption);
-  color: var(--color-text-tertiary);
+  flex-direction: column;
+  gap: var(--space-5);
+  padding: var(--space-6) var(--space-6) var(--space-4);
 }
 
-.app-guide__step[data-active='true'] {
-  color: var(--color-accent);
-  font-weight: 600;
+.app-guide__title {
+  margin: 0;
+  text-align: center;
+  font-size: 28px;
+  line-height: 1.25;
+  font-weight: var(--weight-semibold);
+  color: var(--color-text-primary);
+}
+
+/* 标题是切换步骤后的脚本聚焦落点（tabIndex=-1）：不画焦点环，读屏照常播报。 */
+.app-guide__title:focus {
+  outline: none;
+}
+
+.app-guide__body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding: var(--space-1) var(--space-6) var(--space-5);
 }
 
 .app-guide__footer {
+  flex: none;
   display: flex;
-  justify-content: space-between;
-  gap: 8px;
+  justify-content: center;
   align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-4) var(--space-6) var(--space-5);
+  border-top: 1px solid var(--color-border-hairline);
+}
+
+/* 导入方式：三个标签等分整行，标签栏与下方输入区同宽。 */
+.app-guide-tabs .ant-tabs-nav {
+  margin-bottom: var(--space-4);
+}
+
+.app-guide-tabs .ant-tabs-nav-wrap .ant-tabs-nav-list {
+  flex: 1 1 auto;
+}
+
+.app-guide-tabs .ant-tabs-nav-list .ant-tabs-tab {
+  flex: 1 1 0;
+  justify-content: center;
+  margin: 0;
+}
+
+/* 文字/细线角色走 --color-link：antd 的 colorPrimary 映射到 --color-accent，深色下它是按钮底色
+ * #0066cc，作文字叠在深色卡片上只有约 2.7:1；--color-link 深色 #4aa8ff（5.98:1）、浅色即 accent。
+ * 覆盖当前标签文字与指示条、已完成步骤的勾、加载动画（主按钮底色仍是 accent，白字 ≥4.5:1）。 */
+.app-guide-tabs .ant-tabs-tab.ant-tabs-tab-active .ant-tabs-tab-btn {
+  color: var(--color-link);
+}
+
+.app-guide-tabs .ant-tabs-nav .ant-tabs-ink-bar {
+  background: var(--color-link);
+}
+
+.app-guide__steps .ant-steps-item-finish .ant-steps-item-icon,
+.app-guide__steps .ant-steps-item-finish .ant-steps-item-icon .anticon {
+  color: var(--color-link);
+}
+
+.app-guide .ant-spin .ant-spin-dot-item {
+  background-color: var(--color-link);
+}
+
+.app-guide-import,
+.app-guide-pane,
+.app-guide-check {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.app-guide-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.app-guide-row {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.app-guide-row__main {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.app-guide-row__input {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.app-guide-row__problem {
+  margin: 0;
+  font-size: var(--text-caption);
+  color: var(--status-error-ink);
+}
+
+.app-guide-file-pick {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.app-guide-file__name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: var(--weight-medium);
+}
+
+.app-guide-file__size {
+  flex: none;
+  font-size: var(--text-caption);
+  font-variant-numeric: tabular-nums;
+  color: var(--color-text-secondary);
+}
+
+.app-guide-hint {
+  margin: 0;
+  font-size: var(--text-caption);
+  line-height: 1.5;
+  color: var(--color-text-secondary);
+}
+
+.app-guide-empty {
+  margin: 0;
+  padding: var(--space-4);
+  text-align: center;
+  font-size: var(--text-caption);
+  color: var(--color-text-secondary);
+  border: 1px dashed var(--color-border-hairline);
+  border-radius: var(--radius-inset);
+}
+
+.app-guide-item-state {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  font-size: var(--text-caption);
+  color: var(--color-text-secondary);
+}
+
+.app-guide-item-state.is-success {
+  color: var(--status-ok-ink);
+}
+
+.app-guide-item-failure {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-inset);
+  background: var(--status-error-soft);
+}
+
+.app-guide-item-failure p {
+  margin: 0;
+  line-height: 1.5;
+}
+
+.app-guide-item-failure__title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: var(--weight-semibold);
+  color: var(--status-error-ink);
+}
+
+.app-guide-item-failure__reason,
+.app-guide-item-failure__detail {
+  font-size: var(--text-caption);
+  color: var(--color-text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.app-guide-notice {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-inset);
+  font-size: var(--text-body-sm);
+  line-height: 1.5;
+}
+
+.app-guide-notice.is-error {
+  background: var(--status-error-soft);
+  color: var(--status-error-ink);
+}
+
+.app-guide-notice > svg {
+  flex: none;
+  margin-top: 3px;
+}
+
+/* 检查进行中：居中加载动画 + 状态文案；事件流回报后才出现「已完成 / 总数」。 */
+.app-guide-progress,
+.app-guide-problem,
+.app-guide-system {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-3);
+  min-height: 200px;
+  padding: var(--space-5) 0;
+  text-align: center;
+}
+
+.app-guide-progress__status,
+.app-guide-problem__reason,
+.app-guide-system__lead {
+  margin: 0;
+  max-width: 46ch;
+  line-height: 1.5;
+  color: var(--color-text-primary);
+}
+
+.app-guide-progress__count {
+  display: block;
+  margin-top: var(--space-1);
+  font-size: var(--text-section);
+  font-weight: var(--weight-semibold);
+  font-variant-numeric: tabular-nums;
+}
+
+.app-guide-problem__icon {
+  color: var(--status-warn-ink);
+}
+
+.app-guide-problem__detail {
+  margin: 0;
+  max-width: 52ch;
+  font-size: var(--text-caption);
+  color: var(--color-text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.app-guide-system__icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 48px;
+  height: 48px;
+  border-radius: 999px;
+  background: var(--status-ok-soft);
+  color: var(--status-ok-ink);
+}
+
+.app-guide-summary {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--space-2);
+  width: 100%;
+  margin: 0;
+}
+
+.app-guide-summary > div {
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-inset);
+  background: var(--color-bg-inset);
+}
+
+.app-guide-summary dt {
+  font-size: var(--text-caption);
+  color: var(--color-text-secondary);
+}
+
+.app-guide-summary dd {
+  margin: 0;
+  font-size: 22px;
+  font-weight: var(--weight-semibold);
+  font-variant-numeric: tabular-nums;
+}
+
+/* 中止确认：卡内第二层对话框（引导自身的层叠上下文之内）。 */
+.app-guide-confirm {
+  position: fixed;
+  inset: 0;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  padding: var(--space-5);
+}
+
+.app-guide-confirm__backdrop {
+  position: absolute;
+  inset: 0;
+  background: var(--color-bg-overlay);
+}
+
+.app-guide-confirm__panel {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  width: min(440px, 100%);
+  padding: var(--space-5);
+  background: var(--color-bg-card);
+  border: 1px solid var(--color-border-hairline);
+  border-radius: var(--radius-sheet);
+  box-shadow: var(--shadow-sheet);
+}
+
+.app-guide-confirm__title {
+  margin: 0;
+  font-size: var(--text-section);
+  font-weight: var(--weight-semibold);
+}
+
+.app-guide-confirm__desc {
+  margin: 0;
+  line-height: 1.6;
+  color: var(--color-text-secondary);
+}
+
+.app-guide-confirm__actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-2);
 }
 
 .app-entry-bar {
@@ -2675,70 +3017,9 @@ a:hover {
   flex: none;
 }
 
-/* 首检步骤：编号圆点（DESIGN.md 三级步骤）
- *
- * 【唯一生效处】序号的前景/底色只在这里定义一次。Task A 把 16R 在文末追加的重复
- * `.app-guide__step-no { color }` 声明合并回本处，并修掉「→ --color-text-secondary」的过期注释，
- * 让注释与唯一生效规则一致（原来注释写 secondary、实际生效 caption）。
- *
- * 【四态实测量值，WCAG 2.1 AA 1.4.3 ≥4.5:1（15px 等宽数字，非大号文本）】
- * 真实窗口（生产构建 + 真实引擎 + CDP）实测，与静态计算一致：
- *   inactive 浅色：rgba(60,60,67,.78) 叠在 #e8e8ed → #626268 = **4.97 : 1** ✔
- *                  若按旧注释换成 --color-text-secondary（.74）= **4.48 : 1** ✘，故不换；
- *   active   浅色：#ffffff on --color-accent（应用级覆盖值 #0071e3）= **4.70 : 1** ✔
- *   inactive 深色：rgba(235,235,245,.72) 叠在 #34343a → #b8b8c1 = **6.26 : 1** ✔
- *   active   深色：#ffffff on --color-accent #0066cc = **5.57 : 1** ✔
- * 结论：active 两主题都继续用 --color-accent（不改成 accent-strong——浅色 accent-strong 只是更暗，
- * 而 accent 本身已达标，改动会白改视觉语义）；inactive 用 caption。尺寸、位置、
- * 「蓝色实心圆点 = 当前步骤」的语义一律不动。
- */
-.app-guide__step-no {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 18px;
-  height: 18px;
-  border-radius: 999px;
-  background: var(--color-bg-inset-strong);
-  color: var(--color-text-caption);
-  font-family: var(--font-mono);
-  font-size: 10px;
-  font-weight: 600;
-  flex: none;
-}
-
-/* 当前步骤：实心 accent 圆点 + 反白序号（两主题 4.70 / 5.57:1，均 ≥4.5:1）。 */
-.app-guide__steps li[data-active='true'] .app-guide__step-no {
-  background: var(--color-accent);
-  color: var(--color-accent-contrast);
-}
-
-.app-guide__section-title {
-  margin: 14px 0 6px;
-  font-size: var(--text-caption);
-  font-weight: 600;
-  color: var(--color-text-secondary);
-}
-
-.app-guide__running {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding: 12px;
-  border-radius: var(--radius-inset);
-  background: var(--color-bg-inset);
-  font-size: var(--text-body-sm);
-}
-
-.app-guide__error {
-  margin: 0;
-  padding: 8px 10px;
-  border-radius: var(--radius-inset);
-  background: var(--status-error-soft);
-  color: var(--status-error-ink);
-  font-size: var(--text-caption);
-  line-height: var(--leading-relaxed);
-}
+/* 首检步骤序号、运行区、错误条与 Top 3 的旧样式已随全窗引导改版移除：
+ * 步骤条改用 antd Steps（颜色来自 AntThemeProvider 的令牌桥接），其余见文件前部
+ * 「首检引导：全窗容器」段。 */
 
 /* 侧栏全局「新建检查」入口（Task 7）：与托盘、应用菜单 Cmd+N 同一条流程。 */
 .app-sidebar__actions {
@@ -2748,20 +3029,6 @@ a:hover {
 
 .app-sidebar__actions .app-button {
   width: 100%;
-}
-
-/* 第 3 步候选区的 Top 3（Task 7）：门槛来自引擎推荐报告，前端只渲染。 */
-.app-guide__top3 {
-  margin-top: 12px;
-  padding-top: 10px;
-  border-top: 1px dashed var(--color-border-hairline);
-}
-
-.app-guide__rank {
-  flex-shrink: 0;
-  font-size: var(--text-caption);
-  font-weight: var(--weight-medium);
-  color: var(--color-accent);
 }
 
 /* 报告六项 KPI（表15） */
@@ -3239,12 +3506,6 @@ a:hover {
   outline-offset: 1px;
 }
 
-/* 首检卡本体是脚本聚焦的容器（tabIndex=-1），不画环，避免整卡描边；名称由 aria-label 播报。 */
-.app-guide:focus,
-.app-guide:focus-visible {
-  outline: none;
-}
-
 /* ---------- 11pt 文本基线（壳层） ----------
  * 实测壳层最小字号 11px（按钮标签、导航、标题栏副标题、引擎状态位、状态条、跳转链接），
  * 12–13px 若干——全部低于 11pt（14.67 CSS px @96dpi）。页面内文本已由 13R/14R/15R 三个
@@ -3341,30 +3602,8 @@ a:hover {
   line-height: 1.5;
 }
 
-/* 首检遮罩内部：与页面作用域解耦，任何入口打开都是 15px。 */
-.app-guide-overlay
-  :is(
-    .app-guide__steps,
-    .app-guide__steps li,
-    .app-guide__step-no,
-    .app-dialog__subtitle,
-    .app-muted,
-    .app-guide__section-title,
-    .app-guide__running,
-    .app-guide__error,
-    .app-guide__rank,
-    .app-guide__top3 li,
-    .app-field__label,
-    .app-inline-error,
-    .app-check-item__name,
-    .app-check-list,
-    .app-issue-list,
-    .app-facts dt,
-    .app-facts dd
-  ) {
-  font-size: 15px;
-  line-height: 1.5;
-}
+/* 首检引导内部的字号由「首检引导：全窗容器」段自己定义（壳层 15px 基线 + 辅助说明 13px），
+ * 与页面作用域解耦：任何入口打开、背后停在哪一页，引导里的字号都一样。 */
 
 /* 入口条（屏 02/10）：标题 14px、说明 11px → 15px；说明行距放宽，长句不再挤成一行。 */
 .app-entry-bar__title {
@@ -3392,10 +3631,8 @@ a:hover {
  * 实测未达标的四处（只改颜色，不改字号/位置/层级）：
  *  - 侧栏「重新连接」链接 4.05:1（浅色）→ --color-accent-strong（5.51:1）；
  *  - 引擎版本号 4.38:1（浅色）→ --color-text-secondary（7.0:1 档）；
- *  - 首检步骤序号 4.48:1（浅色）→ 已并入基础规则 `.app-guide__step-no`（color: caption），
- *    并按 A 包实测量值重算四态：浅色 inactive 4.97:1 / active 4.70:1；深色 inactive 6.26:1 /
- *    active 5.57:1（active 继续用 --color-accent，不改成 accent-strong）。
- *    16R 曾在此追加一条重复声明，现已合并回基础规则，保证「注释与唯一生效规则一致」；
+ *  - 首检步骤序号 4.48:1（浅色）：旧的 `.app-guide__step-no` 圆点已随全窗引导改版移除，
+ *    步骤条改用 antd Steps，配色走 AntThemeProvider 的令牌桥接；
  *  - KPI 脚注 2.71:1（深色）→ --color-text-caption（深色 4.9:1 档）。 */
 .app-engine-card .app-link-button {
   color: var(--color-accent-strong);
@@ -4376,13 +4613,6 @@ a:hover {
   font-size: 15px;
 }
 
-/* —— 首检向导遮罩：壳层渲染，独立作用域，但只在两页挂载时生效 —— */
-body:has(.app-page--t13-text) .app-guide-overlay {
-  --color-border: var(--color-border-strong);
-  --color-surface-muted: var(--color-bg-hover);
-  font-size: 15px;
-}
-
 /* —— 概览（屏 01/02/10）：8pt 栅格与 0.5pt 分割线 —— */
 
 .app-page--t13-text .app-top3 li {
@@ -4510,15 +4740,10 @@ body:has(.app-page--t13-text) .app-guide-overlay {
  * 全部低于 11pt；逐类在本页作用域内抬到 15px。全局令牌抬升波及全部页面，
  * 登记为全局字号批次待办，不在本批以 11px 冒充 11pt。
  *
- * 作用域祖先有两个：
- *  1) .app-page--t13-text —— 两页根元素；
- *  2) body:has(.app-page--t13-text) .app-guide-overlay —— 首检向导由壳层
- *     GuideHost 渲染，在页面根之外，但只在两页挂载时出现；用 :has() 限定，
- *     其他页面（含设置页触发的向导）不进入本作用域。 */
-:is(
-    .app-page--t13-text,
-    body:has(.app-page--t13-text) .app-guide-overlay
-  )
+ * 作用域祖先只有 .app-page--t13-text（两页根元素）。首检引导曾经借
+ * body:has(.app-page--t13-text) .app-guide-overlay 进入本作用域，导致引导字号随背后页面变化；
+ * 全窗引导改版后它自带字号阶梯，不再进入页面作用域。 */
+.app-page--t13-text
   :is(
     .app-muted,
     .app-facts,
@@ -4541,12 +4766,6 @@ body:has(.app-page--t13-text) .app-guide-overlay {
     .app-entry-bar__title,
     .app-entry-bar__desc,
     .app-entry-bar__hint,
-    .app-guide__steps,
-    .app-guide__section-title,
-    .app-guide__running,
-    .app-guide__error,
-    .app-guide__rank,
-    .app-guide__step-no,
     .app-check-item,
     .app-dialog__subtitle,
     .app-dialog__result-title,
@@ -4611,10 +4830,7 @@ body:has(.app-page--t13-text) .app-guide-overlay {
  *   - .app-table__loading 加载提示（「正在更新…」）
  * 节点名、出口 IP、延迟、AI 徽标、纯净分、速度、状态胶囊与计数（.app-filter-count、
  * .app-node-endpoint）仍是 15px；13px 实测对比度浅色 4.94–5.30:1、深色 ≥7:1。 */
-:is(
-    .app-page--t13-text,
-    body:has(.app-page--t13-text) .app-guide-overlay
-  )
+.app-page--t13-text
   :is(
     .ui-page-header__description,
     .ui-card__subtitle,
@@ -4628,21 +4844,13 @@ body:has(.app-page--t13-text) .app-guide-overlay {
   line-height: 1.5;
 }
 
-/* 元素选择器（无类名，需单独列出）：详情键值行、抽屉事实行、向导步骤条目。 */
-:is(
-    .app-page--t13-text,
-    body:has(.app-page--t13-text) .app-guide-overlay
-  )
-  :is(.app-facts dt, .app-facts dd, .app-guide__steps li, .app-report-section h4, .app-reason-list ul) {
+/* 元素选择器（无类名，需单独列出）：详情键值行、抽屉事实行。 */
+.app-page--t13-text :is(.app-facts dt, .app-facts dd, .app-report-section h4, .app-reason-list ul) {
   font-size: 15px;
 }
 
 /* 后代组合（无法用单类表达）：可用率脚注、小号分段控件项、搜索输入框。 */
-:is(
-    .app-page--t13-text,
-    body:has(.app-page--t13-text) .app-guide-overlay
-  )
-  :is(.app-avail-row .app-kpi__footnote, .ui-segmented--sm .ui-segmented__item) {
+.app-page--t13-text :is(.app-avail-row .app-kpi__footnote, .ui-segmented--sm .ui-segmented__item) {
   font-size: 15px;
 }
 

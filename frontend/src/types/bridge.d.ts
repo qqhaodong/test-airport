@@ -16,6 +16,11 @@ export interface IpCheckBridge {
   openExternal: (url: string) => Promise<boolean>
   revealPath: (path: string) => Promise<boolean>
   getAppInfo: () => Promise<AppInfo>
+  /**
+   * 退出整个应用（主进程 app.quit()，复用既有退出确认与引擎清理）。
+   * 旧版 preload 没有这个方法，调用方必须容忍 undefined。
+   */
+  quitApp?: () => Promise<void>
 }
 
 declare global {

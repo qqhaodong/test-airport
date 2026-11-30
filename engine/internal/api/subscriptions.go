@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -23,13 +24,17 @@ import (
 const (
 	maxSubscriptionBytes = 4 << 20 // 4 MiB，足够一份大订阅，也避免把内存打满
 	maxImportURLLength   = 2048
+	// 导入请求体上限：4 MiB 内容经 JSON 转义（换行、引号各占两个字节）后会变大，
+	// 按内容上限的两倍再加 64 KiB 字段余量放行；内容本身仍按 maxSubscriptionBytes 判定。
+	maxImportBodyBytes = 2*maxSubscriptionBytes + 64<<10
 )
 
 type importRequest struct {
-	Kind    string `json:"kind"`    // url | paste | file
-	Name    string `json:"name"`    // 可选显示名
-	URL     string `json:"url"`     // kind=url
-	Content string `json:"content"` // kind=paste|file
+	ClientRequestID string `json:"clientRequestId,omitempty"`
+	Kind            string `json:"kind"`    // url | paste | file
+	Name            string `json:"name"`    // 可选显示名
+	URL             string `json:"url"`     // kind=url
+	Content         string `json:"content"` // kind=paste|file
 	// 阶段 A 请求配置（可选；空值回落默认 system + clash）。
 	NetworkMode    string `json:"networkMode,omitempty"`
 	RequestProfile string `json:"requestProfile,omitempty"`
@@ -132,9 +137,42 @@ func (s *Server) handleGetSubscription(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleCreateSubscription(w http.ResponseWriter, r *http.Request) {
 	var req importRequest
-	if err := decodeJSON(r, &req); err != nil {
+	// 不能用通用 decodeJSON：它的 1 MiB 截断会把 1–4 MiB 的文件/粘贴内容截成半截 JSON，
+	// 与本路由的 4 MiB 内容上限和界面提示矛盾。
+	if err := decodeJSONLimit(w, r, &req, maxImportBodyBytes); err != nil {
+		var tooLarge *http.MaxBytesError
+		if errors.As(err, &tooLarge) {
+			s.writeError(w, http.StatusRequestEntityTooLarge, "TOO_LARGE", "订阅内容超过 4 MiB", nil)
+			return
+		}
 		s.writeError(w, http.StatusBadRequest, "INVALID_BODY", "请求体不是合法 JSON", nil)
 		return
+	}
+	var requestHash string
+	if req.ClientRequestID != "" {
+		if len(req.ClientRequestID) > 128 || strings.TrimSpace(req.ClientRequestID) != req.ClientRequestID {
+			s.writeError(w, http.StatusBadRequest, "INVALID_REQUEST_ID", "clientRequestId 格式不正确", nil)
+			return
+		}
+		requestBytes, err := json.Marshal(req)
+		if err != nil {
+			s.writeError(w, http.StatusBadRequest, "INVALID_BODY", "请求体不是合法 JSON", nil)
+			return
+		}
+		requestHash = fmt.Sprintf("%x", sha256.Sum256(requestBytes))
+		response, err := s.store.FindSubscriptionImport(r.Context(), req.ClientRequestID, requestHash)
+		if err == nil {
+			s.writeJSON(w, http.StatusCreated, json.RawMessage(response))
+			return
+		}
+		if errors.Is(err, store.ErrImportRequestConflict) {
+			s.writeError(w, http.StatusConflict, "IMPORT_REQUEST_CONFLICT", "导入请求编号已用于其他内容，请重新发起导入", nil)
+			return
+		}
+		if !errors.Is(err, store.ErrNotFound) {
+			s.writeError(w, http.StatusInternalServerError, "STORE_ERROR", "读取导入记录失败，请重试", nil)
+			return
+		}
 	}
 	kind := strings.TrimSpace(req.Kind)
 	switch kind {
@@ -196,6 +234,42 @@ func (s *Server) handleCreateSubscription(w http.ResponseWriter, r *http.Request
 	if name == "" {
 		name = defaultSubscriptionName(kind, displayURL)
 	}
+	records := nodeRecordsFromParsed(nodes)
+	accounting := accountingWithComparison(nodes, stats, nil, nil)
+	if req.ClientRequestID != "" {
+		profilePayload, err := json.Marshal(profile)
+		if err != nil {
+			s.writeError(w, http.StatusInternalServerError, "STORE_ERROR", "保存导入配置失败", nil)
+			return
+		}
+		if issues == nil {
+			issues = []subscription.Issue{}
+		}
+		payload, err := s.store.CreateSubscriptionImport(r.Context(), req.ClientRequestID, requestHash,
+			store.Subscription{Name: name, Kind: kind, URL: displayURL, Enabled: true}, records, string(profilePayload),
+			func(updated store.Subscription, nodeList []store.Node) ([]byte, error) {
+				// 路径、任意查询参数和用户信息都可能包含凭据，不复制进重放记录。
+				updated.URL = redactImportSnapshotURL(updated.URL)
+				return json.Marshal(importResponse{
+					Subscription: updated, Imported: accounting.Imported,
+					Duplicated: accounting.Duplicated, SourceCount: accounting.SourceCount, Skipped: accounting.Skipped,
+					ParsedDuplicates: accounting.ParsedDuplicates, StoredDuplicates: accounting.StoredDuplicates,
+					Issues: issues, Nodes: nodeList, ParsedKinds: accounting.ParsedKinds, SourceKinds: accounting.SourceKinds,
+					AccountingDegraded: accounting.ComparisonDegraded,
+					Source:             map[string]string{"kind": kind, "url": redactImportSnapshotURL(displayURL)}, Diagnostics: diagnostics,
+				})
+			})
+		if errors.Is(err, store.ErrImportRequestConflict) {
+			s.writeError(w, http.StatusConflict, "IMPORT_REQUEST_CONFLICT", "导入请求编号已用于其他内容，请重新发起导入", nil)
+			return
+		}
+		if err != nil {
+			s.writeError(w, http.StatusInternalServerError, "STORE_ERROR", "保存导入结果失败，请重试", nil)
+			return
+		}
+		s.writeJSON(w, http.StatusCreated, json.RawMessage(payload))
+		return
+	}
 	created, err := s.store.CreateSubscription(r.Context(), store.Subscription{
 		Name:    name,
 		Kind:    kind,
@@ -209,11 +283,9 @@ func (s *Server) handleCreateSubscription(w http.ResponseWriter, r *http.Request
 
 	// 规范运行配置按条目一对一配对写入私密列；写不出来的节点由 store 标成
 	// 「本次未生成完整参数」，界面据此要求重新导入。
-	records := nodeRecordsFromParsed(nodes)
 	// 源条目账目（设计 §6）：新订阅库为空，完整条目全部算新增。
 	// sourceCount = imported + duplicated + skipped 在此恒成立；
 	// 无需与库中已有配置对比，账目对比不降级。
-	accounting := accountingWithComparison(nodes, stats, nil, nil)
 	if _, _, err := s.store.ReplaceNodes(r.Context(), created.ID, records); err != nil {
 		_ = s.store.DeleteSubscription(r.Context(), created.ID)
 		s.writeError(w, http.StatusInternalServerError, "STORE_ERROR", "写入节点失败", nil)
@@ -250,6 +322,28 @@ func (s *Server) handleCreateSubscription(w http.ResponseWriter, r *http.Request
 		Source:             map[string]string{"kind": kind, "url": sanitizeDisplayURL(displayURL)},
 		Diagnostics:        diagnostics,
 	})
+}
+
+func redactImportSnapshotURL(raw string) string {
+	if raw == "" {
+		return ""
+	}
+	parsed, err := url.Parse(raw)
+	if err != nil || parsed.Host == "" {
+		return ""
+	}
+	hasDetails := parsed.User != nil || (parsed.Path != "" && parsed.Path != "/") || parsed.RawQuery != "" || parsed.Fragment != ""
+	parsed.User = nil
+	parsed.RawQuery = ""
+	parsed.ForceQuery = false
+	parsed.Fragment = ""
+	parsed.RawPath = ""
+	if hasDetails {
+		parsed.Path = "/***"
+	} else {
+		parsed.Path = ""
+	}
+	return parsed.String()
 }
 
 func (s *Server) handleUpdateSubscription(w http.ResponseWriter, r *http.Request) {
@@ -930,6 +1024,14 @@ func defaultSubscriptionName(kind, displayURL string) string {
 
 func decodeJSON(r *http.Request, target any) error {
 	decoder := json.NewDecoder(io.LimitReader(r.Body, 1<<20))
+	decoder.DisallowUnknownFields()
+	return decoder.Decode(target)
+}
+
+// decodeJSONLimit 与 decodeJSON 同口径，但超限时返回 *http.MaxBytesError，
+// 让调用方能如实回 413，而不是把被截断的请求体报成「不是合法 JSON」。
+func decodeJSONLimit(w http.ResponseWriter, r *http.Request, target any, limit int64) error {
+	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, limit))
 	decoder.DisallowUnknownFields()
 	return decoder.Decode(target)
 }

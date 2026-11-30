@@ -230,7 +230,11 @@ function abortReasonOf(signal: AbortSignal): Error {
 }
 
 
-export async function apiRequest<T>(path: string, init: RequestInit = {}): Promise<T> {
+export async function apiRequest<T>(
+  path: string,
+  init: RequestInit = {},
+  options: { timeoutMs?: number } = {},
+): Promise<T> {
   const callerSignal = init.signal ?? null
   // 调用方在进入请求层之前就取消了：一个字节都不该再发出去。
   if (callerSignal?.aborted) throw abortReasonOf(callerSignal)
@@ -249,7 +253,7 @@ export async function apiRequest<T>(path: string, init: RequestInit = {}): Promi
   // 读配置期间同样可能被取消（组件卸载、查询 key 被替换），发请求前再确认一次。
   if (callerSignal?.aborted) throw abortReasonOf(callerSignal)
 
-  const timeoutMs = requestTimeoutMs
+  const timeoutMs = options.timeoutMs ?? requestTimeoutMs
   const deadline = startDeadline(path, timeoutMs, callerSignal)
 
   try {

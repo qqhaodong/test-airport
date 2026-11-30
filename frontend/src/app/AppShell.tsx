@@ -10,7 +10,7 @@ import {
   cx,
 } from '@ipcheck/ui'
 import { useEngine } from '../api/engine-context'
-import { GuideHost } from '../components/guide-host'
+import { GuideHost, useGuideHost } from '../components/guide-host'
 import { NAV_ITEMS, pageIdentity } from './nav'
 import { useTheme } from './theme'
 import type { ThemePreference } from './theme'
@@ -36,14 +36,17 @@ export function AppShell() {
   const { preference, setPreference } = useTheme()
   const { config, meta, status, error, refresh, retryEngine } = useEngine()
   const isMac = config?.platform === 'darwin'
+  const guide = useGuideHost()
+  // 首检引导打开时它就是整个窗口：背景四块整体 inert，键盘到不了、读屏读不到。
+  const background = guide.open ? { inert: true, 'aria-hidden': true } : {}
 
   return (
     <div className="app-shell">
-      <a className="app-skip-link" href="#main-content">
+      <a className="app-skip-link" href="#main-content" {...background}>
         跳到主要内容
       </a>
 
-      <header className={cx('app-titlebar', isMac && 'app-titlebar--mac')}>
+      <header className={cx('app-titlebar', isMac && 'app-titlebar--mac')} {...background}>
         <div className="app-titlebar__drag">
           <span className="app-titlebar__title">{identity.title}</span>
           <span className="app-titlebar__subtitle">{identity.subtitle}</span>
@@ -69,7 +72,7 @@ export function AppShell() {
         </div>
       </header>
 
-      <div className="app-body">
+      <div className="app-body" {...background}>
         <aside className="app-sidebar">
           <div className="app-brand">
             <span className="app-brand__mark" aria-hidden="true">
@@ -148,14 +151,12 @@ export function AppShell() {
             )}
             <Outlet />
           </div>
-          {/* 常驻引导宿主：任何页面都能「重新打开引导」并真正看到遮罩。 */}
-          <GuideHost />
         </main>
       </div>
 
       {/* 底部状态条（Task 12 外壳基线 ~40pt）：只读呈现引擎状态与隐私口径，
           内容全部来自既有状态，不引入新数据、新入口或新行为。 */}
-      <footer className="app-statusbar">
+      <footer className="app-statusbar" {...background}>
         <span className="app-statusbar__engine" data-status={status}>
           <span className="app-statusbar__dot" aria-hidden="true" />
           {ENGINE_LABEL[status]}
@@ -165,6 +166,10 @@ export function AppShell() {
         </span>
         <span className="app-statusbar__hint">数据只在本机 · 不上传、不埋点</span>
       </footer>
+
+      {/* 常驻引导宿主：挂在背景四块之外（它们 inert 时引导本身仍可操作），
+          任何页面都能「重新打开引导」并真正看到全窗引导。 */}
+      <GuideHost open={guide.open} onFinish={guide.finish} />
     </div>
   )
 }

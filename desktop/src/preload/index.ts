@@ -41,6 +41,8 @@ const bridge = {
   openExternal: (url: string): Promise<boolean> => invoke<boolean>(IPC.openExternal, url),
   revealPath: (target: string): Promise<boolean> => invoke<boolean>(IPC.revealPath, target),
   getAppInfo: (): Promise<AppInfo> => invoke<AppInfo>(IPC.getAppInfo),
+  /** 退出整个应用（无参数）：主进程校验来源后调用 app.quit()。 */
+  quitApp: (): Promise<void> => invoke<void>(IPC.quitApp),
 }
 
 contextBridge.exposeInMainWorld('ipcheck', bridge)

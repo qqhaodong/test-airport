@@ -207,6 +207,11 @@ describe('RecommendPage', () => {
  * 过期映射成节点故障）；无失效时无空占位。
  */
 describe('推荐页配置修订失效提示（configStale）', () => {
+  // 与引导无关：从「引导已完成」起步，避免首检全窗引导盖住推荐页。
+  beforeEach(() => {
+    resetHarness()
+  })
+
   const runPost = (calls: Array<Record<string, unknown>>) =>
     vi.fn((request: MockRequest) => {
       calls.push(request.body as Record<string, unknown>)

@@ -23,6 +23,8 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const engineDir = path.join(root, 'engine')
 const desktopMain = path.join(root, 'desktop', 'dist', 'main', 'index.cjs')
 const desktopPreload = path.join(root, 'desktop', 'dist', 'preload', 'index.cjs')
+const viteLauncher = path.join(root, 'scripts', 'dev-vite.mjs')
+const electronCli = path.join(root, 'desktop', 'node_modules', 'electron', 'cli.js')
 const port = Number(process.env.IPCHECK_DEV_PORT ?? 8787)
 const token = process.env.IPCHECK_TOKEN ?? 'dev-token'
 const devUrl = 'http://127.0.0.1:5173'
@@ -178,10 +180,7 @@ try {
   await waitForHttp(`http://127.0.0.1:${port}/healthz`, 20000, '引擎')
 
   console.log('[dev] 启动 Vite 开发服务器')
-  // 用 `exec vite` 而不是 `run dev`：避免 pnpm 生命周期包裹在收到 SIGTERM 时
-  // 额外打印 "ELIFECYCLE Command failed."，那行只代表被我们主动停掉的子进程，
-  // 与 dev 自身退出码无关，容易误导读者。
-  start('frontend', 'pnpm', ['--dir', 'frontend', 'exec', 'vite'], { cwd: root })
+  start('frontend', process.execPath, [viteLauncher], { cwd: root })
   await waitForHttp(devUrl, 60000, 'Vite')
 
   console.log('[dev] 启动 Electron')
@@ -199,8 +198,8 @@ try {
   if (electronArgs.length > 0) {
     console.log(`[dev] 追加 Electron 参数（受限环境用）：${electronArgs.join(' ')}`)
   }
-  start('desktop', 'pnpm', ['--dir', 'desktop', 'exec', 'electron', ...electronArgs, '.'], {
-    cwd: root,
+  start('desktop', process.execPath, [electronCli, ...electronArgs, '.'], {
+    cwd: path.join(root, 'desktop'),
     env: electronEnv,
   })
 

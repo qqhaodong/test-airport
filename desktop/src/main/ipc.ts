@@ -100,4 +100,15 @@ export function registerIpc(deps: IpcDeps): void {
       electronVersion: process.versions.electron,
     }
   })
+
+  /**
+   * 首检引导「关闭窗口」：退出整个应用，而不是只关 BrowserWindow 或收进托盘
+   * （macOS 关掉最后一个窗口应用仍驻留，引导会在下次激活时又弹出来）。
+   * 只调用 app.quit()：before-quit 里既有的「运行中检查确认 → 托盘销毁 → 停引擎」
+   * 清理链原样复用，这里不重复实现，也不接受任何参数。
+   */
+  handle(IPC.quitApp, (event): void => {
+    assertTrustedSender(event, deps.devServerUrl)
+    app.quit()
+  })
 }

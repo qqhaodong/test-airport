@@ -358,6 +358,23 @@ var migrations = []migration{
 			`ALTER TABLE nodes ADD COLUMN config_changed_at TEXT`,
 		},
 	},
+	{
+		// v12（首检请求幂等）：持久化检查创建请求键，以便超时重试跨引擎重启
+		// 也能返回已经受理的任务，不再重复创建。
+		version: 12,
+		stmts: []string{
+			`ALTER TABLE check_runs ADD COLUMN client_request_id TEXT NOT NULL DEFAULT ''`,
+			`CREATE INDEX IF NOT EXISTS idx_check_runs_client_request_id ON check_runs(client_request_id)`,
+		},
+	},
+	{
+		version: 13,
+		stmts: []string{`CREATE TABLE subscription_import_requests (
+			request_id TEXT PRIMARY KEY,
+			request_hash TEXT NOT NULL,
+			response TEXT NOT NULL
+		)`},
+	},
 }
 
 // Open 打开（必要时创建）数据库并应用迁移。
@@ -746,6 +763,18 @@ func (s *Store) ReplaceNodesDetailed(ctx context.Context, subscriptionID string,
 	if err != nil {
 		return ReplaceNodesResult{}, err
 	}
+	defer tx.Rollback()
+	result, err := replaceNodesTx(ctx, tx, subscriptionID, records)
+	if err != nil {
+		return ReplaceNodesResult{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		return ReplaceNodesResult{}, err
+	}
+	return result, nil
+}
+
+func replaceNodesTx(ctx context.Context, tx *sql.Tx, subscriptionID string, records []NodeRecord) (ReplaceNodesResult, error) {
 	var before int
 	if err := tx.QueryRowContext(ctx,
 		`SELECT COUNT(*) FROM nodes WHERE subscription_id = ?`, subscriptionID).Scan(&before); err != nil {
@@ -861,9 +890,6 @@ func (s *Store) ReplaceNodesDetailed(ctx context.Context, subscriptionID string,
 			SELECT COUNT(*) FROM nodes WHERE subscription_id = ?
 		), updated_at = ? WHERE id = ?`, subscriptionID, nowText(), subscriptionID); err != nil {
 		_ = tx.Rollback()
-		return ReplaceNodesResult{}, err
-	}
-	if err := tx.Commit(); err != nil {
 		return ReplaceNodesResult{}, err
 	}
 	return ReplaceNodesResult{Inserted: inserted, Duplicated: duplicated, Removed: removed}, nil

@@ -534,19 +534,15 @@ describe('设置七页：双队列调度与缓存管理（表30 / 表35）', () 
     fireEvent.click(screen.getByRole('button', { name: '不再提示' }))
     expect(screen.getByTestId('guide-state').textContent).toContain('已设为不再提示')
     expect(window.localStorage.getItem('ipcheck.guide.state')).toBe('dismissed')
-    await waitFor(() => expect(screen.queryByTestId('first-run-guide')).toBeNull())
+    expect(screen.queryByTestId('first-run-guide')).toBeNull()
 
     fireEvent.click(screen.getByRole('button', { name: '恢复自动提示' }))
     expect(window.localStorage.getItem('ipcheck.guide.state')).toBe('unfinished')
-    // 恢复自动提示必须真的兑现表35「首次启动会自动弹出」，不是只改状态文字。
-    expect(await screen.findByTestId('first-run-guide')).toBeTruthy()
-    fireEvent.click(screen.getByRole('button', { name: '关闭首检引导' }))
-    expect(window.localStorage.getItem('ipcheck.guide.state')).toBe('skipped')
-    await waitFor(() => expect(screen.queryByTestId('first-run-guide')).toBeNull())
-
-    // 表35「重新打开引导」：设置页点击后必须真的出现遮罩（常驻 GuideHost）。
-    fireEvent.click(screen.getByRole('button', { name: '重新打开引导' }))
-    expect(await screen.findByTestId('first-run-guide')).toBeTruthy()
+    // 恢复自动提示必须真的兑现表35「首次启动会自动弹出」，不是只改状态文字；
+    // 全窗引导没有关闭 / 跳过入口，状态保持未完成。
+    const guide = await screen.findByTestId('first-run-guide')
+    expect(within(guide).queryByRole('button', { name: /关闭首检引导|跳过/ })).toBeNull()
+    expect(screen.getByTestId('guide-state').textContent).toContain('未完成')
   })
 })
 
@@ -730,24 +726,23 @@ describe('事件86：表35 引导四态、自动弹出与设置页重开（端�
     ]
   }
 
-  it('未完成（首次启动会自动弹出）在设置页也自动打开遮罩，关闭后写 skipped', async () => {
+  it('未完成（首次启动会自动弹出）在设置页也自动打开全窗引导：没有关闭入口，状态保持未完成', async () => {
     mockApi(cacheRoutes(), m5Meta())
     installBridge()
     clearGuideState() // 独立存储：模拟首次启动，未设置任何引导偏好
     renderRoute('/settings/cache')
 
-    expect(await screen.findByTestId('first-run-guide')).toBeTruthy()
+    const guide = await screen.findByTestId('first-run-guide')
     expect((await screen.findByTestId('guide-state')).textContent).toContain(
       '未完成（首次启动会自动弹出）',
     )
-
-    fireEvent.click(screen.getByRole('button', { name: '关闭首检引导' }))
-    expect(window.localStorage.getItem('ipcheck.guide.state')).toBe('skipped')
-    expect(screen.getByTestId('guide-state').textContent).toContain('已跳过')
-    await waitFor(() => expect(screen.queryByTestId('first-run-guide')).toBeNull())
+    expect(within(guide).queryByRole('button', { name: /关闭首检引导|跳过/ })).toBeNull()
+    fireEvent.keyDown(window, { key: 'Escape' })
+    expect(screen.getByTestId('first-run-guide')).toBeTruthy()
+    expect(window.localStorage.getItem('ipcheck.guide.state')).toBeNull()
   })
 
-  it('不再提示不自动弹出、重开不改状态；恢复自动提示立即自动弹出', async () => {
+  it('不再提示不自动弹出；设置页「重新打开引导」真实打开且不改写状态', async () => {
     mockApi(cacheRoutes(), m5Meta())
     installBridge()
     setGuideState('dismissed')
@@ -756,15 +751,20 @@ describe('事件86：表35 引导四态、自动弹出与设置页重开（端�
     expect((await screen.findByTestId('guide-state')).textContent).toContain('已设为不再提示')
     expect(screen.queryByTestId('first-run-guide')).toBeNull()
 
-    // 设置页「重新打开引导」真实显示遮罩，且关闭不把 dismissed 降级成 skipped。
+    // 手动入口保留：真的打开全窗引导（常驻 GuideHost），且不把 dismissed 改写成别的状态。
     fireEvent.click(screen.getByRole('button', { name: '重新打开引导' }))
     expect(await screen.findByTestId('first-run-guide')).toBeTruthy()
-    fireEvent.click(screen.getByRole('button', { name: '关闭首检引导' }))
     expect(window.localStorage.getItem('ipcheck.guide.state')).toBe('dismissed')
     expect(screen.getByTestId('guide-state').textContent).toContain('已设为不再提示')
-    await waitFor(() => expect(screen.queryByTestId('first-run-guide')).toBeNull())
+  })
 
-    // 恢复自动提示：状态回到未完成，并真的兑现「首次启动会自动弹出」。
+  it('恢复自动提示：状态回到未完成，并立即自动打开引导', async () => {
+    mockApi(cacheRoutes(), m5Meta())
+    installBridge()
+    setGuideState('dismissed')
+    renderRoute('/settings/cache')
+
+    expect((await screen.findByTestId('guide-state')).textContent).toContain('已设为不再提示')
     fireEvent.click(screen.getByRole('button', { name: '恢复自动提示' }))
     expect(window.localStorage.getItem('ipcheck.guide.state')).toBe('unfinished')
     expect(screen.getByTestId('guide-state').textContent).toContain('未完成')

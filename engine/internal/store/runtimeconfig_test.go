@@ -223,7 +223,7 @@ func TestConfigRevisionMovesChangedAtOnlyOnRealChange(t *testing.T) {
 }
 
 // TestLegacyV10DatabaseStaysReadable 覆盖验收第三条与「迁移前后兼容」：
-// v10 结构的库打开后升级到 v11，旧节点、旧订阅与历史任务都还能读，
+// v10 结构的库打开后升级到当前 schema，旧节点、旧订阅与历史任务都还能读，
 // 缺失的 SNI/REALITY/WS 参数如实标为「需刷新」，绝不从 host/port 推导补齐。
 func TestLegacyV10DatabaseStaysReadable(t *testing.T) {
 	ctx := context.Background()
@@ -232,7 +232,7 @@ func TestLegacyV10DatabaseStaysReadable(t *testing.T) {
 
 	s, err := Open(ctx, path)
 	if err != nil {
-		t.Fatalf("打开旧库（应自动升级到 v11）失败: %v", err)
+		t.Fatalf("打开旧库（应自动升级到 v13）失败: %v", err)
 	}
 	defer func() { _ = s.Close() }()
 
@@ -240,8 +240,8 @@ func TestLegacyV10DatabaseStaysReadable(t *testing.T) {
 	if err := s.db.QueryRowContext(ctx, `SELECT MAX(version) FROM schema_migrations`).Scan(&version); err != nil {
 		t.Fatalf("读取迁移版本失败: %v", err)
 	}
-	if version != 11 {
-		t.Fatalf("旧库应升级到 v11，实际 %d", version)
+	if version != 13 {
+		t.Fatalf("旧库应升级到 v13，实际 %d", version)
 	}
 
 	node, err := s.GetNode(ctx, "node_legacy")

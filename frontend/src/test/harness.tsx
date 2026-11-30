@@ -157,6 +157,7 @@ export function installBridge(config: AppConfig = TEST_CONFIG): IpCheckBridge {
       arch: 'arm64',
       electronVersion: '45.0.0',
     })),
+    quitApp: vi.fn(async () => undefined),
   }
   window.ipcheck = bridge
   return bridge

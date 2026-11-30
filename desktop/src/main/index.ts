@@ -1,5 +1,5 @@
-import { Menu, app, BrowserWindow, protocol, screen, session, shell } from 'electron'
-import type { MenuItemConstructorOptions } from 'electron'
+import { Menu, app, BrowserWindow, nativeImage, protocol, screen, session, shell } from 'electron'
+import type { MenuItemConstructorOptions, NativeImage } from 'electron'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import type { EngineState } from '@ipcheck/contracts'
@@ -18,6 +18,7 @@ import type { RunEvidenceReport, CancelFinalReport } from './tray-run-evidence'
 import { captureNativeQuitDialog } from './tray-native-evidence'
 import { IPC, isSafeExternalUrl, isTrustedRendererUrl } from '../shared/ipc-contract'
 import { engineBinaryPath } from './target'
+import { applyMacDockIcon, resolveAppIconPaths } from './app-icon'
 
 const devServerUrl = process.env.VITE_DEV_SERVER_URL
 const smokeMode = process.env.IPCHECK_SMOKE === '1'
@@ -44,6 +45,13 @@ if (process.env.IPCHECK_USER_DATA) {
 }
 
 app.setName('IPCheck')
+
+const appIconPaths = () =>
+  resolveAppIconPaths({
+    isPackaged: app.isPackaged,
+    appPath: app.getAppPath(),
+    resourcesPath: process.resourcesPath,
+  })
 
 protocol.registerSchemesAsPrivileged([
   {
@@ -140,6 +148,7 @@ async function createWindow(): Promise<BrowserWindow> {
     minHeight: 680,
     show: false,
     title: 'IPCheck 节点体检台',
+    icon: appIconPaths().png,
     titleBarStyle: 'hiddenInset',
     trafficLightPosition: { x: 18, y: 19 },
     backgroundColor: '#f5f5f7',
@@ -573,6 +582,12 @@ function installAppMenu(): void {
 
 async function bootstrap(): Promise<void> {
   await app.whenReady()
+  const icon = nativeImage.createFromPath(appIconPaths().png)
+  const macDock = app.dock
+  const dock = macDock
+    ? { setIcon: (image: NativeImage) => macDock.setIcon(image) }
+    : undefined
+  applyMacDockIcon(process.platform, dock, icon)
   hardenSession(session.defaultSession)
   registerAppProtocol(frontendRoot())
   installAppMenu()

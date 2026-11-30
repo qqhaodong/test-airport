@@ -63,6 +63,38 @@ func TestRunsUnavailableWithoutRunner(t *testing.T) {
 	}
 }
 
+func TestCreateRunRequestIDReturnsExistingJob(t *testing.T) {
+	server, executor := newRunsServer(t)
+	body := `{"clientRequestId":"guide-first-run-1","nodeIds":["n1"]}`
+
+	first := postJSON(server, "/api/v1/runs", body, testToken)
+	if first.Code != http.StatusAccepted {
+		t.Fatalf("首次创建任务应 202，实际 %d（%s）", first.Code, first.Body.String())
+	}
+	var firstJob check.Job
+	if err := json.Unmarshal(first.Body.Bytes(), &firstJob); err != nil {
+		t.Fatalf("首次响应不是任务 JSON: %v", err)
+	}
+	<-executor.started
+
+	retry := postJSON(server, "/api/v1/runs", body, testToken)
+	if retry.Code != http.StatusAccepted {
+		t.Fatalf("相同 request id 重试应返回原任务，实际 %d（%s）", retry.Code, retry.Body.String())
+	}
+	var retryJob check.Job
+	if err := json.Unmarshal(retry.Body.Bytes(), &retryJob); err != nil {
+		t.Fatalf("重试响应不是任务 JSON: %v", err)
+	}
+	if retryJob.ID != firstJob.ID {
+		t.Fatalf("相同 request id 应复用任务 %s，实际创建了 %s", firstJob.ID, retryJob.ID)
+	}
+	if jobs := server.runs.List(); len(jobs) != 1 {
+		t.Fatalf("重试不能创建第二个任务，实际共有 %d 个", len(jobs))
+	}
+
+	close(executor.release)
+}
+
 func TestCreateRunSingleFlightAndStream(t *testing.T) {
 	server, executor := newRunsServer(t)
 

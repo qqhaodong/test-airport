@@ -63,7 +63,7 @@ const FRONTEND_DIST = path.join(ROOT, 'frontend', 'dist')
 const DESKTOP_DIST = path.join(ROOT, 'desktop', 'dist')
 const DESKTOP_PACKAGE_JSON = path.join(ROOT, 'desktop', 'package.json')
 const APP_ICON = path.join(ROOT, 'desktop', 'assets', 'icon.icns')
-const ELECTRON_APP = path.join(ROOT, 'node_modules', 'electron', 'dist', 'Electron.app')
+const ELECTRON_APP = path.join(ROOT, 'desktop', 'node_modules', 'electron', 'dist', 'Electron.app')
 const APP_VERSION = '0.1.0'
 
 const args = process.argv.slice(2)
@@ -79,6 +79,15 @@ try {
 const skipSmoke = args.includes('--skip-smoke')
 const archs = archArg === 'both' ? ['arm64', 'amd64'] : [archArg]
 
+const iconGeneration = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'generate_icons.mjs')], {
+  cwd: ROOT,
+  stdio: 'inherit',
+})
+if (iconGeneration.status !== 0) {
+  console.error('[qa] 应用图标生成失败，停止打包')
+  process.exit(iconGeneration.status ?? 1)
+}
+
 let failures = 0
 const results = []
 function check(name, pass, detail = '') {
@@ -88,7 +97,13 @@ function check(name, pass, detail = '') {
   console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${detail ? ` — ${detail}` : ''}`)
 }
 function requireBuildArtifacts() {
-  const missing = [FRONTEND_DIST, DESKTOP_DIST, DESKTOP_PACKAGE_JSON, APP_ICON].filter(
+  const missing = [
+    FRONTEND_DIST,
+    DESKTOP_DIST,
+    DESKTOP_PACKAGE_JSON,
+    APP_ICON,
+    path.join(ROOT, 'desktop', 'assets', 'icon.png'),
+  ].filter(
     (p) => !existsSync(p),
   )
   if (missing.length > 0) {
@@ -170,6 +185,7 @@ function writeManifest(bundlePath, arch, engineBinary, runtime) {
     { rel: 'app/dist/preload/index.cjs', file: path.join(resDir, 'app', 'dist', 'preload', 'index.cjs') },
     { rel: 'frontend/index.html', file: path.join(resDir, 'frontend', 'index.html') },
     { rel: 'icon.icns', file: path.join(resDir, 'icon.icns') },
+    { rel: 'icon.png', file: path.join(resDir, 'icon.png') },
     { rel: 'engine/ipcheck-engine', file: path.join(resDir, 'engine', 'ipcheck-engine') },
   ].map(({ rel, file }) => ({ path: rel, sha256: sha(file) }))
   const manifest = {
@@ -262,6 +278,7 @@ function packageArm64() {
 
     const res = path.join(staging, 'Contents', 'Resources')
     cpSync(APP_ICON, path.join(res, 'icon.icns'))
+    cpSync(path.join(ROOT, 'desktop', 'assets', 'icon.png'), path.join(res, 'icon.png'))
     cpSync(DESKTOP_PACKAGE_JSON, path.join(res, 'app', 'package.json'), { force: true })
     cpSync(DESKTOP_DIST, path.join(res, 'app', 'dist'), { recursive: true })
     cpSync(FRONTEND_DIST, path.join(res, 'frontend'), { recursive: true })
@@ -349,6 +366,10 @@ function packageAmd64() {
       force: true,
     })
     cpSync(APP_ICON, path.join(contents, 'Resources', 'icon.icns'))
+    cpSync(
+      path.join(ROOT, 'desktop', 'assets', 'icon.png'),
+      path.join(contents, 'Resources', 'icon.png'),
+    )
     cpSync(DESKTOP_DIST, path.join(contents, 'Resources', 'app', 'dist'), { recursive: true })
     cpSync(FRONTEND_DIST, path.join(contents, 'Resources', 'frontend'), { recursive: true })
     const engine = ensureEngine('amd64')

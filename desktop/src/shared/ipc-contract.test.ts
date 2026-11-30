@@ -10,14 +10,18 @@ import {
 } from './ipc-contract'
 
 describe('preload IPC 白名单', () => {
-  it('只开放七个 invoke channel，且不含通用 invoke', () => {
-    expect(INVOKE_CHANNELS).toHaveLength(7)
+  it('只开放八个 invoke channel，且不含通用 invoke', () => {
+    expect(INVOKE_CHANNELS).toHaveLength(8)
     expect(INVOKE_CHANNELS).not.toContain('ipc:invoke')
     expect(isAllowedInvokeChannel(IPC.getConfig)).toBe(true)
-    // 引擎手动重试是 Task 6 新增的唯一写操作通道：值固定、无参数，
+    // 引擎手动重试是 Task 6 新增的写操作通道：值固定、无参数，
     // 渲染层无法借它传任意指令。
     expect(isAllowedInvokeChannel(IPC.retryEngine)).toBe(true)
+    // 首检「关闭窗口」的退出通道同样固定、无参数，只能触发 app.quit()。
+    expect(IPC.quitApp).toBe('app:quit')
+    expect(isAllowedInvokeChannel(IPC.quitApp)).toBe(true)
     expect(isAllowedInvokeChannel('app:exec')).toBe(false)
+    expect(isAllowedInvokeChannel('app:exit')).toBe(false)
     expect(isAllowedInvokeChannel('shell:openPath')).toBe(false)
   })
 

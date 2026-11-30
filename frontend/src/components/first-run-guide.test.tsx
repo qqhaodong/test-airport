@@ -1,109 +1,41 @@
-import { beforeEach, describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { fireEvent, screen, waitFor, within } from '@testing-library/react'
-import type { ProxyNode, RunEvent, RunJob, Subscription } from '@ipcheck/contracts'
+import type { ImportSubscriptionRequest, ProxyNode, RunEvent, RunJob } from '@ipcheck/contracts'
+import { ApiTimeoutError } from '../api/client'
 import {
+  clearGuideState,
   installBridge,
-  m1Meta,
   m2Meta,
   m4Meta,
   makeNode,
   renderRoute,
   resetHarness,
+  setGuideState,
   TEST_SUBSCRIPTION,
 } from '../test/harness'
 import { apiError, json, mockApi } from '../test/api-mock'
-import type { MockRoute } from '../test/api-mock'
+import type { MockApiHandle, MockRequest, MockRoute } from '../test/api-mock'
 
 /**
- * 首检引导的页面级测试（Stitch 屏 02-10）。
+ * 首检引导（全窗改版）的页面级测试：导入 → 检查 → 系统。
  *
- * 本文件覆盖 PRD 5.1.1（1）②③ 的真实行为：
- *  - 第 2 步范围（全部可用节点 / 按订阅 / 按地区）、检查项、测速 10/25/50 MB
- *    与随真实节点数变化的预估；
- *  - 有候选 → 「看全部推荐」→ /recommend 且引导记 completed；
- *  - 零候选 → 「放宽门槛再看」→ /settings/scoring 且引导记 skipped（入口条保留）；
- *  - 中止 → 留在第 2 步、保留已完成结果与 runId、按实际完成数计分母、可重新发起；
- *  - 200+ 节点的预览列表有界滚动，不把向导撑长。
- *
- * 只替换 HTTP（含 SSE），页面内部状态机是真实实现。所有节点、订阅与报告
- * 都是 example.com 合成夹具，不对应任何真实订阅或节点。
+ * 只替换 HTTP（含 SSE），引导内部状态机、批量导入与事件流解析都是真实实现。
+ * 所有订阅地址、token、节点与报告都是 example.com 合成夹具，不对应任何真实订阅。
  */
 
-const NODES = [
-  makeNode({ id: 'node-hk', name: '香港-01', protocol: 'ss', host: 'hk1.example.com', port: 8388 }),
+const TOKEN = 'synthetic-token-9b1e'
+
+const NODES: ProxyNode[] = [
+  makeNode({ id: 'node-hk', name: '香港-01', host: 'hk1.example.com', port: 8388 }),
   makeNode({ id: 'node-jp', name: '日本-02', protocol: 'vmess', host: 'jp.example.com', port: 443 }),
 ]
 
-/**
- * 回归夹具（first-run-import-query-refresh）：首检导入成功后的 5 个合成节点。
- * 全部为 example.com 假主机与合成凭据占位——不对应任何真实订阅或节点。
- */
-const IMPORTED_NODES = [
-  makeNode({ id: 'guide-hk', name: '香港-01', protocol: 'ss', host: 'hk1.example.com', port: 8388 }),
-  makeNode({ id: 'guide-jp', name: '日本-02', protocol: 'vmess', host: 'jp.example.com', port: 443 }),
-  makeNode({ id: 'guide-sg', name: '新加坡-03', protocol: 'ss', host: 'sg1.example.com', port: 8388 }),
-  makeNode({ id: 'guide-us', name: '美国-04', protocol: 'trojan', host: 'us1.example.com', port: 443 }),
-  makeNode({ id: 'guide-de', name: '德国-05', protocol: 'ss', host: 'de1.example.com', port: 8389 }),
-]
-
-const SUBSCRIPTION_2: Subscription = {
-  ...TEST_SUBSCRIPTION,
-  id: 'sub-2',
-  name: '备用订阅',
-  nodeCount: 19,
-}
-
-/**
- * 49 个节点 / 2 个订阅 / 2 个地区：正好是 PRD 预估口径的基准规模
- * （基础检查 2–3 分钟、含测速 4–6 分钟，按节点数相对 49 的倍率折算）。
- */
-const SCOPE_NODES: ProxyNode[] = [
-  ...Array.from({ length: 30 }, (_, index) =>
-    makeNode({
-      id: `guide-hk-${index + 1}`,
-      subscriptionId: TEST_SUBSCRIPTION.id,
-      name: `香港-${String(index + 1).padStart(2, '0')}`,
-      region: 'HK',
-      host: `hk${index + 1}.example.com`,
-      port: 8388,
-    }),
-  ),
-  ...Array.from({ length: 19 }, (_, index) =>
-    makeNode({
-      id: `guide-jp-${index + 1}`,
-      subscriptionId: SUBSCRIPTION_2.id,
-      name: `日本-${String(index + 1).padStart(2, '0')}`,
-      region: 'JP',
-      host: `jp${index + 1}.example.com`,
-      port: 443,
-    }),
-  ),
-]
-
-/** 200+ 节点：只用于验证列表有界滚动，全部为合成节点。 */
-const MANY_NODES: ProxyNode[] = Array.from({ length: 220 }, (_, index) =>
-  makeNode({
-    id: `guide-many-${index + 1}`,
-    subscriptionId: TEST_SUBSCRIPTION.id,
-    name: `批量-${String(index + 1).padStart(3, '0')}`,
-    region: index % 2 === 0 ? 'HK' : 'JP',
-    host: `many${index + 1}.example.com`,
-    port: 8388,
-  }),
-)
-
-function runningJob(overrides: Partial<RunJob> = {}): RunJob {
-  return {
-    id: 'run_guide_1',
-    status: 'running',
-    createdAt: '2026-11-05T07:00:00+08:00',
-    startedAt: '2026-11-05T07:00:00+08:00',
-    total: 2,
-    completed: 0,
-    results: [],
-    speedTest: false,
-    ...overrides,
-  }
+const DEFAULT_RUN_BODY = {
+  scope: { kind: 'all' },
+  speedTest: false,
+  checkItems: ['ai', 'streaming', 'purity'],
+  speedVolumeMB: 10,
+  runMode: 'incremental',
 }
 
 const OK_RESULT: RunJob['results'][number] = {
@@ -112,50 +44,47 @@ const OK_RESULT: RunJob['results'][number] = {
   protocol: 'ss',
   status: 'ok',
   exitIp: { status: 'ok', latencyMs: 120, ip: '203.0.113.7', httpStatus: 200 },
-  // Google 延迟来自 204 探针（88ms）；Gemini 的 260ms 是另一项，不能冒充。
-  google: { status: 'ok', latencyMs: 88, httpStatus: 204 },
-  ai: { gemini: { status: 'ok', latencyMs: 260, httpStatus: 200 } },
-  durationMs: 1500,
+  durationMs: 900,
 }
 
-const FAILED_RESULT: RunJob['results'][number] = {
+const UNKNOWN_RESULT: RunJob['results'][number] = {
   nodeId: 'node-jp',
   nodeName: '日本-02',
   protocol: 'vmess',
   status: 'unknown',
-  durationMs: 12,
   error: '内核未安装',
+  durationMs: 12,
 }
 
-const BLOCKED_RESULT: RunJob['results'][number] = {
-  nodeId: 'node-jp',
-  nodeName: '日本-02',
-  protocol: 'vmess',
-  status: 'blocked',
-  exitIp: { status: 'blocked', latencyMs: 80, httpStatus: 403 },
-  durationMs: 300,
+function runningJob(overrides: Partial<RunJob> = {}): RunJob {
+  return {
+    id: 'run_guide_1',
+    status: 'running',
+    createdAt: '2026-11-30T07:00:00+08:00',
+    startedAt: '2026-11-30T07:00:00+08:00',
+    total: 2,
+    completed: 0,
+    results: [],
+    speedTest: false,
+    ...overrides,
+  }
 }
 
-function finishedJob(results: RunJob['results'], total = results.length): RunJob {
+function terminalJob(status: RunJob['status'], results: RunJob['results'], total = 2): RunJob {
   return {
     ...runningJob(),
-    status: 'done',
+    status,
     total,
     completed: results.length,
-    finishedAt: '2026-11-05T07:00:04+08:00',
+    finishedAt: '2026-11-30T07:00:04+08:00',
     results,
   }
 }
 
-function canceledJob(results: RunJob['results'], total: number): RunJob {
-  return {
-    ...runningJob(),
-    status: 'canceled',
-    total,
-    completed: results.length,
-    finishedAt: '2026-11-05T07:00:02+08:00',
-    results,
-  }
+const DONE_JOB = terminalJob('done', [OK_RESULT, UNKNOWN_RESULT])
+
+function sseFrame(event: RunEvent): string {
+  return `id: ${event.id}\nevent: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`
 }
 
 function sseBody(events: RunEvent[]): Response {
@@ -163,35 +92,69 @@ function sseBody(events: RunEvent[]): Response {
   const stream = new ReadableStream<Uint8Array>({
     start(controller) {
       controller.enqueue(encoder.encode('retry: 1000\n\n'))
-      for (const event of events) {
-        controller.enqueue(
-          encoder.encode(
-            `id: ${event.id}\nevent: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`,
-          ),
-        )
-      }
+      for (const event of events) controller.enqueue(encoder.encode(sseFrame(event)))
       controller.close()
     },
   })
   return new Response(stream, { status: 200, headers: { 'Content-Type': 'text/event-stream' } })
 }
 
-/** 只发 started 就挂住（流不关闭）：用来验证「检查进行中」的剩余时间与中止入口。 */
-function hangingStream(job: RunJob): Response {
-  const encoder = new TextEncoder()
-  const stream = new ReadableStream<Uint8Array>({
-    start(controller) {
-      const event: RunEvent = { id: 1, type: 'started', job }
-      controller.enqueue(
-        encoder.encode(`id: 1\nevent: started\ndata: ${JSON.stringify(event)}\n\n`),
-      )
-    },
-  })
-  return new Response(stream, { status: 200, headers: { 'Content-Type': 'text/event-stream' } })
+/** 测试手里握着的事件流：不推就一直挂着，用来验证「回报前 / 回报后」与竞态。 */
+interface ControlledStream {
+  push: (event: RunEvent) => void
 }
 
-/** M4 推荐报告样张：门槛、候选与 Top 3 都来自引擎，前端只如实渲染。 */
-function recommendationsPayload() {
+function controlledStream(): { stream: ControlledStream; response: Response } {
+  const encoder = new TextEncoder()
+  let controller: ReadableStreamDefaultController<Uint8Array> | null = null
+  const body = new ReadableStream<Uint8Array>({
+    start(value) {
+      controller = value
+    },
+  })
+  return {
+    stream: { push: (event) => controller?.enqueue(encoder.encode(sseFrame(event))) },
+    response: new Response(body, { status: 200, headers: { 'Content-Type': 'text/event-stream' } }),
+  }
+}
+
+function deferred<T>() {
+  let resolve!: (value: T) => void
+  const promise = new Promise<T>((done) => {
+    resolve = done
+  })
+  return { promise, resolve }
+}
+
+/** 单来源导入的成功响应：订阅名按引擎口径（链接 = 主机，文件 = 传入名称）。 */
+function importOk(body: ImportSubscriptionRequest | undefined, nodes: ProxyNode[] = NODES): Response {
+  const name =
+    body?.kind === 'url' && body.url
+      ? new URL(body.url).host
+      : body?.kind === 'file'
+        ? (body.name ?? '文件导入')
+        : '粘贴导入'
+  return json(
+    {
+      subscription: { ...TEST_SUBSCRIPTION, id: `sub-${name}`, name },
+      imported: nodes.length,
+      duplicated: 0,
+      sourceCount: nodes.length,
+      skipped: 0,
+      parsedDuplicates: 0,
+      storedDuplicates: 0,
+      accountingDegraded: false,
+      sourceKinds: { ss: nodes.length },
+      issues: [],
+      nodes,
+      parsedKinds: { ss: nodes.length },
+      source: { kind: body?.kind ?? 'url' },
+    },
+    201,
+  )
+}
+
+function recommendationsPayload(runId: string, eligible: boolean) {
   const dimension = (key: string, label: string, score: number) => ({
     key,
     label,
@@ -202,13 +165,13 @@ function recommendationsPayload() {
   })
   return {
     hasRun: true,
-    runId: 'run_guide_1',
+    runId,
     report: {
-      generatedAt: '2026-11-05T07:00:05+08:00',
-      runId: 'run_guide_1',
+      generatedAt: '2026-11-30T07:00:05+08:00',
+      runId,
       thresholds: { aiMinAvailable: 2, aiTotal: 3, maxLatencyMs: 300, minPurity: 70, minSpeedMbps: 2 },
       evaluated: 2,
-      eligible: 1,
+      eligible: eligible ? 1 : 0,
       candidates: [
         {
           nodeId: 'node-hk',
@@ -234,35 +197,8 @@ function recommendationsPayload() {
             basis: [],
           },
           latencyMs: 120,
-          mbps: 5.2,
-          eligible: true,
-          reasons: [],
-        },
-        {
-          nodeId: 'node-jp',
-          nodeName: '日本-02',
-          protocol: 'vmess',
-          rank: 2,
-          total: 41,
-          ai: dimension('ai', 'AI 可用性', 20),
-          latency: dimension('latency', '延迟', 10),
-          purityDimension: dimension('purity', '纯净度', 40),
-          speed: { key: 'speed', label: '速度', score: 0, max: 100, measured: false, detail: '未测速' },
-          purity: {
-            score: 40,
-            finalScore: 40,
-            measured: true,
-            available: true,
-            limited: false,
-            rating: '高风控',
-            ratingKey: 'high-risk',
-            ipType: 'datacenter',
-            ipTypeLabel: '数据中心',
-            basis: [],
-          },
-          latencyMs: 400,
-          eligible: false,
-          reasons: ['纯净度 40 未达到门槛 70'],
+          eligible,
+          reasons: eligible ? [] : ['延迟 400ms 未达到门槛 300ms'],
         },
       ],
       nonCandidates: [],
@@ -271,780 +207,1049 @@ function recommendationsPayload() {
   }
 }
 
-/** 零候选报告：门槛没变，但没有任何节点同时满足，候选列表仍保留未入选原因。 */
-function zeroCandidatePayload() {
-  const payload = recommendationsPayload()
-  return {
-    ...payload,
-    report: {
-      ...payload.report,
-      eligible: 0,
-      candidates: payload.report.candidates.map((candidate) => ({
-        ...candidate,
-        eligible: false,
-        reasons: ['延迟 400ms 未达到门槛 300ms'],
-      })),
-    },
-  }
-}
-
-/** 4 个入选候选：验证只列前 3 并注明其余在推荐页，不把完整列表塞进向导。 */
-function fourEligiblePayload() {
-  const payload = recommendationsPayload()
-  const first = payload.report.candidates[0]
-  const extra = [1, 2, 3].map((index) => ({
-    ...first,
-    nodeId: `node-extra-${index}`,
-    nodeName: `候选-0${index + 1}`,
-    rank: index + 1,
-    exitIp: `203.0.113.${10 + index}`,
-    latencyMs: 100 + index,
-    total: 90 - index,
-  }))
-  return {
-    ...payload,
-    report: {
-      ...payload.report,
-      eligible: 4,
-      candidates: [first, ...extra],
-    },
-  }
-}
-
-const SETTINGS_RESPONSE = {
-  settings: {
-    run: {
-      mihomoPath: '/opt/homebrew/bin/mihomo',
-      testPort: 17890,
-      listenPortStart: 20001,
-      nodeConcurrency: 12,
-      connectTimeout: 5,
-      requestTimeout: 8,
-    },
-    endpoints: {
-      google: 'https://www.gstatic.com/generate_204',
-      chatgpt: 'https://chatgpt.com/backend-api/models',
-      claude: 'https://api.anthropic.com/v1/messages',
-      gemini: 'https://generativelanguage.googleapis.com/v1beta/models',
-      speedTest: 'https://speed.cloudflare.com/__down?bytes=10000000',
-    },
-    scoring: { aiMax: 40, latencyMax: 25, purityMax: 25, speedMax: 10 },
-    data: { ipCacheDays: 7, torListHours: 24 },
-    security: { lanAccess: false },
-  },
-  defaults: {
-    run: {
-      mihomoPath: '',
-      testPort: 17890,
-      listenPortStart: 20001,
-      nodeConcurrency: 8,
-      connectTimeout: 5,
-      requestTimeout: 8,
-    },
-    endpoints: {
-      google: 'https://www.gstatic.com/generate_204',
-      chatgpt: 'https://chatgpt.com/backend-api/models',
-      claude: 'https://api.anthropic.com/v1/messages',
-      gemini: 'https://generativelanguage.googleapis.com/v1beta/models',
-      speedTest: 'https://speed.cloudflare.com/__down?bytes=10000000',
-    },
-    scoring: { aiMax: 40, latencyMax: 25, purityMax: 25, speedMax: 10 },
-    data: { ipCacheDays: 7, torListHours: 24 },
-    security: { lanAccess: false },
-  },
-  updatedAt: '2026-11-05T02:00:00Z',
-  pendingRestart: [],
-  recordedOnly: [],
-  scheduler: {
-    total: 0,
-    enabled: 0,
-    queued: 0,
-    running: false,
-    timezone: 'Asia/Shanghai',
-    misfireGraceSeconds: 3600,
-    subscriptionTotal: 0,
-    subscriptionEnabled: 0,
-  },
-  security: {
-    listenAddr: '127.0.0.1:8787',
-    tokenMasked: 'test-****',
-    lanAccessApplied: false,
-    lanAccessSaved: false,
-    distributionRunning: false,
-    tokenNote: '令牌只保存在本机',
-  },
-  stats: { nodes: 2, subscriptions: 1, runs: 0, schedules: 0, dbBytes: 4096, ipProfiles: 0 },
-}
-
 interface RouteOptions {
-  nodes?: ProxyNode[]
-  subscriptions?: Subscription[]
-  importStatus?: number
-  /** 合成失败响应：与导入弹窗共用同一套分类，用于验证两处口径一致。 */
-  importError?: { status: number; code: string; message: string }
-  events?: Response
+  /** 节点目录：传函数可模拟「导入后才有节点」。 */
+  nodes?: ProxyNode[] | (() => ProxyNode[])
+  importResponder?: (request: MockRequest) => Response | Promise<Response>
+  createRun?: (request: MockRequest) => Response | Promise<Response>
+  events?: (request: MockRequest) => Response | Promise<Response>
+  getRun?: (request: MockRequest) => Response | Promise<Response>
+  cancel?: (request: MockRequest) => Response | Promise<Response>
   recommendations?: unknown
-  cancelJob?: RunJob
-  runTotal?: number
 }
 
 function routes(options: RouteOptions = {}): MockRoute[] {
-  const nodes = options.nodes ?? NODES
-  const subscriptions = options.subscriptions ?? [TEST_SUBSCRIPTION]
+  // 有状态的合成引擎：任意一次导入成功后，节点目录里就有节点（与真实引擎一致）。
+  const state = { imported: false }
+  const nodesOf = () => {
+    const base = typeof options.nodes === 'function' ? options.nodes() : (options.nodes ?? NODES)
+    return state.imported && base.length === 0 ? NODES : base
+  }
   return [
     {
       method: 'GET',
       path: '/api/v1/subscriptions',
-      respond: () => json({ items: subscriptions, total: subscriptions.length }),
+      respond: () => json({ items: [TEST_SUBSCRIPTION], total: 1 }),
     },
     {
       method: 'GET',
       path: '/api/v1/nodes',
-      respond: (request) => {
-        const limit = Number(request.url.searchParams.get('limit') ?? nodes.length) || nodes.length
-        const offset = Number(request.url.searchParams.get('offset') ?? 0) || 0
-        return json({
-          items: nodes.slice(offset, offset + limit),
-          total: nodes.length,
-          matched: nodes.length,
-        })
+      respond: () => {
+        const items = nodesOf()
+        return json({ items, total: items.length, matched: items.length })
       },
     },
     {
       method: 'GET',
-      path: '/api/v1/runs',
-      respond: () => json({ items: [], total: 0 }),
+      path: '/api/v1/nodes/latest-results',
+      respond: () => json({ generatedAt: '2026-11-30T07:00:00Z', results: {}, configStale: {} }),
     },
-    {
-      method: 'GET',
-      path: '/api/v1/settings',
-      respond: () => json(SETTINGS_RESPONSE),
-    },
+    { method: 'GET', path: '/api/v1/runs', respond: () => json({ items: [], total: 0 }) },
     {
       method: 'POST',
       path: '/api/v1/subscriptions',
-      respond: () => {
-        if (options.importError) {
-          return apiError(
-            options.importError.status,
-            options.importError.code,
-            options.importError.message,
-          )
-        }
-        if (options.importStatus && options.importStatus >= 400) {
-          return apiError(options.importStatus, 'SUBSCRIPTION_INVALID', '订阅内容解析失败：没有可用节点')
-        }
-        return json({
-          subscription: TEST_SUBSCRIPTION,
-          imported: 2,
-          duplicated: 0,
-          sourceCount: 2,
-          skipped: 0,
-          parsedDuplicates: 0,
-          storedDuplicates: 0,
-          accountingDegraded: false,
-          sourceKinds: { ss: 1, vmess: 1 },
-          issues: [],
-          nodes: NODES,
-          parsedKinds: { ss: 1, vmess: 1 },
-          source: { kind: 'url', url: 'https://example.com/sub' },
-        })
+      respond: async (request) => {
+        const response = options.importResponder
+          ? await options.importResponder(request)
+          : importOk(request.body as ImportSubscriptionRequest)
+        if (response.status < 300) state.imported = true
+        return response
       },
     },
     {
       method: 'POST',
       path: '/api/v1/runs',
-      respond: () => json(runningJob({ total: options.runTotal ?? 2 }), 202),
+      respond: (request) => (options.createRun ? options.createRun(request) : json(runningJob(), 202)),
     },
     {
       method: 'POST',
       path: /^\/api\/v1\/runs\/[^/]+\/cancel$/,
-      respond: () =>
-        json(options.cancelJob ?? canceledJob([], options.runTotal ?? 2), 202),
-    },
-    {
-      method: 'GET',
-      path: /^\/api\/v1\/recommendations$/,
-      respond: () => json(options.recommendations ?? recommendationsPayload()),
+      respond: (request) =>
+        options.cancel ? options.cancel(request) : json(terminalJob('canceled', []), 202),
     },
     {
       method: 'GET',
       path: /^\/api\/v1\/runs\/[^/]+\/events$/,
+      respond: (request) =>
+        options.events
+          ? options.events(request)
+          : sseBody([
+              { id: 1, type: 'started', job: runningJob() },
+              { id: 2, type: 'finished', job: DONE_JOB },
+            ]),
+    },
+    {
+      method: 'GET',
+      path: /^\/api\/v1\/runs\/[^/]+$/,
+      respond: (request) => (options.getRun ? options.getRun(request) : json(DONE_JOB)),
+    },
+    {
+      method: 'GET',
+      path: '/api/v1/recommendations',
       respond: () =>
-        options.events ??
-        sseBody([
-          { id: 1, type: 'started', job: runningJob() },
-          { id: 2, type: 'finished', job: finishedJob([OK_RESULT, FAILED_RESULT]) },
-        ]),
+        json(options.recommendations ?? recommendationsPayload('run_guide_1', true)),
     },
   ]
 }
 
-beforeEach(() => {
-  resetHarness()
-  // 概览入口条只在「未完成 / 已跳过」出现；这里预置已跳过，
-  // 既不触发首次自动弹出，又保留可点击的入口条。
-  window.localStorage.setItem('ipcheck.guide.state', 'skipped')
-  installBridge()
-})
-
-async function openGuide() {
-  renderRoute('/overview')
-  const entry = await screen.findByTestId('first-run-entry-bar')
-  fireEvent.click(within(entry).getByRole('button', { name: '开始首检' }))
-  return screen.findByTestId('first-run-guide')
+function calls(api: MockApiHandle, method: string, path: string | RegExp): MockRequest[] {
+  return api.calls.filter(
+    (call) =>
+      call.method === method &&
+      (typeof path === 'string' ? call.url.pathname === path : path.test(call.url.pathname)),
+  )
 }
 
-/** 已有节点时从第 1 步直达第 2 步，避免每个用例都重复导入。 */
-async function openStep2(list: MockRoute[] = routes(), meta = m2Meta()) {
+/** 首次启动：未完成态自动打开全窗引导。 */
+async function openFirstRun(list: MockRoute[], meta = m2Meta()) {
   const api = mockApi(list, meta)
-  await openGuide()
-  fireEvent.click(await screen.findByRole('button', { name: '跳到检查' }))
-  await screen.findByTestId('guide-step-2')
-  await screen.findByTestId('guide-scope-summary')
+  clearGuideState()
+  renderRoute('/overview')
+  await screen.findByTestId('first-run-guide')
   return api
 }
 
-describe('首检引导三步流程', () => {
-  it('入口条 → 导入 → 检查 → 有候选时主操作去 /recommend，引导记 completed', async () => {
-    const api = mockApi(routes(), m4Meta({ counts: { subscriptions: 1, nodes: 2, runs: 0 } }))
-    await openGuide()
+function guide(): HTMLElement {
+  return screen.getByTestId('first-run-guide')
+}
 
-    // 屏 03：第 1 步导入
-    expect(await screen.findByTestId('guide-step-1')).toBeTruthy()
-    fireEvent.change(screen.getByLabelText('订阅地址'), {
-      target: { value: 'https://example.com/sub?token=abc' },
-    })
-    fireEvent.click(screen.getByRole('button', { name: '开始导入' }))
+/** 批次进行中 antd 会给按钮加上 loading 图标（可访问名多出「loading」），按包含匹配。 */
+function nextButton(): HTMLButtonElement {
+  return within(guide()).getByRole('button', { name: /下一步/ }) as HTMLButtonElement
+}
 
-    // 屏 05：第 2 步范围与预估（默认全部可用节点）
-    await screen.findByTestId('guide-step-2')
-    expect(screen.getByTestId('guide-scope-summary').textContent).toContain('共 2 个节点')
-    expect(screen.getByTestId('guide-estimate').textContent).toContain('预计 1–2 分钟')
+/**
+ * 等本批导入彻底收尾（汇总先于解锁出现，中间仍处于锁定态）。
+ * 「关闭窗口」只在批次执行期间禁用，是最直接的解锁信号（antd 的 loading 图标有退场动画，
+ * jsdom 里不会结束，不能拿它判断）。
+ */
+async function waitForImportIdle() {
+  await waitFor(() => {
+    expect(within(guide()).queryByTestId('guide-import-progress')).toBeNull()
+    const close = within(guide()).getByRole('button', { name: /关闭窗口/ }) as HTMLButtonElement
+    expect(close.disabled).toBe(false)
+  })
+}
 
-    fireEvent.click(screen.getByRole('button', { name: /开始检查/ }))
-    await waitFor(() => {
-      const created = api.calls.find(
-        (call) => call.method === 'POST' && call.url.pathname === '/api/v1/runs',
-      )
-      expect(created?.body).toEqual({
-        scope: { kind: 'all' },
-        speedTest: false,
-        checkItems: ['ai', 'streaming', 'purity'],
-        speedVolumeMB: 10,
-        runMode: 'incremental',
-      })
-    })
+function urlInput(index: number): HTMLInputElement {
+  return within(guide()).getByLabelText(`订阅链接 ${index}`) as HTMLInputElement
+}
 
-    // 屏 08：第 3 步按真实推荐报告报总数与候选
-    await screen.findByTestId('guide-step-3')
-    const candidates = await screen.findByTestId('guide-candidates')
-    expect(candidates.textContent).toContain('2 个节点跑完了')
-    expect(candidates.textContent).toContain('按当前门槛筛出 1 个可推荐')
-    expect(candidates.textContent).toContain('凡通过门槛的都入选，不按地区去重')
-    // 静态「评分模型属于后续阶段」的旧口径必须消失
-    expect(screen.queryByText(/综合评分模型属于后续阶段/)).toBeNull()
-    // Top 3 只列报告里入选的节点，并展示真实拆解数据
-    expect(candidates.textContent).toContain('香港-01')
-    expect(candidates.textContent).toContain('203.0.113.7')
-    expect(candidates.textContent).toContain('Google 120 ms')
-    expect(candidates.textContent).toContain('纯净 92')
-    expect(candidates.textContent).toContain('综合 88')
-    expect(candidates.textContent).not.toContain('日本-02')
+function setUrl(index: number, value: string) {
+  fireEvent.change(urlInput(index), { target: { value } })
+}
 
-    fireEvent.click(screen.getByRole('button', { name: '看全部推荐' }))
-    await waitFor(() => expect(screen.queryByTestId('first-run-guide')).toBeNull())
-    expect(window.localStorage.getItem('ipcheck.guide.state')).toBe('completed')
-    // 真实导航到 /recommend：推荐页的说明文案是唯一的
-    expect(await screen.findByText(/检查结论的兑现页/)).toBeTruthy()
+beforeEach(() => {
+  resetHarness()
+  installBridge()
+})
+
+describe('全窗容器：首次自动打开、背景隔离、没有跳过', () => {
+  it('不透明全窗覆盖标题区、侧栏、主面板与状态条，背景 inert 且对读屏隐藏', async () => {
+    await openFirstRun(routes({ nodes: [] }))
+
+    const overlay = guide()
+    for (const selector of ['.app-skip-link', '.app-titlebar', '.app-body', '.app-statusbar']) {
+      const region = document.querySelector(selector)
+      expect(region, selector).toBeTruthy()
+      expect(region?.hasAttribute('inert'), `${selector} inert`).toBe(true)
+      expect(region?.getAttribute('aria-hidden'), `${selector} aria-hidden`).toBe('true')
+      // 引导自身不在任何 inert 区域里，否则它也会跟着失去交互。
+      expect(region?.contains(overlay)).toBe(false)
+    }
+    expect(overlay.closest('[inert]')).toBeNull()
   })
 
-  it('首检第 1 步可导入本地 YAML 文件（kind=file）', async () => {
-    const api = mockApi(routes(), m2Meta())
-    await openGuide()
+  it('居中标题「开始前导入节点」，旧标题与副标题移除；打开后焦点在标题上', async () => {
+    await openFirstRun(routes({ nodes: [] }))
 
-    expect(await screen.findByTestId('guide-step-1')).toBeTruthy()
-    fireEvent.click(screen.getByRole('radio', { name: '本地 YAML' }))
-
-    const file = new File(
-      ['proxies:\n  - name: "香港-01"\n    type: ss\n    server: hk.example.com\n    port: 8388\n'],
-      'clash.yaml',
-      { type: 'text/yaml' },
-    )
-    fireEvent.change(screen.getByLabelText('选择本地订阅文件'), { target: { files: [file] } })
-
-    expect((await screen.findByTestId('guide-file-name')).textContent).toContain('clash.yaml')
-
-    fireEvent.click(screen.getByRole('button', { name: '开始导入' }))
-    await screen.findByTestId('guide-step-2')
-
-    await waitFor(() => {
-      const post = api.calls.find(
-        (call) => call.method === 'POST' && call.url.pathname === '/api/v1/subscriptions',
-      )
-      const body = post?.body as { kind?: string; content?: string } | undefined
-      expect(body?.kind).toBe('file')
-      // 文件内容按文本提交给本地引擎解析，YAML 走同一条契约。
-      expect(body?.content).toContain('proxies:')
-    })
+    const dialog = screen.getByRole('dialog', { name: '开始前导入节点' })
+    expect(dialog.getAttribute('aria-modal')).toBe('true')
+    const heading = within(dialog).getByRole('heading', { name: '开始前导入节点' })
+    await waitFor(() => expect(document.activeElement).toBe(heading))
+    expect(screen.queryByText('第一次检查，三步搞定')).toBeNull()
+    expect(screen.queryByText(/第 1 步 \/ 共 3 步/)).toBeNull()
+    // 显示名称字段取消
+    expect(within(dialog).queryByLabelText('显示名称')).toBeNull()
   })
 
-  it('导入失败显示屏 04 的错误态并可重试', async () => {
-    mockApi(routes({ importStatus: 400 }), m2Meta())
-    await openGuide()
+  it('遮罩点击、Esc 与右上角都不能跳过，状态保持未完成', async () => {
+    await openFirstRun(routes({ nodes: [] }))
 
-    fireEvent.change(await screen.findByLabelText('订阅地址'), {
-      target: { value: 'https://example.com/sub' },
-    })
-    fireEvent.click(screen.getByRole('button', { name: '开始导入' }))
-
-    const error = await screen.findByTestId('guide-import-error')
-    expect(error.textContent).toContain('订阅内容解析失败')
-    // 失败后停留在第 1 步，不跳步
-    expect(screen.getByTestId('guide-step-1')).toBeTruthy()
+    expect(within(guide()).queryByRole('button', { name: /关闭首检引导|跳过|稍后再说/ })).toBeNull()
+    fireEvent.click(guide())
+    fireEvent.keyDown(window, { key: 'Escape' })
+    expect(screen.getByTestId('first-run-guide')).toBeTruthy()
+    expect(window.localStorage.getItem('ipcheck.guide.state')).toBeNull()
   })
 
-  /**
-   * P1：首检第 1 步与导入弹窗必须给出一致的标题、原因与就地出路。
-   * 安全拒绝（目标指向内网）不提供重试，改给不经过网络的替代入口。
-   */
-  it('安全拒绝显示屏 04 的结构化提示：与弹窗同标题、无重试、可切到粘贴', async () => {
-    mockApi(
-      routes({
-        importError: {
-          status: 403,
-          code: 'SUB_TARGET_BLOCKED',
-          message: '订阅目标属于本机、内网或保留网段，已按安全策略拒绝',
-        },
-      }),
-      m2Meta(),
-    )
-    await openGuide()
+  it('步骤条：导入 / 检查 / 系统三段，当前步 aria-current，步骤不可点击', async () => {
+    await openFirstRun(routes({ nodes: [] }))
 
-    fireEvent.change(await screen.findByLabelText('订阅地址'), {
-      target: { value: 'https://example.com/sub' },
-    })
-    fireEvent.click(screen.getByRole('button', { name: '开始导入' }))
-
-    const failure = await screen.findByTestId('guide-import-error')
-    expect(failure.getAttribute('data-failure-code')).toBe('SUB_TARGET_BLOCKED')
-    expect(failure.getAttribute('data-failure-severity')).toBe('blocked')
-    // 与导入弹窗的标题一致（同一个分类来源）。
-    expect(failure.textContent).toContain('订阅目标被安全策略拒绝')
-    expect(within(failure).queryByRole('button', { name: '重试' })).toBeNull()
-    expect(within(failure).getByRole('button', { name: '改用粘贴内容' })).toBeTruthy()
-    expect(within(failure).getByRole('button', { name: '改用本地文件' })).toBeTruthy()
-
-    // 就地出路：切到粘贴方式，失败卡片消失且仍停留在第 1 步。
-    fireEvent.click(within(failure).getByRole('button', { name: '改用粘贴内容' }))
-    expect(await screen.findByLabelText('订阅内容')).toBeTruthy()
-    expect(screen.queryByTestId('guide-import-error')).toBeNull()
-    expect(screen.getByTestId('guide-step-1')).toBeTruthy()
+    const steps = within(guide()).getByRole('group', { name: '首检步骤' })
+    const items = steps.querySelectorAll('.ant-steps-item')
+    expect(items).toHaveLength(3)
+    expect(Array.from(items).map((item) => item.querySelector('.ant-steps-item-title')?.textContent)).toEqual([
+      '导入',
+      '检查',
+      '系统',
+    ])
+    expect(items[0]?.getAttribute('aria-current')).toBe('step')
+    expect(items[1]?.getAttribute('aria-current')).toBeNull()
+    // 不可点击：没有按钮语义、不可聚焦
+    expect(within(steps).queryAllByRole('button')).toHaveLength(0)
+    expect(steps.querySelectorAll('[tabindex]')).toHaveLength(0)
   })
 
-  it('内核不可用显示屏 07 的异常态，重试后仍如实保持', async () => {
-    mockApi(routes(), m1Meta({ counts: { subscriptions: 1, nodes: 2, runs: 0 } }))
-    await openGuide()
-
-    // 已有节点时可跳过导入直达第 2 步
-    fireEvent.click(await screen.findByRole('button', { name: '跳到检查' }))
-    await screen.findByTestId('guide-step-2')
-
-    const panel = await screen.findByTestId('guide-kernel-unavailable')
-    expect(panel.textContent).toContain('内核不可用')
-    expect(panel.textContent).toContain('checks=false')
-    // PRD 异常场景：给出去运行参数修复的出口，而不是只能反复重试
-    expect(within(panel).getByRole('button', { name: '去运行参数修复' })).toBeTruthy()
-
-    fireEvent.click(within(panel).getByRole('button', { name: '重试' }))
-    // 能力仍为 false：面板保持，不伪造可检查状态
-    await waitFor(() => {
-      expect(screen.getByTestId('guide-kernel-unavailable')).toBeTruthy()
-    })
-  })
-
-  it('零候选时主操作去评分门槛页，引导记 skipped 并保留入口条', async () => {
-    mockApi(
-      routes({ recommendations: zeroCandidatePayload() }),
-      m4Meta({ counts: { subscriptions: 1, nodes: 2, runs: 0 } }),
-    )
-    await openGuide()
-
-    fireEvent.change(await screen.findByLabelText('订阅地址'), {
-      target: { value: 'https://example.com/sub' },
-    })
-    fireEvent.click(screen.getByRole('button', { name: '开始导入' }))
-    await screen.findByTestId('guide-step-2')
-    fireEvent.click(screen.getByRole('button', { name: /开始检查/ }))
-
-    const empty = await screen.findByTestId('guide-zero-candidates')
-    expect(empty.textContent).toContain('当前门槛下没有可用节点')
-    expect(empty.textContent).toContain('没有节点同时满足今天的门槛')
-    expect(within(empty).getByRole('button', { name: '放宽门槛再看' })).toBeTruthy()
-    // 不显示 0 行表格，也不显示「看全部推荐」
-    expect(within(empty).queryByRole('button', { name: '看全部推荐' })).toBeNull()
-
-    fireEvent.click(within(empty).getByRole('button', { name: '放宽门槛再看' }))
-    await waitFor(() => expect(screen.queryByTestId('first-run-guide')).toBeNull())
-    expect(window.localStorage.getItem('ipcheck.guide.state')).toBe('skipped')
-    // 真实导航到 /settings/scoring：评分与推荐卡片标题唯一
-    expect(await screen.findByText('门槛即时生效；权重合计必须为 100')).toBeTruthy()
-    // skipped 时概览入口条仍然保留：回到概览可直接看到续做入口
-    expect(window.localStorage.getItem('ipcheck.guide.state')).toBe('skipped')
-    const nav = screen.getByRole('navigation', { name: '主导航' })
-    fireEvent.click(within(nav).getByRole('link', { name: /概览/ }))
-    expect(await screen.findByTestId('first-run-entry-bar')).toBeTruthy()
+  it('已跳过 / 已完成 / 不再提示的历史状态不自动打开', async () => {
+    for (const state of ['skipped', 'completed', 'dismissed'] as const) {
+      resetHarness()
+      installBridge()
+      mockApi(routes(), m2Meta())
+      setGuideState(state)
+      const { unmount } = renderRoute('/overview')
+      await screen.findByText(/打开应用先看全局/)
+      expect(screen.queryByTestId('first-run-guide'), state).toBeNull()
+      unmount()
+    }
   })
 })
 
-describe('首检引导交互完备性', () => {
-  /** 走到第 2 步并点「开始检查」，返回 mockApi 句柄供断言请求。 */
-  async function startGuideCheck(list: MockRoute[], meta = m2Meta()) {
-    const api = mockApi(list, meta)
-    await openGuide()
-    fireEvent.change(await screen.findByLabelText('订阅地址'), {
-      target: { value: 'https://example.com/sub' },
+describe('导入：三种方式、草稿保留与单来源批量提交', () => {
+  it('导入响应丢失后重试沿用请求编号，编辑链接后换编号', async () => {
+    let attempts = 0
+    const api = await openFirstRun(routes({
+      nodes: [],
+      importResponder: () => {
+        attempts += 1
+        if (attempts === 1) throw new TypeError('连接断开')
+        return apiError(502, 'SUB_FETCH_STATUS', '订阅暂不可用')
+      },
+    }))
+    setUrl(1, 'https://a.example.com/sub')
+    fireEvent.click(nextButton())
+    const row = await within(guide()).findByTestId('guide-url-row')
+    await within(row).findByTestId('guide-item-failure')
+    await waitForImportIdle()
+    const first = calls(api, 'POST', '/api/v1/subscriptions')[0]?.body as ImportSubscriptionRequest
+    expect(first.clientRequestId).toMatch(/^[0-9a-f-]{36}$/i)
+    fireEvent.click(within(row).getByRole('button', { name: '重试' }))
+    await waitFor(() => expect(calls(api, 'POST', '/api/v1/subscriptions')).toHaveLength(2))
+    await waitForImportIdle()
+    const retry = calls(api, 'POST', '/api/v1/subscriptions')[1]?.body as ImportSubscriptionRequest
+    expect(retry.clientRequestId).toBe(first.clientRequestId)
+    setUrl(1, 'https://a.example.com/changed')
+    fireEvent.click(nextButton())
+    await waitFor(() => expect(calls(api, 'POST', '/api/v1/subscriptions')).toHaveLength(3))
+    const edited = calls(api, 'POST', '/api/v1/subscriptions')[2]?.body as ImportSubscriptionRequest
+    expect(edited.clientRequestId).toMatch(/^[0-9a-f-]{36}$/i)
+    expect(edited.clientRequestId).not.toBe(first.clientRequestId)
+  })
+
+  it('粘贴导入失败重试沿用编号，修改内容后换编号', async () => {
+    const api = await openFirstRun(routes({
+      nodes: [],
+      importResponder: () => apiError(502, 'SUB_FETCH_STATUS', '暂不可用'),
+    }))
+    fireEvent.click(within(guide()).getByRole('tab', { name: '粘贴内容' }))
+    const input = within(guide()).getByLabelText('订阅内容')
+    fireEvent.change(input, { target: { value: 'ss://first' } })
+    fireEvent.click(nextButton())
+    await within(guide()).findByTestId('guide-item-failure')
+    await waitForImportIdle()
+    fireEvent.click(within(guide()).getByRole('button', { name: '重试' }))
+    await waitFor(() => expect(calls(api, 'POST', '/api/v1/subscriptions')).toHaveLength(2))
+    await waitForImportIdle()
+    fireEvent.change(input, { target: { value: 'ss://second' } })
+    fireEvent.click(nextButton())
+    await waitFor(() => expect(calls(api, 'POST', '/api/v1/subscriptions')).toHaveLength(3))
+    const bodies = calls(api, 'POST', '/api/v1/subscriptions').map((call) => call.body as ImportSubscriptionRequest)
+    expect(bodies[0]?.clientRequestId).toMatch(/^[0-9a-f-]{36}$/i)
+    expect(bodies[1]?.clientRequestId).toBe(bodies[0]?.clientRequestId)
+    expect(bodies[2]?.clientRequestId).not.toBe(bodies[0]?.clientRequestId)
+  })
+
+  it('本地文件导入响应丢失后重试沿用编号', async () => {
+    let first = true
+    const api = await openFirstRun(routes({
+      nodes: [],
+      importResponder: (request) => {
+        if (first) {
+          first = false
+          throw new TypeError('连接断开')
+        }
+        return importOk(request.body as ImportSubscriptionRequest)
+      },
+    }))
+    fireEvent.click(within(guide()).getByRole('tab', { name: '本地 YAML' }))
+    const files = [new File(['proxies: []'], 'nodes.yaml')]
+    fireEvent.change(within(guide()).getByLabelText('选择本地订阅文件'), { target: { files } })
+    await waitFor(() => expect(within(guide()).queryByTestId('guide-file-reading')).toBeNull())
+    fireEvent.click(nextButton())
+    await within(guide()).findByTestId('guide-item-failure')
+    await waitForImportIdle()
+    fireEvent.click(within(guide()).getByRole('button', { name: '重试' }))
+    await waitFor(() => expect(calls(api, 'POST', '/api/v1/subscriptions')).toHaveLength(2))
+    const bodies = calls(api, 'POST', '/api/v1/subscriptions').map((call) => call.body as ImportSubscriptionRequest)
+    expect(bodies[0]?.clientRequestId).toMatch(/^[0-9a-f-]{36}$/i)
+    expect(bodies[1]?.clientRequestId).toBe(bodies[0]?.clientRequestId)
+  })
+  it('三个标签等分；切换标签保留各自草稿', async () => {
+    await openFirstRun(routes({ nodes: [] }))
+
+    const tabs = within(guide()).getAllByRole('tab')
+    expect(tabs.map((tab) => tab.textContent)).toEqual(['订阅链接', '粘贴内容', '本地 YAML'])
+
+    setUrl(1, 'https://draft.example.com/sub')
+    fireEvent.click(within(guide()).getByRole('tab', { name: '粘贴内容' }))
+    fireEvent.change(within(guide()).getByLabelText('订阅内容'), {
+      target: { value: 'ss://draft-content' },
     })
-    fireEvent.click(screen.getByRole('button', { name: '开始导入' }))
-    await screen.findByTestId('guide-step-2')
-    fireEvent.click(screen.getByRole('button', { name: /开始检查/ }))
-    return api
-  }
+    fireEvent.click(within(guide()).getByRole('tab', { name: '本地 YAML' }))
+    fireEvent.click(within(guide()).getByRole('tab', { name: '订阅链接' }))
 
-  it('按 Esc 关闭向导（Esc 是 PRD 明确的关闭路径之一）', async () => {
-    mockApi(routes(), m2Meta())
-    await openGuide()
-    expect(await screen.findByTestId('guide-step-1')).toBeTruthy()
-
-    fireEvent.keyDown(window, { key: 'Escape' })
-    await waitFor(() => expect(screen.queryByTestId('first-run-guide')).toBeNull())
+    expect(urlInput(1).value).toBe('https://draft.example.com/sub')
+    expect((within(guide()).getByLabelText('订阅内容') as HTMLTextAreaElement).value).toBe(
+      'ss://draft-content',
+    )
   })
 
-  /**
-   * 回归（final-ui-backdrop-and-scheduler-label ①）：PRD 明确要求点击首检
-   * 遮罩空白处**不**关闭向导——误触遮罩会丢掉导入进度。卡内明确的关闭按钮
-   * 与 Esc 仍按既有路径关闭；关闭按钮内部点击不因冒泡被误判成遮罩点击。
-   */
-  it('点击遮罩空白处不关闭向导；卡内关闭按钮仍可关闭', async () => {
-    mockApi(routes(), m2Meta())
-    await openGuide()
-    expect(await screen.findByTestId('guide-step-1')).toBeTruthy()
+  it('链接逐行添加、删除与校验：格式不合规与重复在行内说明，校验不过不提交', async () => {
+    const api = await openFirstRun(routes({ nodes: [] }))
 
-    const backdrop = document.querySelector('.app-dialog__backdrop')
-    expect(backdrop).toBeTruthy()
-    fireEvent.click(backdrop as Element)
-    expect(screen.queryByTestId('first-run-guide')).toBeTruthy()
+    fireEvent.click(within(guide()).getByRole('button', { name: '添加链接' }))
+    fireEvent.click(within(guide()).getByRole('button', { name: '添加链接' }))
+    setUrl(1, 'https://a.example.com/sub')
+    setUrl(2, 'ftp://b.example.com/sub')
+    setUrl(3, 'https://a.example.com/sub')
+    fireEvent.click(nextButton())
 
-    fireEvent.click(screen.getByRole('button', { name: '关闭首检引导' }))
-    await waitFor(() => expect(screen.queryByTestId('first-run-guide')).toBeNull())
+    expect(await within(guide()).findByText('订阅地址只支持 http/https')).toBeTruthy()
+    expect(within(guide()).getByText('与第 1 条链接重复')).toBeTruthy()
+    expect(urlInput(2).getAttribute('aria-invalid')).toBe('true')
+    expect(within(guide()).getByTestId('guide-import-notice').textContent).toContain('没有通过校验')
+    expect(calls(api, 'POST', '/api/v1/subscriptions')).toHaveLength(0)
+
+    fireEvent.click(within(guide()).getByRole('button', { name: '删除第 3 条链接' }))
+    fireEvent.click(within(guide()).getByRole('button', { name: '删除第 2 条链接' }))
+    expect(within(guide()).getAllByTestId('guide-url-row')).toHaveLength(1)
+    expect(within(guide()).queryByText('与第 1 条链接重复')).toBeNull()
   })
 
-  it('标题与步骤标签采用 PRD/原型口径，第三步为「看推荐结论」', async () => {
-    mockApi(routes(), m2Meta())
-    await openGuide()
-    expect(await screen.findByTestId('guide-step-1')).toBeTruthy()
-
-    expect(screen.getByText('第一次检查，三步搞定')).toBeTruthy()
-    expect(screen.getByRole('dialog', { name: '第一次检查，三步搞定' })).toBeTruthy()
-    const steps = screen.getByRole('list', { name: '首检步骤' })
-    expect(within(steps).getByText('看推荐结论')).toBeTruthy()
-    expect(within(steps).queryByText('查看结果')).toBeNull()
-    fireEvent.click(document.querySelector('.app-dialog__backdrop') as Element)
-    expect(screen.queryByTestId('first-run-guide')).toBeTruthy()
-  })
-
-  it('检查进行中显示剩余时间与「中止检查」入口', async () => {
-    await startGuideCheck(routes({ events: hangingStream(runningJob()) }))
-
-    await screen.findByTestId('guide-check-running')
-    // 剩余时间来自已回填节点的耗时估算；没有样本时也必须如实说明，而不是消失
-    expect(screen.getByTestId('guide-eta').textContent).toContain('剩余')
-    expect(screen.getByRole('progressbar', { name: '检查进度' })).toBeTruthy()
-    expect(screen.getByRole('button', { name: '中止检查' })).toBeTruthy()
-  })
-
-  it('中止后留在第 2 步：明确已中止、保留 runId/已完成结果、按实际完成数计分母、可重新发起', async () => {
-    const partial = [OK_RESULT, BLOCKED_RESULT]
-    const api = await startGuideCheck(
+  it('局部失败逐项报告且只用脱敏来源；成功项保留，重试只重提失败项', async () => {
+    let failB = true
+    const api = await openFirstRun(
       routes({
-        events: hangingStream(runningJob({ total: 5 })),
-        cancelJob: canceledJob(partial, 5),
-        runTotal: 5,
+        nodes: [],
+        importResponder: (request) => {
+          const body = request.body as ImportSubscriptionRequest
+          if (failB && body.url?.includes('b.example.com')) {
+            return apiError(
+              502,
+              'SUB_FETCH_STATUS',
+              `订阅服务器返回 HTTP 403：https://b.example.com/api/sub?token=${TOKEN}`,
+            )
+          }
+          return importOk(body)
+        },
       }),
     )
 
-    await screen.findByTestId('guide-check-running')
-    fireEvent.click(screen.getByRole('button', { name: '中止检查' }))
-    const confirm = await screen.findByTestId('guide-cancel-confirm')
-    fireEvent.click(within(confirm).getByRole('button', { name: '确认中止' }))
+    fireEvent.click(within(guide()).getByRole('button', { name: '添加链接' }))
+    setUrl(1, 'https://a.example.com/api/sub?token=aaa111')
+    setUrl(2, `https://b.example.com/api/sub?token=${TOKEN}`)
+    fireEvent.click(nextButton())
+
+    const summary = await within(guide()).findByTestId('guide-import-summary')
+    await waitForImportIdle()
+    expect(summary.textContent).toContain('1 项导入失败')
+    expect(summary.textContent).toContain('https://b.example.com/***（订阅源返回异常）')
+    expect(summary.textContent).toContain('已导入的 1 项已保留，不会重复提交')
+    // 错误汇总、逐项原因与整页文本都不含 token
+    expect(guide().textContent).not.toContain(TOKEN)
+    expect(guide().textContent).not.toContain('aaa111')
+
+    const posts = calls(api, 'POST', '/api/v1/subscriptions')
+    expect(posts.map((call) => call.body)).toEqual([
+      { kind: 'url', url: 'https://a.example.com/api/sub?token=aaa111', clientRequestId: expect.any(String) },
+      { kind: 'url', url: `https://b.example.com/api/sub?token=${TOKEN}`, clientRequestId: expect.any(String) },
+    ])
+    // 仍在导入页；成功项锁定
+    expect(screen.getByTestId('guide-step-1')).toBeTruthy()
+    const [rowA, rowB] = within(guide()).getAllByTestId('guide-url-row')
+    expect(within(rowA as HTMLElement).getByTestId('guide-item-success').textContent).toContain(
+      'a.example.com',
+    )
+    expect(urlInput(1).readOnly).toBe(true)
+    expect(
+      within(rowB as HTMLElement).getByTestId('guide-item-failure').getAttribute('data-failure-code'),
+    ).toBe('SUB_FETCH_STATUS')
+
+    // 重试只提交失败项
+    failB = false
+    fireEvent.click(within(rowB as HTMLElement).getByRole('button', { name: '重试' }))
+    await waitFor(() => expect(within(guide()).queryByTestId('guide-import-summary')).toBeNull())
+    await waitForImportIdle()
+    expect(calls(api, 'POST', '/api/v1/subscriptions')).toHaveLength(3)
+
+    // 全部成功后「下一步」不再重复提交任何一项，直接开始检查
+    fireEvent.click(nextButton())
+    await screen.findByTestId('guide-step-2')
+    expect(calls(api, 'POST', '/api/v1/subscriptions')).toHaveLength(3)
+    await waitFor(() => expect(calls(api, 'POST', '/api/v1/runs')).toHaveLength(1))
+  })
+
+  it('删除失败项后继续：成功项不重复提交，直接进入检查', async () => {
+    const api = await openFirstRun(
+      routes({
+        importResponder: (request) => {
+          const body = request.body as ImportSubscriptionRequest
+          return body.url?.includes('bad.example.com')
+            ? apiError(422, 'NO_NODES', '没有解析出任何可用节点')
+            : importOk(body)
+        },
+      }),
+    )
+
+    fireEvent.click(within(guide()).getByRole('button', { name: '添加链接' }))
+    setUrl(1, 'https://good.example.com/sub')
+    setUrl(2, 'https://bad.example.com/sub')
+    fireEvent.click(nextButton())
+    await within(guide()).findByTestId('guide-import-summary')
+    await waitForImportIdle()
+
+    fireEvent.click(within(guide()).getByRole('button', { name: '删除第 2 条链接' }))
+    expect(within(guide()).queryByTestId('guide-import-summary')).toBeNull()
+    fireEvent.click(nextButton())
+
+    await screen.findByTestId('guide-step-2')
+    expect(calls(api, 'POST', '/api/v1/subscriptions')).toHaveLength(2)
+    await waitFor(() =>
+      expect(calls(api, 'POST', '/api/v1/runs')[0]?.body).toMatchObject(DEFAULT_RUN_BODY),
+    )
+  })
+
+  it('本地 YAML 一次多选：完整文件名作订阅名，可移除，超限文件本地拦截', async () => {
+    const api = await openFirstRun(routes({ nodes: [] }))
+    fireEvent.click(within(guide()).getByRole('tab', { name: '本地 YAML' }))
+
+    const yaml = 'proxies:\n  - name: "香港-01"\n    type: ss\n    server: hk.example.com\n    port: 8388\n'
+    const files = [
+      new File([yaml], 'clash-main.yaml', { type: 'text/yaml' }),
+      new File(['ss://YWVzLTI1Ni1nY206cHc@jp.example.com:443#JP'], 'backup.list.yml'),
+      new File([new Uint8Array(4 * 1024 * 1024 + 1)], 'too-big.yaml'),
+    ]
+    fireEvent.change(within(guide()).getByLabelText('选择本地订阅文件'), { target: { files } })
+
+    await waitFor(() => expect(within(guide()).queryByTestId('guide-file-reading')).toBeNull())
+    const rows = within(guide()).getAllByTestId('guide-file-row')
+    expect(rows.map((row) => row.querySelector('.app-guide-file__name')?.textContent)).toEqual([
+      'clash-main.yaml',
+      'backup.list.yml',
+      'too-big.yaml',
+    ])
+    expect(within(rows[2] as HTMLElement).getByTestId('guide-item-failure').textContent).toContain(
+      '文件超过 4 MiB 上限',
+    )
+
+    fireEvent.click(nextButton())
+    expect((await within(guide()).findByTestId('guide-import-notice')).textContent).toContain(
+      '请先移除这些文件',
+    )
+    expect(calls(api, 'POST', '/api/v1/subscriptions')).toHaveLength(0)
+
+    fireEvent.click(within(guide()).getByRole('button', { name: '移除 too-big.yaml' }))
+    fireEvent.click(nextButton())
+    await screen.findByTestId('guide-step-2')
+    const posts = calls(api, 'POST', '/api/v1/subscriptions').map((call) => call.body as ImportSubscriptionRequest)
+    expect(posts.map((body) => [body.kind, body.name])).toEqual([
+      ['file', 'clash-main.yaml'],
+      ['file', 'backup.list.yml'],
+    ])
+    expect(posts[0]?.content).toContain('proxies:')
+    expect(posts[0]?.clientRequestId).toMatch(/^[0-9a-f-]{36}$/i)
+    expect(posts[1]?.clientRequestId).toMatch(/^[0-9a-f-]{36}$/i)
+    expect(posts[0]?.clientRequestId).not.toBe(posts[1]?.clientRequestId)
+  })
+
+  it('粘贴内容按既有格式提交，不带名称字段', async () => {
+    const api = await openFirstRun(routes({ nodes: [] }))
+    fireEvent.click(within(guide()).getByRole('tab', { name: '粘贴内容' }))
+    fireEvent.change(within(guide()).getByLabelText('订阅内容'), {
+      target: { value: 'trojan://pw@jp.example.com:443#JP' },
+    })
+    fireEvent.click(nextButton())
+
+    await screen.findByTestId('guide-step-2')
+    expect(calls(api, 'POST', '/api/v1/subscriptions')[0]?.body).toEqual({
+      kind: 'paste',
+      content: 'trojan://pw@jp.example.com:443#JP',
+      clientRequestId: expect.any(String),
+    })
+  })
+
+  it('已有节点且当前方式没有新输入：下一步直接用已有节点检查', async () => {
+    const api = await openFirstRun(routes({ nodes: NODES }))
+
+    expect((await within(guide()).findByTestId('guide-existing-nodes')).textContent).toContain(
+      '本机已有 2 个节点',
+    )
+    fireEvent.click(nextButton())
+
+    await screen.findByTestId('guide-step-2')
+    expect(calls(api, 'POST', '/api/v1/subscriptions')).toHaveLength(0)
+    await waitFor(() =>
+      expect(calls(api, 'POST', '/api/v1/runs')[0]?.body).toMatchObject(DEFAULT_RUN_BODY),
+    )
+  })
+
+  it('没有节点也没有输入：如实提示，不发起检查', async () => {
+    const api = await openFirstRun(routes({ nodes: [] }))
+    fireEvent.click(nextButton())
+
+    expect((await within(guide()).findByTestId('guide-import-notice')).textContent).toContain(
+      '请先填写至少一条订阅链接',
+    )
+    expect(screen.getByTestId('guide-step-1')).toBeTruthy()
+    expect(calls(api, 'POST', '/api/v1/runs')).toHaveLength(0)
+  })
+
+  it('导入成功后先刷新节点目录，再发起检查', async () => {
+    let imported = false
+    const api = await openFirstRun(
+      routes({
+        nodes: () => (imported ? NODES : []),
+        importResponder: (request) => {
+          imported = true
+          return importOk(request.body as ImportSubscriptionRequest)
+        },
+      }),
+    )
+
+    setUrl(1, 'https://a.example.com/sub')
+    fireEvent.click(nextButton())
+    await waitFor(() => expect(calls(api, 'POST', '/api/v1/runs')).toHaveLength(1))
+
+    const indexOf = (predicate: (call: MockRequest) => boolean) => api.calls.findIndex(predicate)
+    const lastIndexOf = (predicate: (call: MockRequest) => boolean) =>
+      api.calls.length - 1 - [...api.calls].reverse().findIndex(predicate)
+    const importAt = indexOf((call) => call.method === 'POST' && call.url.pathname === '/api/v1/subscriptions')
+    const runAt = indexOf((call) => call.method === 'POST' && call.url.pathname === '/api/v1/runs')
+    const nodesBeforeRun = lastIndexOf(
+      (call) =>
+        call.method === 'GET' &&
+        call.url.pathname === '/api/v1/nodes' &&
+        api.calls.indexOf(call) < runAt,
+    )
+    expect(nodesBeforeRun).toBeGreaterThan(importAt)
+    expect(nodesBeforeRun).toBeLessThan(runAt)
+  })
+})
+
+describe('回归：批次执行期间锁定输入、删除与切换（review 1）', () => {
+  it('提交的是批次开始时的地址；执行中编辑、删除、添加与切换方式都被拒绝', async () => {
+    const gate = deferred<void>()
+    let first = true
+    const api = await openFirstRun(
+      routes({
+        nodes: [],
+        importResponder: async (request) => {
+          if (first) {
+            first = false
+            await gate.promise
+          }
+          return importOk(request.body as ImportSubscriptionRequest)
+        },
+      }),
+    )
+
+    fireEvent.click(within(guide()).getByRole('button', { name: '添加链接' }))
+    setUrl(1, 'https://a.example.com/sub')
+    setUrl(2, 'https://b.example.com/original')
+    fireEvent.click(nextButton())
+
+    expect((await within(guide()).findByTestId('guide-import-progress')).textContent).toContain(
+      '第 1 / 2 项',
+    )
+    // 执行中：输入只读、删除与添加禁用、其他方式标签禁用
+    expect(urlInput(1).readOnly).toBe(true)
+    expect(urlInput(2).readOnly).toBe(true)
+    expect(
+      (within(guide()).getByRole('button', { name: '删除第 2 条链接' }) as HTMLButtonElement).disabled,
+    ).toBe(true)
+    expect(
+      (within(guide()).getByRole('button', { name: '添加链接' }) as HTMLButtonElement).disabled,
+    ).toBe(true)
+    const pasteTab = within(guide()).getByRole('tab', { name: '粘贴内容' })
+    expect(pasteTab.getAttribute('aria-disabled')).toBe('true')
+
+    // 即使有事件漏进来，处理函数也拒绝：值不变、方式不变
+    setUrl(2, 'https://b.example.com/edited-during-batch')
+    fireEvent.click(pasteTab)
+    expect(urlInput(2).value).toBe('https://b.example.com/original')
+    expect(within(guide()).getByRole('tab', { name: '订阅链接' }).getAttribute('aria-selected')).toBe(
+      'true',
+    )
+
+    gate.resolve()
+    await screen.findByTestId('guide-step-2')
+    expect(calls(api, 'POST', '/api/v1/subscriptions').map((call) => call.body)).toEqual([
+      { kind: 'url', url: 'https://a.example.com/sub', clientRequestId: expect.any(String) },
+      { kind: 'url', url: 'https://b.example.com/original', clientRequestId: expect.any(String) },
+    ])
+  })
+})
+
+describe('回归：多文件读取期间不能继续（review 2）', () => {
+  it('读取中显示状态并禁用下一步；已有节点也不会提前开跑，读完后整批提交', async () => {
+    const readA = deferred<string>()
+    const readB = deferred<string>()
+    const api = await openFirstRun(routes({ nodes: NODES }))
+    fireEvent.click(within(guide()).getByRole('tab', { name: '本地 YAML' }))
+
+    const fileA = new File(['placeholder'], 'a.yaml')
+    const fileB = new File(['placeholder'], 'b.yaml')
+    Object.defineProperty(fileA, 'text', { value: () => readA.promise })
+    Object.defineProperty(fileB, 'text', { value: () => readB.promise })
+    fireEvent.change(within(guide()).getByLabelText('选择本地订阅文件'), {
+      target: { files: [fileA, fileB] },
+    })
+
+    // 选中即入列表，标记读取中；整页显示读取状态，「下一步」禁用
+    expect(await within(guide()).findAllByTestId('guide-file-reading-item')).toHaveLength(2)
+    expect(within(guide()).getByTestId('guide-file-reading')).toBeTruthy()
+    expect(nextButton().disabled).toBe(true)
+    fireEvent.click(nextButton())
+    // 切到其他方式也不能绕过读取闸门
+    fireEvent.click(within(guide()).getByRole('tab', { name: '订阅链接' }))
+    expect(nextButton().disabled).toBe(true)
+    fireEvent.click(nextButton())
+    fireEvent.click(within(guide()).getByRole('tab', { name: '本地 YAML' }))
+    expect(calls(api, 'POST', '/api/v1/runs')).toHaveLength(0)
+    expect(calls(api, 'POST', '/api/v1/subscriptions')).toHaveLength(0)
+
+    readA.resolve('proxies:\n  - name: a\n')
+    expect(nextButton().disabled).toBe(true)
+    readB.resolve('proxies:\n  - name: b\n')
+    await waitFor(() => expect(nextButton().disabled).toBe(false))
+    expect(within(guide()).queryByTestId('guide-file-reading')).toBeNull()
+
+    fireEvent.click(nextButton())
+    await screen.findByTestId('guide-step-2')
+    expect(
+      calls(api, 'POST', '/api/v1/subscriptions').map((call) => (call.body as ImportSubscriptionRequest).name),
+    ).toEqual(['a.yaml', 'b.yaml'])
+    await waitFor(() => expect(calls(api, 'POST', '/api/v1/runs')).toHaveLength(1))
+  })
+})
+
+/** 已有节点、直接点「下一步」进入检查：多数检查用例从这里起步。 */
+async function startCheckFromExistingNodes(list: MockRoute[], meta = m2Meta()) {
+  const api = await openFirstRun(list, meta)
+  await within(guide()).findByTestId('guide-existing-nodes')
+  fireEvent.click(nextButton())
+  await screen.findByTestId('guide-step-2')
+  return api
+}
+
+function streamRecorder() {
+  const streams: ControlledStream[] = []
+  return {
+    streams,
+    respond: () => {
+      const { stream, response } = controlledStream()
+      streams.push(stream)
+      return response
+    },
+  }
+}
+
+describe('检查：自动发起默认检查，只认真实 done', () => {
+  it('事件流回报前只显示加载与状态文案，回报后显示实际已完成和总数', async () => {
+    const recorder = streamRecorder()
+    const api = await startCheckFromExistingNodes(
+      routes({ createRun: () => json(runningJob({ total: 3 }), 202), events: recorder.respond }),
+    )
 
     await waitFor(() =>
-      expect(
-        api.calls.some(
-          (call) =>
-            call.method === 'POST' &&
-            call.url.pathname === '/api/v1/runs/run_guide_1/cancel',
-        ),
-      ).toBe(true),
+      expect(calls(api, 'POST', '/api/v1/runs')[0]?.body).toMatchObject(DEFAULT_RUN_BODY),
     )
-
-    // 关键：仍然留在第 2 步，不伪装成第 3 步「完成」
-    expect(screen.getByTestId('guide-step-2')).toBeTruthy()
-    expect(screen.queryByTestId('guide-step-3')).toBeNull()
-    const aborted = await screen.findByTestId('guide-aborted')
-    expect(aborted.textContent).toContain('检查已中止')
-    expect(aborted.textContent).toContain('已完成的节点结果会保留，不会当成全部结论')
-    // 实际分母：已完成 2 / 共 5，通过率分母为实际完成的 2 个节点
-    expect(aborted.textContent).toContain('已完成 2 / 共 5 个节点')
-    expect(aborted.textContent).toContain('正常 1 / 已完成 2')
-    expect(aborted.textContent).toContain('50%')
-    expect(aborted.textContent).toContain('实际完成的 2 个节点')
-    // 报告来源不丢：本次运行编号仍是 run_guide_1
-    expect(aborted.textContent).toContain('run_guide_1')
-    // 已完成节点结果保留
-    expect(aborted.textContent).toContain('香港-01')
-    expect(aborted.textContent).toContain('日本-02')
-
-    // 重新发起：新建一次运行，回到检查中视图
-    fireEvent.click(within(aborted).getByRole('button', { name: '重新发起' }))
-    await screen.findByTestId('guide-check-running')
-    const created = api.calls.filter(
-      (call) => call.method === 'POST' && call.url.pathname === '/api/v1/runs',
+    expect(within(guide()).getByRole('heading', { name: '正在检查节点' })).toBeTruthy()
+    expect(guide().querySelector('.ant-spin')).toBeTruthy()
+    await waitFor(() =>
+      expect(within(guide()).getByTestId('guide-check-status').textContent).toContain('正在等待进度回报'),
     )
-    expect(created).toHaveLength(2)
-    expect(screen.queryByTestId('guide-aborted')).toBeNull()
+    // 创建快照里的 total 不冒充进度：事件流回报之前不显示数字
+    expect(within(guide()).queryByTestId('guide-check-count')).toBeNull()
+
+    await waitFor(() => expect(recorder.streams).toHaveLength(1))
+    recorder.streams[0]?.push({
+      id: 1,
+      type: 'progress',
+      job: runningJob({ total: 3, completed: 1, results: [OK_RESULT] }),
+    })
+    expect((await within(guide()).findByTestId('guide-check-count')).textContent).toContain(
+      '已完成 1 / 共 3 个节点',
+    )
   })
 
-  it('第 3 步展示候选门槛与 Top 3（来自真实推荐报告）', async () => {
-    await startGuideCheck(routes(), m4Meta({ counts: { subscriptions: 1, nodes: 2, runs: 0 } }))
+  it('finished 但状态为 failed：留在检查页，可重连引擎、重试或返回导入', async () => {
+    const failed = { ...terminalJob('failed', [OK_RESULT]), error: '内核进程异常退出（合成）' }
+    const api = await startCheckFromExistingNodes(
+      routes({
+        events: () =>
+          sseBody([
+            { id: 1, type: 'started', job: runningJob() },
+            { id: 2, type: 'finished', job: failed },
+          ]),
+      }),
+    )
+
+    const panel = await within(guide()).findByTestId('guide-check-failed')
+    expect(panel.textContent).toContain('引擎报告检查失败：内核进程异常退出（合成）')
+    expect(panel.textContent).toContain('已完成 1 / 共 2 个节点')
+    expect(screen.queryByTestId('guide-step-3')).toBeNull()
+    for (const name of ['返回导入', '重新连接引擎', '重试检查']) {
+      expect(within(guide()).getByRole('button', { name })).toBeTruthy()
+    }
+    fireEvent.click(within(guide()).getByRole('button', { name: '重试检查' }))
+    await waitFor(() => expect(calls(api, 'POST', '/api/v1/runs')).toHaveLength(2))
+  })
+
+  it('发起失败（引擎拒绝）：留在检查页，可重试', async () => {
+    let first = true
+    const api = await startCheckFromExistingNodes(
+      routes({
+        createRun: () => {
+          if (first) {
+            first = false
+            return apiError(503, 'RUNS_UNAVAILABLE', '检查队列未就绪（合成）')
+          }
+          return json(runningJob(), 202)
+        },
+      }),
+    )
+
+    const panel = await within(guide()).findByTestId('guide-check-start-failed')
+    expect(panel.textContent).toContain('检查队列未就绪（合成）')
+    fireEvent.click(within(guide()).getByRole('button', { name: '重试检查' }))
+    await screen.findByTestId('guide-step-3')
+    expect(calls(api, 'POST', '/api/v1/runs')).toHaveLength(2)
+  })
+
+  it('创建请求超时后重试复用幂等键，服务端可返回已受理的原任务', async () => {
+    let firstRequest = true
+    const api = await startCheckFromExistingNodes(
+      routes({
+        createRun: () => {
+          if (firstRequest) {
+            firstRequest = false
+            throw new ApiTimeoutError('/api/v1/runs', 12_000)
+          }
+          return json(runningJob(), 202)
+        },
+      }),
+    )
+
+    const panel = await within(guide()).findByTestId('guide-check-start-unknown')
+    expect(panel.textContent).toContain('同一个请求编号')
+    expect(within(guide()).queryByRole('button', { name: '返回导入' })).toBeNull()
+
+    const firstBody = calls(api, 'POST', '/api/v1/runs')[0]?.body as
+      | (typeof DEFAULT_RUN_BODY & { clientRequestId?: string })
+      | undefined
+    expect(firstBody?.clientRequestId).toMatch(/^[0-9a-f-]{36}$/i)
+
+    fireEvent.click(within(guide()).getByRole('button', { name: '重新连接并确认检查' }))
+    await waitFor(() => expect(calls(api, 'POST', '/api/v1/runs')).toHaveLength(2))
+    const retryBody = calls(api, 'POST', '/api/v1/runs')[1]?.body as
+      | (typeof DEFAULT_RUN_BODY & { clientRequestId?: string })
+      | undefined
+    expect(retryBody?.clientRequestId).toBe(firstBody?.clientRequestId)
+  })
+
+  it.each(['连接断开', '响应体不完整'])('创建请求%s时保留请求编号并恢复原任务', async (failure) => {
+    let firstRequest = true
+    const api = await startCheckFromExistingNodes(
+      routes({
+        createRun: () => {
+          if (firstRequest) {
+            firstRequest = false
+            if (failure === '连接断开') throw new TypeError('Failed to fetch')
+            return new Response('{', { status: 202, headers: { 'Content-Type': 'application/json' } })
+          }
+          return json(runningJob(), 202)
+        },
+      }),
+    )
+
+    const panel = await within(guide()).findByTestId('guide-check-start-unknown')
+    expect(panel.textContent).toContain('无法确认')
+    expect(within(guide()).queryByRole('button', { name: '返回导入' })).toBeNull()
+    const firstBody = calls(api, 'POST', '/api/v1/runs')[0]?.body as { clientRequestId: string }
+    fireEvent.click(within(guide()).getByRole('button', { name: '重新连接并确认检查' }))
+    await waitFor(() => expect(calls(api, 'POST', '/api/v1/runs')).toHaveLength(2))
+    const retryBody = calls(api, 'POST', '/api/v1/runs')[1]?.body as { clientRequestId: string }
+    expect(retryBody.clientRequestId).toBe(firstBody.clientRequestId)
+  })
+})
+
+describe('中止：保留确认，取消竞态以引擎终态为准', () => {
+  it('确认后等事件流的 canceled 才显示已中止；返回导入时各方式草稿仍在', async () => {
+    const recorder = streamRecorder()
+    const api = await openFirstRun(
+      routes({
+        events: recorder.respond,
+        // 取消已受理，任务还在收尾：响应里仍是 running
+        cancel: () => json(runningJob({ completed: 1, results: [OK_RESULT] }), 202),
+      }),
+    )
+    // 粘贴方式留一份草稿，再回到链接方式（空）用已有节点开跑
+    fireEvent.click(within(guide()).getByRole('tab', { name: '粘贴内容' }))
+    fireEvent.change(within(guide()).getByLabelText('订阅内容'), { target: { value: 'ss://kept-draft' } })
+    fireEvent.click(within(guide()).getByRole('tab', { name: '订阅链接' }))
+    await within(guide()).findByTestId('guide-existing-nodes')
+    fireEvent.click(nextButton())
+    await screen.findByTestId('guide-step-2')
+    await waitFor(() => expect(recorder.streams).toHaveLength(1))
+    recorder.streams[0]?.push({ id: 1, type: 'started', job: runningJob() })
+
+    fireEvent.click(await within(guide()).findByRole('button', { name: '中止检查' }))
+    const confirm = await screen.findByTestId('guide-cancel-confirm')
+    expect(confirm.textContent).toContain('本次运行不可续跑')
+    fireEvent.click(within(confirm).getByRole('button', { name: /确认中止/ }))
+    await waitFor(() => expect(calls(api, 'POST', '/api/v1/runs/run_guide_1/cancel')).toHaveLength(1))
+
+    // 受理不等于终态：不提前说「已中止」
+    expect(await within(guide()).findByRole('heading', { name: '正在中止检查' })).toBeTruthy()
+    expect(within(guide()).queryByTestId('guide-check-canceled')).toBeNull()
+
+    recorder.streams[0]?.push({ id: 2, type: 'finished', job: terminalJob('canceled', [OK_RESULT]) })
+    const panel = await within(guide()).findByTestId('guide-check-canceled')
+    expect(panel.textContent).toContain('已完成 1 / 共 2 个节点')
+    expect(screen.queryByTestId('guide-step-3')).toBeNull()
+
+    fireEvent.click(within(guide()).getByRole('button', { name: '返回导入' }))
+    await screen.findByTestId('guide-step-1')
+    fireEvent.click(within(guide()).getByRole('tab', { name: '粘贴内容' }))
+    expect((within(guide()).getByLabelText('订阅内容') as HTMLTextAreaElement).value).toBe(
+      'ss://kept-draft',
+    )
+  })
+
+  it('取消与完成撞车：取消受理后事件流回报 done → 如实进入系统页', async () => {
+    const recorder = streamRecorder()
+    await startCheckFromExistingNodes(
+      routes({ events: recorder.respond, cancel: () => json(runningJob(), 202) }),
+    )
+    await waitFor(() => expect(recorder.streams).toHaveLength(1))
+    recorder.streams[0]?.push({ id: 1, type: 'started', job: runningJob() })
+    fireEvent.click(await within(guide()).findByRole('button', { name: '中止检查' }))
+    fireEvent.click(
+      within(await screen.findByTestId('guide-cancel-confirm')).getByRole('button', { name: /确认中止/ }),
+    )
+    await within(guide()).findByRole('heading', { name: '正在中止检查' })
+
+    recorder.streams[0]?.push({ id: 2, type: 'finished', job: DONE_JOB })
+    await screen.findByTestId('guide-step-3')
+    expect(within(guide()).getByRole('heading', { name: '检查已完成' })).toBeTruthy()
+  })
+
+  it('取消回 409（任务已经结束）：读取引擎记录的终态，done 则进入系统页', async () => {
+    const recorder = streamRecorder()
+    const api = await startCheckFromExistingNodes(
+      routes({
+        events: recorder.respond,
+        cancel: () => apiError(409, 'NOT_RUNNING', 'check: 任务 run_guide_1 已结束（done）'),
+        getRun: () => json(DONE_JOB),
+      }),
+    )
+    await waitFor(() => expect(recorder.streams).toHaveLength(1))
+    recorder.streams[0]?.push({ id: 1, type: 'started', job: runningJob() })
+    fireEvent.click(await within(guide()).findByRole('button', { name: '中止检查' }))
+    fireEvent.click(
+      within(await screen.findByTestId('guide-cancel-confirm')).getByRole('button', { name: /确认中止/ }),
+    )
 
     await screen.findByTestId('guide-step-3')
-    const top3 = await screen.findByTestId('guide-top3')
-    expect(top3.textContent).toContain('Top 3')
-    expect(top3.textContent).toContain('纯净度 ≥ 70')
-    expect(top3.textContent).toContain('速度 ≥ 2 Mbps')
-    expect(top3.textContent).toContain('延迟 ≤ 300ms')
-    expect(within(top3).getByText('香港-01')).toBeTruthy()
-    expect(within(top3).queryByText('日本-02')).toBeNull()
+    expect(calls(api, 'GET', '/api/v1/runs/run_guide_1')).toHaveLength(1)
   })
 
-  it('候选多于 3 个时只列前 3，并注明其余在推荐页完整列表', async () => {
-    await startGuideCheck(
-      routes({ recommendations: fourEligiblePayload() }),
+  it('Esc 只关闭中止确认，不跳过引导，也不取消任务', async () => {
+    const recorder = streamRecorder()
+    const api = await startCheckFromExistingNodes(routes({ events: recorder.respond }))
+    await waitFor(() => expect(recorder.streams).toHaveLength(1))
+    recorder.streams[0]?.push({ id: 1, type: 'started', job: runningJob() })
+    fireEvent.click(await within(guide()).findByRole('button', { name: '中止检查' }))
+    await screen.findByTestId('guide-cancel-confirm')
+
+    fireEvent.keyDown(window, { key: 'Escape' })
+    await waitFor(() => expect(screen.queryByTestId('guide-cancel-confirm')).toBeNull())
+    expect(screen.getByTestId('guide-step-2')).toBeTruthy()
+    expect(calls(api, 'POST', /\/cancel$/)).toHaveLength(0)
+  })
+})
+
+describe('回归：断流后不丢 runId、不重复发起（review 3）', () => {
+  it('断流时不给返回导入 / 重试；重新连接恢复同一个任务直到真实 done', async () => {
+    let eventCalls = 0
+    const api = await startCheckFromExistingNodes(
+      routes({
+        events: () => {
+          eventCalls += 1
+          return eventCalls === 1
+            ? apiError(500, 'INTERNAL', '合成断流')
+            : sseBody([{ id: 3, type: 'finished', job: DONE_JOB }])
+        },
+        getRun: () => json(runningJob({ completed: 1, results: [OK_RESULT] })),
+      }),
+    )
+
+    await within(guide()).findByTestId('guide-check-lost')
+    expect(within(guide()).getByRole('heading', { name: '检查进度连接中断' })).toBeTruthy()
+    // 任务可能还在跑：不能丢掉 runId 另起一次
+    expect(within(guide()).queryByRole('button', { name: '返回导入' })).toBeNull()
+    expect(within(guide()).queryByRole('button', { name: /重试检查|重新检查/ })).toBeNull()
+    expect(within(guide()).getByRole('button', { name: '中止检查' })).toBeTruthy()
+
+    fireEvent.click(within(guide()).getByRole('button', { name: /重新连接引擎/ }))
+    await screen.findByTestId('guide-step-3')
+    expect(calls(api, 'POST', '/api/v1/runs')).toHaveLength(1)
+    expect(calls(api, 'GET', '/api/v1/runs/run_guide_1')).toHaveLength(1)
+    expect(eventCalls).toBe(2)
+  })
+
+  it('断流时仍可中止同一个任务：取消受理后重新订阅，等到 canceled 终态才放开返回导入', async () => {
+    let eventCalls = 0
+    const api = await startCheckFromExistingNodes(
+      routes({
+        events: () => {
+          eventCalls += 1
+          return eventCalls === 1
+            ? apiError(500, 'INTERNAL', '合成断流')
+            : sseBody([{ id: 4, type: 'finished', job: terminalJob('canceled', [OK_RESULT]) }])
+        },
+        cancel: () => json(runningJob({ completed: 1, results: [OK_RESULT] }), 202),
+      }),
+    )
+
+    await within(guide()).findByTestId('guide-check-lost')
+    fireEvent.click(within(guide()).getByRole('button', { name: '中止检查' }))
+    fireEvent.click(
+      within(await screen.findByTestId('guide-cancel-confirm')).getByRole('button', { name: /确认中止/ }),
+    )
+
+    await within(guide()).findByTestId('guide-check-canceled')
+    expect(calls(api, 'POST', '/api/v1/runs/run_guide_1/cancel')).toHaveLength(1)
+    expect(eventCalls).toBe(2)
+    expect(calls(api, 'POST', '/api/v1/runs')).toHaveLength(1)
+    expect(within(guide()).getByRole('button', { name: '返回导入' })).toBeTruthy()
+  })
+})
+
+describe('系统：检查已完成与进入系统', () => {
+  it('展示节点摘要与本次推荐；步骤显示已完成；进入系统 → 概览并记住已完成', async () => {
+    await startCheckFromExistingNodes(routes(), m4Meta({ counts: { subscriptions: 1, nodes: 2, runs: 0 } }))
+
+    await screen.findByTestId('guide-step-3')
+    expect(within(guide()).getByRole('heading', { name: '检查已完成' })).toBeTruthy()
+    expect(screen.getByTestId('guide-summary-total').textContent).toContain('本次检查了 2 个节点')
+    expect(screen.getByTestId('guide-summary').textContent).toBe('正常1受限0拦截0无法判定1')
+    expect(
+      await screen.findByText('按当前门槛可推荐 1 个节点，进入系统后在「推荐」页查看。'),
+    ).toBeTruthy()
+
+    const steps = within(guide()).getByRole('group', { name: '首检步骤' })
+    expect(steps.querySelectorAll('.ant-steps-item-finish')).toHaveLength(2)
+    expect(steps.querySelectorAll('.ant-steps-item-finish .anticon-check')).toHaveLength(2)
+    expect(steps.querySelectorAll('.ant-steps-item')[2]?.getAttribute('aria-current')).toBe('step')
+
+    fireEvent.click(within(guide()).getByRole('button', { name: '进入系统' }))
+    await waitFor(() => expect(screen.queryByTestId('first-run-guide')).toBeNull())
+    expect(window.localStorage.getItem('ipcheck.guide.state')).toBe('completed')
+    expect(await screen.findByText(/打开应用先看全局/)).toBeTruthy()
+    expect(document.querySelector('.app-body')?.hasAttribute('inert')).toBe(false)
+  })
+
+  it('零候选也能进入系统', async () => {
+    await startCheckFromExistingNodes(
+      routes({ recommendations: recommendationsPayload('run_guide_1', false) }),
       m4Meta({ counts: { subscriptions: 1, nodes: 2, runs: 0 } }),
     )
+    expect(await screen.findByText(/当前门槛下暂无可推荐节点/)).toBeTruthy()
+    fireEvent.click(within(guide()).getByRole('button', { name: '进入系统' }))
+    await waitFor(() => expect(screen.queryByTestId('first-run-guide')).toBeNull())
+    expect(window.localStorage.getItem('ipcheck.guide.state')).toBe('completed')
+  })
 
-    const top3 = await screen.findByTestId('guide-top3')
-    expect(within(top3).getAllByRole('listitem')).toHaveLength(3)
-    expect(top3.textContent).toContain('其余 1 个在推荐页完整列表')
-    expect(within(top3).queryByText('候选-04')).toBeNull()
+  it('推荐能力不可用也能进入系统', async () => {
+    await startCheckFromExistingNodes(routes(), m2Meta())
+    await screen.findByTestId('guide-step-3')
+    expect(screen.getByTestId('guide-recommend-line').textContent).toBe(
+      '推荐结论暂不可用，不影响进入系统。',
+    )
+    fireEvent.click(within(guide()).getByRole('button', { name: '进入系统' }))
+    await waitFor(() => expect(screen.queryByTestId('first-run-guide')).toBeNull())
+    expect(window.localStorage.getItem('ipcheck.guide.state')).toBe('completed')
   })
 })
 
-describe('第 2 步：范围、检查项、测速档与动态预估', () => {
-  it('默认全部可用节点按 49 个节点口径预估 2–3 分钟、0 MB', async () => {
-    await openStep2(routes({ nodes: SCOPE_NODES, subscriptions: [TEST_SUBSCRIPTION, SUBSCRIPTION_2] }))
+describe('关闭窗口与重启', () => {
+  it('关闭窗口走受信退出桥接（不只关窗口）；首检保持未完成，重启后仍自动打开', async () => {
+    const bridge = installBridge()
+    mockApi(routes({ nodes: [] }), m2Meta())
+    clearGuideState()
+    const first = renderRoute('/overview')
+    await screen.findByTestId('first-run-guide')
 
-    expect(screen.getByTestId('guide-scope-summary').textContent).toContain('共 49 个节点')
-    const estimate = screen.getByTestId('guide-estimate')
-    expect(estimate.textContent).toContain('预计 2–3 分钟')
-    expect(estimate.textContent).toContain('约 0 MB')
-    expect(screen.getByText(/测速未勾选 · 不产生下载流量/)).toBeTruthy()
-    // 范围与检查项都是 PRD 指定的控件
-    const scope = screen.getByRole('radiogroup', { name: '检查范围' })
-    expect(within(scope).getByRole('radio', { name: '全部可用节点' })).toBeTruthy()
-    expect(within(scope).getByRole('radio', { name: '按订阅' })).toBeTruthy()
-    expect(within(scope).getByRole('radio', { name: '按地区' })).toBeTruthy()
-    expect(screen.getByRole('checkbox', { name: 'AI 服务' })).toBeTruthy()
-    expect(screen.getByRole('checkbox', { name: '流媒体' })).toBeTruthy()
-    expect(screen.getByRole('checkbox', { name: '纯净度' })).toBeTruthy()
+    fireEvent.click(within(guide()).getByRole('button', { name: '关闭窗口' }))
+    await waitFor(() => expect(bridge.quitApp).toHaveBeenCalledTimes(1))
+    expect(bridge.windowControl).not.toHaveBeenCalled()
+    expect(window.localStorage.getItem('ipcheck.guide.state')).toBeNull()
+
+    // 模拟重启：卸载整棵树，用同一份本机偏好重新启动
+    first.unmount()
+    renderRoute('/overview')
+    expect(await screen.findByTestId('first-run-guide')).toBeTruthy()
+    expect(screen.getByRole('heading', { name: '开始前导入节点' })).toBeTruthy()
   })
 
-  it('勾选测速后出现 10/25/50 MB 三档，时长与流量随档位实时重算', async () => {
-    await openStep2(routes({ nodes: SCOPE_NODES, subscriptions: [TEST_SUBSCRIPTION, SUBSCRIPTION_2] }))
+  it('旧版 preload 没有退出桥接：如实提示，不假装已经退出', async () => {
+    const bridge = installBridge()
+    window.ipcheck = { ...bridge, quitApp: undefined }
+    mockApi(routes({ nodes: [] }), m2Meta())
+    clearGuideState()
+    renderRoute('/overview')
+    await screen.findByTestId('first-run-guide')
 
-    fireEvent.click(screen.getByRole('checkbox', { name: '测速' }))
-    const volume = await screen.findByRole('radiogroup', { name: '单节点下载量' })
-    expect(within(volume).getByRole('radio', { name: '10 MB' })).toBeTruthy()
-    expect(within(volume).getByRole('radio', { name: '25 MB' })).toBeTruthy()
-    expect(within(volume).getByRole('radio', { name: '50 MB' })).toBeTruthy()
-
-    let estimate = screen.getByTestId('guide-estimate')
-    // 含测速的 PRD 基准是 49 个节点 4–6 分钟；流量 = 49 × 10 MB
-    expect(estimate.textContent).toContain('预计 4–6 分钟')
-    expect(estimate.textContent).toContain('约 490 MB')
-    expect(screen.getByText(/按 49 个节点 × 10 MB 计/)).toBeTruthy()
-
-    fireEvent.click(within(volume).getByRole('radio', { name: '25 MB' }))
-    estimate = screen.getByTestId('guide-estimate')
-    expect(estimate.textContent).toContain('约 1.2 GB')
-
-    fireEvent.click(within(volume).getByRole('radio', { name: '50 MB' }))
-    estimate = screen.getByTestId('guide-estimate')
-    expect(estimate.textContent).toContain('约 2.4 GB')
-  })
-
-  it('按订阅切换真实订阅后节点数与预估同步变化，并按 scope 发起', async () => {
-    const api = await openStep2(
-      routes({ nodes: SCOPE_NODES, subscriptions: [TEST_SUBSCRIPTION, SUBSCRIPTION_2] }),
+    fireEvent.click(within(guide()).getByRole('button', { name: '关闭窗口' }))
+    expect((await within(guide()).findByTestId('guide-quit-error')).textContent).toContain(
+      '无法退出应用',
     )
-
-    fireEvent.click(screen.getByRole('radio', { name: '按订阅' }))
-    const select = (await screen.findByLabelText('选择订阅')) as HTMLSelectElement
-    // 默认第一个订阅：30 个节点
-    expect(select.value).toBe(TEST_SUBSCRIPTION.id)
-    expect(screen.getByTestId('guide-scope-summary').textContent).toContain('共 30 个节点')
-    expect(screen.getByTestId('guide-estimate').textContent).toContain('预计 2–3 分钟')
-
-    fireEvent.change(select, { target: { value: SUBSCRIPTION_2.id } })
-    expect(screen.getByTestId('guide-scope-summary').textContent).toContain('共 19 个节点')
-
-    fireEvent.click(screen.getByRole('button', { name: /开始检查/ }))
-    await waitFor(() => {
-      const created = api.calls.find(
-        (call) => call.method === 'POST' && call.url.pathname === '/api/v1/runs',
-      )
-      expect(created?.body).toMatchObject({
-        scope: { kind: 'subscription', subscriptionId: SUBSCRIPTION_2.id },
-      })
-    })
-  })
-
-  it('按地区多选真实地区后节点数变化，并发起 region scope（含测速档位）', async () => {
-    const api = await openStep2(
-      routes({ nodes: SCOPE_NODES, subscriptions: [TEST_SUBSCRIPTION, SUBSCRIPTION_2] }),
-    )
-
-    fireEvent.click(screen.getByRole('radio', { name: '按地区' }))
-    const regions = await screen.findByRole('group', { name: '选择地区' })
-    // 地区来自真实节点；数量随节点集合计算
-    const hk = within(regions).getByRole('checkbox', { name: /HK/ })
-    const jp = within(regions).getByRole('checkbox', { name: /JP/ })
-    expect(hk).toBeTruthy()
-    expect(jp).toBeTruthy()
-
-    fireEvent.click(jp)
-    expect(screen.getByTestId('guide-scope-summary').textContent).toContain('共 19 个节点')
-
-    fireEvent.click(screen.getByRole('checkbox', { name: '测速' }))
-    fireEvent.click(within(screen.getByRole('radiogroup', { name: '单节点下载量' })).getByRole('radio', { name: '25 MB' }))
-
-    fireEvent.click(screen.getByRole('button', { name: /开始检查/ }))
-    await waitFor(() => {
-      const created = api.calls.find(
-        (call) => call.method === 'POST' && call.url.pathname === '/api/v1/runs',
-      )
-      expect(created?.body).toEqual({
-        scope: { kind: 'region', regions: ['JP'] },
-        speedTest: true,
-        checkItems: ['ai', 'streaming', 'purity', 'speed'],
-        speedVolumeMB: 25,
-        runMode: 'incremental',
-      })
-    })
-  })
-
-  it('200+ 节点的预览列表有界滚动且可键盘聚焦，不撑破向导', async () => {
-    await openStep2(routes({ nodes: MANY_NODES }))
-
-    expect(screen.getByTestId('guide-scope-summary').textContent).toContain('共 220 个节点')
-    const list = screen.getByRole('list', { name: '本次范围节点预览' })
-    expect(within(list).getAllByRole('listitem')).toHaveLength(220)
-    expect(list.getAttribute('tabindex')).toBe('0')
-    expect(list.style.overflowY).toBe('auto')
-    expect(list.style.maxHeight).not.toBe('')
-    // 向导卡本身仍是有界容器（class 承载 max-height + overflow）
-    expect(screen.getByRole('dialog', { name: '第一次检查，三步搞定' }).className).toContain(
-      'app-guide',
-    )
+    expect(screen.getByTestId('first-run-guide')).toBeTruthy()
   })
 })
 
-describe('回归：导入成功后第 2 步立即看到新节点（first-run-import-query-refresh）', () => {
-  /**
-   * 复现路径（审查截图 05/06 的确定性等价场景）：
-   * 1. 首开应用时 FirstRunGuide 的 useAllNodes({}, true) 随向导挂载立即发起
-   *    （enabled 恒为 true），引擎此时还没有节点 → 「空列表」进缓存；
-   * 2. 第 1 步本地导入成功，引擎返回 5 个合成节点并进入第 2 步；
-   * 3. 同一个已挂载向导不卸载、不重载——第 2 步必须立即显示新节点，
-   *    开始检查按钮可用；不能停留在「还没有可检查的节点」，也不能
-   *    等窗口重载才恢复。
-   *
-   * 修复前根因：导入后的 useInvalidateCatalog 只失效 ['catalog','nodes']
-   * 前缀，而 useAllNodes 的查询键是 ['catalog','nodes-all',query]——
-   * 两者不是相同前缀，空缓存永不刷新。
-   */
-  it('节点查询先挂载且缓存为空 → 导入成功 → 第 2 步立即显示 5 个新节点', async () => {
-    let imported = false
-    const api = mockApi(
-      [
-        // 状态化节点路由：导入前引擎无节点（空列表进缓存），导入后有 5 个。
-        // 必须排在 routes() 的固定节点路由之前（mock 路由先到先得）。
-        {
-          method: 'GET',
-          path: '/api/v1/nodes',
-          respond: () =>
-            imported
-              ? json({
-                  items: IMPORTED_NODES,
-                  total: IMPORTED_NODES.length,
-                  matched: IMPORTED_NODES.length,
-                })
-              : json({ items: [], total: 0, matched: 0 }),
-        },
-        // 状态化导入路由：成功即把引擎侧状态切到「已有 5 个节点」，
-        // 之后任何一次 /api/v1/nodes 重拉都应看到新节点。
-        {
-          method: 'POST',
-          path: '/api/v1/subscriptions',
-          respond: () => {
-            imported = true
-            return json({
-              subscription: TEST_SUBSCRIPTION,
-              imported: IMPORTED_NODES.length,
-              duplicated: 0,
-              sourceCount: IMPORTED_NODES.length,
-              skipped: 0,
-              parsedDuplicates: 0,
-              storedDuplicates: 0,
-              accountingDegraded: false,
-              sourceKinds: { ss: 3, vmess: 1, trojan: 1 },
-              issues: [],
-              nodes: IMPORTED_NODES,
-              parsedKinds: { ss: 3, vmess: 1, trojan: 1 },
-              source: { kind: 'url', url: 'https://example.com/sub' },
-            })
-          },
-        },
-        ...routes(),
-      ],
-      m2Meta(),
+describe('引擎未就绪', () => {
+  it('标题栏被盖住后，导入页自己给出引擎状态与重连入口', async () => {
+    const bridge = installBridge()
+    bridge.getEngineState = vi.fn(async () => ({
+      status: 'unavailable' as const,
+      restarts: 3,
+      canRetry: true,
+      detail: '引擎启动失败（合成）',
+    }))
+    bridge.retryEngine = vi.fn(async () => ({ status: 'starting' as const, restarts: 0 }))
+    mockApi(routes({ nodes: [] }), m2Meta())
+    clearGuideState()
+    renderRoute('/overview')
+
+    const notice = await within(await screen.findByTestId('first-run-guide')).findByTestId(
+      'guide-engine-notice',
     )
-    await openGuide()
-
-    // 第 1 步：此刻全量节点查询已经挂载并把空列表写入缓存。
-    expect(await screen.findByTestId('guide-step-1')).toBeTruthy()
-    fireEvent.change(screen.getByLabelText('订阅地址'), {
-      target: { value: 'https://example.com/sub?token=abc' },
-    })
-    fireEvent.click(screen.getByRole('button', { name: '开始导入' }))
-
-    // 导入成功（引擎返回 5 个合成节点）并进入第 2 步。
-    await screen.findByTestId('guide-step-2')
-    const importedCall = api.calls.find(
-      (call) => call.method === 'POST' && call.url.pathname === '/api/v1/subscriptions',
-    )
-    expect(importedCall).toBeTruthy()
-
-    // 同一已挂载向导内，第 2 步立即列出全部 5 个新节点。
-    const list = await screen.findByRole('list', { name: '本次范围节点预览' })
-    expect(within(list).getAllByRole('listitem')).toHaveLength(5)
-    expect(screen.getByText('香港-01')).toBeTruthy()
-    expect(screen.getByText('德国-05')).toBeTruthy()
-    // 不再停留在空态，开始检查按钮可用（默认全部 5 个）。
-    expect(screen.queryByText('还没有可检查的节点')).toBeNull()
-    const startButton = screen.getByRole('button', { name: /开始检查/ })
-    expect(startButton.textContent).toContain('5')
-    expect((startButton as HTMLButtonElement).disabled).toBe(false)
+    expect(notice.textContent).toContain('本地引擎未连接')
+    expect(notice.textContent).toContain('引擎启动失败（合成）')
+    fireEvent.click(within(notice).getByRole('button', { name: /重新连接引擎/ }))
+    await waitFor(() => expect(bridge.retryEngine).toHaveBeenCalledTimes(1))
   })
 })

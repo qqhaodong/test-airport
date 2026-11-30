@@ -12,6 +12,8 @@ export const IPC = {
   openExternal: 'app:openExternal',
   revealPath: 'app:revealPath',
   getAppInfo: 'app:info',
+  /** 首检引导「关闭窗口」：退出整个应用（无参数），复用 before-quit 清理链。 */
+  quitApp: 'app:quit',
 } as const
 
 export const INVOKE_CHANNELS = [
@@ -22,6 +24,7 @@ export const INVOKE_CHANNELS = [
   IPC.openExternal,
   IPC.revealPath,
   IPC.getAppInfo,
+  IPC.quitApp,
 ] as const
 
 export type InvokeChannel = (typeof INVOKE_CHANNELS)[number]

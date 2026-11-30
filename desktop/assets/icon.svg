@@ -18,28 +18,35 @@
       <stop offset="0%" stop-color="#22D3EE" stop-opacity="0.26"/>
       <stop offset="100%" stop-color="#22D3EE" stop-opacity="0"/>
     </radialGradient>
+    <clipPath id="app-icon-mask">
+      <rect width="512" height="512" rx="112"/>
+    </clipPath>
   </defs>
 
-  <!-- 满版方形底：iOS 会自动圆角，Android 可作背景层 -->
-  <rect width="512" height="512" fill="url(#bg)"/>
-  <circle cx="256" cy="244" r="168" fill="url(#glow)"/>
+  <g transform="translate(51.2 51.2) scale(0.8)">
+    <g clip-path="url(#app-icon-mask)">
+    <!-- macOS 应用图标轮廓：圆角外透明 -->
+    <rect width="512" height="512" fill="url(#bg)"/>
+    <circle cx="256" cy="244" r="168" fill="url(#glow)"/>
 
-  <!-- 节点轨道弧：加粗，保证 32px 下可辨 -->
-  <path d="M218.5,378 A145,145 0 1 1 358.5,340.5"
-        fill="none" stroke="url(#arc)" stroke-width="20"
-        stroke-linecap="round" opacity="0.9"/>
+    <!-- 节点轨道弧：加粗，保证 32px 下可辨 -->
+    <path d="M218.5,378 A145,145 0 1 1 358.5,340.5"
+          fill="none" stroke="url(#arc)" stroke-width="20"
+          stroke-linecap="round" opacity="0.9"/>
 
-  <!-- 轨道节点 -->
-  <circle cx="218.5" cy="378" r="17" fill="#22D3EE"/>
-  <circle cx="358.5" cy="340.5" r="17" fill="#8B5CF6"/>
+    <!-- 轨道节点 -->
+    <circle cx="218.5" cy="378" r="17" fill="#22D3EE"/>
+    <circle cx="358.5" cy="340.5" r="17" fill="#8B5CF6"/>
 
-  <!-- AI 四角星芒 -->
-  <path d="M256,166 L282,212 L328,238 L282,264
-           L256,310 L230,264 L184,238 L230,212 Z"
-        fill="url(#spark)"/>
+    <!-- AI 四角星芒 -->
+    <path d="M256,166 L282,212 L328,238 L282,264
+             L256,310 L230,264 L184,238 L230,212 Z"
+          fill="url(#spark)"/>
 
-  <!-- 检测通过对勾：加粗至小尺寸可读 -->
-  <path d="M270,378 L288,398 L318,362" fill="none"
-        stroke="#34D399" stroke-width="30"
-        stroke-linecap="round" stroke-linejoin="round"/>
+    <!-- 检测通过对勾：加粗至小尺寸可读 -->
+    <path d="M270,378 L288,398 L318,362" fill="none"
+          stroke="#34D399" stroke-width="30"
+          stroke-linecap="round" stroke-linejoin="round"/>
+    </g>
+  </g>
 </svg>

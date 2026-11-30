@@ -87,13 +87,15 @@ var prdErrorByCode = map[string]prdError{
 	"PORT_EXHAUSTED": {
 		"port_exhausted", "减少并发，或在「设置 · 检查端口」调整端口池起点后重试",
 	},
-	"INVALID_RUN_MODE":     {"invalid_request", "运行模式只能选增量 / 全量刷新 / 离线重算"},
-	"INVALID_CHECK_ITEMS":  {"invalid_request", "检查项只能勾 AI / 流媒体 / 纯净度 / 测速"},
-	"INVALID_SPEED_VOLUME": {"invalid_request", "单节点下载量只能选 10 / 25 / 50 MB"},
-	"INVALID_SCOPE":        {"invalid_request", "检查范围只能选手动选择 / 全部节点 / 按订阅 / 按地区"},
-	"SCOPE_EMPTY":          {"invalid_request", "换一个还有节点的订阅，或先刷新这个订阅"},
-	"SCOPE_REGION_EMPTY":   {"invalid_request", "换一个地区，或先在节点管理里确认节点名带地区"},
-	"NO_VALID_NODES":       {"invalid_request", "先导入订阅，或在节点管理里确认选中的节点还存在"},
+	"INVALID_RUN_MODE":        {"invalid_request", "运行模式只能选增量 / 全量刷新 / 离线重算"},
+	"INVALID_REQUEST_ID":      {"invalid_request", "检查请求编号无效，请返回并重新发起检查"},
+	"IMPORT_REQUEST_CONFLICT": {"invalid_request", "导入内容已改变，请重新发起导入"},
+	"INVALID_CHECK_ITEMS":     {"invalid_request", "检查项只能勾 AI / 流媒体 / 纯净度 / 测速"},
+	"INVALID_SPEED_VOLUME":    {"invalid_request", "单节点下载量只能选 10 / 25 / 50 MB"},
+	"INVALID_SCOPE":           {"invalid_request", "检查范围只能选手动选择 / 全部节点 / 按订阅 / 按地区"},
+	"SCOPE_EMPTY":             {"invalid_request", "换一个还有节点的订阅，或先刷新这个订阅"},
+	"SCOPE_REGION_EMPTY":      {"invalid_request", "换一个地区，或先在节点管理里确认节点名带地区"},
+	"NO_VALID_NODES":          {"invalid_request", "先导入订阅，或在节点管理里确认选中的节点还存在"},
 
 	// —— 导出与分发（PRD 5.4 表三；本表先登记码值，接线在导出专项） ——
 	"EXPORT_LIMIT":    {"export_limit", "减少勾选：一次最多导出 500 个节点"},

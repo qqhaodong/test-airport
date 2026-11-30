@@ -26,10 +26,11 @@ const RunStatusInterrupted = "interrupted"
 // CheckRun 是一条已落库的检查任务记录。
 // Payload 是完整的任务 JSON（含 results）；调用方（api 层）负责反序列化。
 type CheckRun struct {
-	ID        string
-	Status    string
-	CreatedAt time.Time
-	Payload   []byte
+	ID              string
+	ClientRequestID string
+	Status          string
+	CreatedAt       time.Time
+	Payload         []byte
 }
 
 // SaveCheckRun 写入（或覆盖）一条终态任务记录，并把总量裁剪到上限内。
@@ -44,15 +45,38 @@ func (s *Store) SaveCheckRun(ctx context.Context, run CheckRun) error {
 	if created.IsZero() {
 		created = time.Now()
 	}
-	if _, err := s.db.ExecContext(ctx, `INSERT INTO check_runs (id, status, created_at, payload)
-		VALUES (?, ?, ?, ?)
-		ON CONFLICT(id) DO UPDATE SET status = excluded.status, payload = excluded.payload`,
-		run.ID, run.Status, created.UTC().Format(time.RFC3339Nano), string(run.Payload)); err != nil {
+	if _, err := s.db.ExecContext(ctx, `INSERT INTO check_runs
+		(id, client_request_id, status, created_at, payload)
+		VALUES (?, ?, ?, ?, ?)
+		ON CONFLICT(id) DO UPDATE SET
+			client_request_id = excluded.client_request_id,
+			status = excluded.status,
+			payload = excluded.payload`,
+		run.ID, run.ClientRequestID, run.Status, created.UTC().Format(time.RFC3339Nano), string(run.Payload)); err != nil {
 		return fmt.Errorf("store: 写入检查任务失败: %w", err)
 	}
 	// Qoder v4（第4项）：不再静默删除历史——运行记录是「历史报告/导出候选/
 	// 出口基线」的数据源，本地单人规模下全量保留；ListCheckRuns 支持分页取用。
 	return nil
+}
+
+// FindCheckRunByClientRequestID 读取幂等键对应的任务。request id 在客户端首次提交前
+// 生成，并随任务状态一起持久化，故超时重试跨引擎重启也能恢复原任务。
+func (s *Store) FindCheckRunByClientRequestID(ctx context.Context, requestID string) (CheckRun, error) {
+	var run CheckRun
+	var payload, created string
+	err := s.db.QueryRowContext(ctx, `SELECT id, client_request_id, status, created_at, payload
+		FROM check_runs WHERE client_request_id = ? ORDER BY created_at DESC LIMIT 1`, requestID).
+		Scan(&run.ID, &run.ClientRequestID, &run.Status, &created, &payload)
+	if errors.Is(err, sql.ErrNoRows) {
+		return CheckRun{}, ErrNotFound
+	}
+	if err != nil {
+		return CheckRun{}, fmt.Errorf("store: 按请求键读取检查任务失败: %w", err)
+	}
+	run.CreatedAt = parseTime(created)
+	run.Payload = []byte(payload)
+	return run, nil
 }
 
 // ListCheckRuns 按创建时间倒序列出落库任务；limit<=0 表示全量（Qoder v4：

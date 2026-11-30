@@ -2,3 +2,5 @@ packages:
   - "desktop"
   - "frontend"
   - "packages/*"
+allowBuilds:
+  esbuild: true

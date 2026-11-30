@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import { build } from 'esbuild'
+import { execFileSync } from 'node:child_process'
 import { mkdir } from 'node:fs/promises'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -7,6 +8,11 @@ import { fileURLToPath } from 'node:url'
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const desktop = path.join(root, 'desktop')
 const outdir = path.join(desktop, 'dist')
+
+execFileSync(process.execPath, [path.join(root, 'scripts', 'generate_icons.mjs')], {
+  cwd: root,
+  stdio: 'inherit',
+})
 
 await mkdir(path.join(outdir, 'main'), { recursive: true })
 await mkdir(path.join(outdir, 'preload'), { recursive: true })

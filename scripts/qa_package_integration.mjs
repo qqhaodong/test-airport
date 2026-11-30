@@ -139,6 +139,12 @@ async function main() {
           readFileSync(path.join(amd64Bundle, 'Contents', 'Info.plist'), 'utf8'),
         ),
     )
+    check(
+      '集成：amd64 bundle 包含匹配的 Dock 图标资源',
+      existsSync(path.join(amd64Bundle, 'Contents', 'Resources', 'icon.png')) &&
+        sha256Of(path.join(amd64Bundle, 'Contents', 'Resources', 'icon.png')) ===
+          sha256Of(path.join(ROOT, 'desktop', 'assets', 'icon.png')),
+    )
 
     // 产物内 NOTICE 真实文本断言（非硬编码）。
     let noticeError = ''

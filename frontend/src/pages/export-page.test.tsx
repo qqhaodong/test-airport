@@ -682,6 +682,9 @@ describe('ExportPage 导出服务', () => {
 })
 
   it('表23：候选可分组搜索，组级全选写入已选，已选列表支持移除本组', async () => {
+    // 本用例不在带 beforeEach 的 describe 里：显式从「引导已完成」起步，
+    // 否则首检全窗引导会自动打开，背景（导出页）对读屏与键盘都不可见。
+    resetHarness()
     const store = state()
     const api = mockApi(routes(store), m4Meta())
     installBridge()
@@ -1051,6 +1054,11 @@ describe('ExportPage 分发真实凭据显式授权（安全门）', () => {
 })
 
 describe('表23 已选面板（Qoder v4 第3项）', () => {
+  // 与引导无关：从「引导已完成」起步，避免首检全窗引导盖住导出页。
+  beforeEach(() => {
+    resetHarness()
+  })
+
   it('固定按订阅分组：搜索不隐藏已选、排序开关不改形态、移除本组删完整订阅', async () => {
     const store = state()
     mockApi(
@@ -1426,32 +1434,13 @@ describe('Task A：焦点环与首检步骤序号颜色', () => {
     expect(appToken('color-accent', 'light')).toBe('#0071e3')
   })
 
-  it('步骤序号只有一处生效规则，注释与它一致', () => {
+  it('旧的步骤序号圆点规则已随全窗引导改版移除，不留第二套步骤样式', () => {
     const bare = globalCss.replace(/\/\*[\s\S]*?\*\//g, '')
-    const rules: { selector: string; body: string }[] = []
-    const re = /([^{}]+)\{([^}]*)\}/g
-    let hit = re.exec(bare)
-    while (hit !== null) {
-      // 只取「以 .app-guide__step-no 结尾」的规则：16R 的字号基线把该类列在 :is(...) 里，
-      // 那条规则不定义颜色，不应算进「颜色唯一生效处」。
-      const selector = (hit[1] ?? '').trim()
-      if (/\.app-guide__step-no$/.test(selector)) rules.push({ selector, body: hit[2] ?? '' })
-      hit = re.exec(bare)
-    }
-    // 基础圆点 + 激活态 = 2 条；16R 追加的重复 `color` 声明已合并回基础规则。
-    expect(rules.map((rule) => rule.selector)).toEqual([
-      '.app-guide__step-no',
-      ".app-guide__steps li[data-active='true'] .app-guide__step-no",
-    ])
-    const [baseRule, activeRule] = rules.map((rule) => rule.body)
-    expect(baseRule).toMatch(/color:\s*var\(--color-text-caption\)/)
-    expect(baseRule).toMatch(/background:\s*var\(--color-bg-inset-strong\)/)
-    expect(activeRule).toMatch(/background:\s*var\(--color-accent\)/)
-    expect(activeRule).toMatch(/color:\s*var\(--color-accent-contrast\)/)
-    // 注释不得再写「首检步骤序号 → --color-text-secondary」这类与生效规则相反的说法。
+    // 步骤条改用 antd Steps（配色来自 AntThemeProvider 的令牌桥接），旧类不再有任何生效规则。
+    expect(bare).not.toMatch(/\.app-guide__step-no/)
+    expect(bare).not.toMatch(/\.app-guide__steps li/)
+    // 注释不得再写「首检步骤序号 → --color-text-secondary」这类与实现相反的说法。
     expect(globalCss).not.toMatch(/首检步骤序号[^\n]*→\s*--color-text-secondary/)
-    // 也不得为了「达标」把激活态换成更暗的 accent-strong（浅色 accent 已 4.70:1）。
-    expect(activeRule).not.toContain('--color-accent-strong')
   })
 
   it('焦点环 --focus-ink 对设置/导出页的实际相邻表面 ≥3:1', () => {
