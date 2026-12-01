@@ -409,7 +409,6 @@ describe('事件86：订阅编辑频率预设下拉与保存同步提示（表29
     expect(within(dialog).getByLabelText('订阅地址')).toBeTruthy()
     expect(within(dialog).getByLabelText('启用订阅')).toBeTruthy()
     expect(within(dialog).getByLabelText('更新后自动检查')).toBeTruthy()
-    expect(within(dialog).getAllByText(/保存后立即同步到订阅更新调度/).length).toBeGreaterThan(0)
 
     fireEvent.change(frequency, { target: { value: '0 10 * * 1' } })
     fireEvent.click(within(dialog).getByRole('button', { name: '保存' }))
@@ -587,7 +586,7 @@ describe('订阅导入 CTA 层级（Gemini UI/UX 审查）', () => {
     await waitFor(
       () =>
         expect(
-          (document.querySelector('.ui-engine-pill__label')?.textContent ?? '').trim(),
+          (document.querySelector('.app-engine-card__label')?.textContent ?? '').trim(),
         ).toBe('引擎已就绪'),
       { timeout: 3000 },
     )

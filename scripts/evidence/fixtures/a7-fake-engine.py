@@ -5,10 +5,9 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse
 
 DATA_DIR = sys.argv[sys.argv.index('--data-dir') + 1] if '--data-dir' in sys.argv else os.environ.get('IPCHECK_DATA_DIR', '/tmp')
-PORT = int(os.environ.get('IPCHECK_FAKE_PORT', '0'))
+PORT = int(os.environ.get('IPCHECK_FAKE_PORT', '8888'))
 
 NOW = '2026-11-08T01:00:00+08:00'
-JOBS = {}
 NODES = [
     {'id': 'node-hk', 'subscriptionId': 'sub-1', 'name': '香港-01', 'protocol': 'ss', 'host': 'hk.example.com', 'port': 8388, 'transport': '', 'tls': True, 'hasCredential': True, 'region': 'HK', 'createdAt': NOW, 'updatedAt': NOW},
     {'id': 'node-jp', 'subscriptionId': 'sub-1', 'name': '日本-02', 'protocol': 'vmess', 'host': 'jp.example.com', 'port': 443, 'transport': 'ws', 'tls': True, 'hasCredential': True, 'region': 'JP', 'createdAt': NOW, 'updatedAt': NOW},
@@ -40,18 +39,91 @@ def write_export(content):
         handle.write(content)
     os.chmod(path, 0o600)
     return path
-JOB2_RUNNING = {'id': 'fake-run-2', 'status': 'running', 'createdAt': NOW, 'startedAt': NOW,
-                'total': 3, 'completed': 0, 'results': [], 'speedTest': True, 'runMode': 'incremental',
-                'scope': {'kind': 'all'}, 'checkItems': ['ai', 'streaming', 'purity', 'speed'], 'trigger': 'manual', 'queuePosition': 0}
+def make_run(run_id, days_ago, completed=3):
+    """生成指定日期的历史运行（用于 7 天趋势聚合）"""
+    base = time.time()
+    run_time = base - (days_ago * 86400)
+    run_dt = time.strftime('%Y-%m-%dT%H:%M:%S+08:00', time.localtime(run_time))
+    # 按天数变化延迟，模拟真实趋势
+    results = [
+        {**node_result(n, 120 + days_ago * 5 + i * 30), 'google': {**EVIDENCE(120 + days_ago * 5 + i * 30, '203.0.113.7')}}
+        for i, n in enumerate(NODES)
+    ]
+    return {
+        'id': run_id,
+        'status': 'done' if completed == 3 else 'running',
+        'createdAt': run_dt,
+        'startedAt': run_dt,
+        'finishedAt': run_dt if completed == 3 else None,
+        'total': 3,
+        'completed': completed,
+        'results': results[:completed] if completed < 3 else results,
+        'speedTest': True,
+        'runMode': 'incremental',
+        'scope': {'kind': 'all'},
+        'checkItems': ['ai', 'streaming', 'purity', 'speed'],
+        'trigger': 'manual'
+    }
+
+# 初始化 7 天历史 + 当前正在运行
+HISTORY_RUNS = [make_run(f'fake-run-{6-i}', i, 3) for i in range(7)]  # 6-0 天前各一条已完成
+JOB2_RUNNING = make_run('fake-run-current', 0, 0)  # 当前正在运行
+JOB2_RUNNING['queuePosition'] = 0
 JOB2_DONE = {**JOB2_RUNNING, 'status': 'done', 'finishedAt': NOW, 'completed': 3, 'results': RESULTS}
 JOB2_CREATED = False
-RUN = {'id': 'fake-run-1', 'status': 'done', 'createdAt': NOW, 'startedAt': NOW, 'finishedAt': NOW,
-       'total': 3, 'completed': 3, 'results': RESULTS, 'speedTest': True, 'runMode': 'incremental',
-       'scope': {'kind': 'all'}, 'checkItems': ['ai', 'streaming', 'purity', 'speed'], 'trigger': 'manual'}
+RUN = HISTORY_RUNS[0]  # 最早的历史运行
+
+# JOBS 初始化为 7 天历史运行
+JOBS = {run['id']: run for run in HISTORY_RUNS}
+
+DEFAULT_SETTINGS = {
+    'run': {'mihomoPath': '/usr/local/bin/mihomo', 'testPort': 7891, 'listenPortStart': 7900, 'nodeConcurrency': 4, 'connectTimeout': 10000, 'requestTimeout': 30000},
+    'endpoints': {'google': 'https://www.google.com/generate_204', 'chatgpt': 'https://api.openai.com', 'claude': 'https://api.anthropic.com', 'gemini': 'https://generativelanguage.googleapis.com', 'speedTest': 'https://speedtest.example.com'},
+    'scoring': {'aiMax': 40, 'latencyMax': 25, 'purityMax': 25, 'speedMax': 10},
+    'data': {'ipCacheDays': 30, 'torListHours': 24},
+    'security': {'lanAccess': False}
+}
+CURRENT_SETTINGS = {**DEFAULT_SETTINGS}
+
+def make_settings_response():
+    """按 SettingsResponse 契约返回完整结构"""
+    return {
+        'settings': CURRENT_SETTINGS,
+        'defaults': DEFAULT_SETTINGS,
+        'updatedAt': NOW,
+        'pendingRestart': [],
+        'recordedOnly': [],
+        'scheduler': {
+            'total': 0,
+            'enabled': 0,
+            'queued': 0,
+            'running': False,
+            'timezone': 'Asia/Shanghai',
+            'misfireGraceSeconds': 60,
+            'subscriptionTotal': 0,
+            'subscriptionEnabled': 0
+        },
+        'security': {
+            'listenAddr': '127.0.0.1',
+            'tokenMasked': 'fake****token',
+            'lanAccessApplied': False,
+            'lanAccessSaved': False,
+            'distributionRunning': False,
+            'tokenNote': 'Demo token'
+        },
+        'stats': {
+            'nodes': 3,
+            'subscriptions': 1,
+            'runs': len(JOBS),
+            'schedules': 0,
+            'dbBytes': 1024,
+            'ipProfiles': 0
+        }
+    }
 
 META = {'version': '0.1.0-fake', 'apiVersion': 'v1', 'platform': 'darwin', 'arch': 'arm64', 'goVersion': 'go1.26.2',
         'dev': False, 'startedAt': NOW, 'uptimeMs': 5000, 'state': 'ready',
-        'capabilities': {'subscriptions': True, 'checks': True, 'trends': False, 'recommendations': True,
+        'capabilities': {'subscriptions': True, 'checks': True, 'trends': True, 'recommendations': True,
                           'exports': True, 'scheduler': False, 'distribution': False},
         'counts': {'subscriptions': 1, 'nodes': 3, 'runs': 0},
         'thresholds': {'aiMinAvailable': 2, 'aiTotal': 3, 'maxLatencyMs': 300, 'minPurity': 70, 'minSpeedMbps': 2},
@@ -151,6 +223,27 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(DRAFT)
         if p == '/api/v1/exports':
             return self._json({'items': [EXPORT_RECORD], 'total': 1})
+        if p == '/api/v1/settings':
+            return self._json(make_settings_response())
+        if p == '/api/v1/trends':
+            # 返回 7 天 × 3 节点 = 21 条趋势记录（demo 数据）
+            base_date = 20261102  # 2026-11-02
+            trends = []
+            for day_offset in range(7):
+                for idx, node in enumerate(NODES):
+                    date = base_date + day_offset
+                    trends.append({
+                        'date': str(date),
+                        'nodeId': node['id'],
+                        'nodeName': node['name'],
+                        'purity': 90 - day_offset * 2 + idx * 0.5,
+                        'latencyMs': 120 + day_offset * 10 + idx * 30,
+                        'mbps': 40.0 + day_offset * 1.2 - idx * 0.3,
+                        'aiScore': 85 + day_offset * 1 - idx * 2,
+                        'streamingScore': 80 + day_offset * 0.5 + idx * 1,
+                        'checkedAt': f'2026-11-{str(day_offset + 2).zfill(2)}T12:00:00+08:00'
+                    })
+            return self._json({'items': trends, 'total': len(trends)})
         if p == '/api/v1/distribution':
             return self._json({'running': False, 'token': 'fake-token', 'portShifted': False, 'authorization': {'authorized': False, 'placeholder': True, 'expiresAt': NOW, 'revoked': False}})
         if p == '/api/v1/pulls' or p == '/api/v1/distribution/pulls':
@@ -161,8 +254,12 @@ class Handler(BaseHTTPRequestHandler):
         length = int(self.headers.get('Content-Length') or 0)
         body = self.rfile.read(length) if length else b'{}'
         if p == '/api/v1/subscriptions':
-            return self._json({'subscription': {**SUB, 'id': 'sub-1'}, 'imported': 3, 'duplicated': 0,
-                               'issues': [], 'nodes': NODES, 'parsedKinds': {'ss': 1}, 'source': {'kind': 'paste'}}, 201)
+            # 修正账目语义：sourceCount = imported + duplicated + skipped
+            # 场景：3 条样本来源，全部成功导入，0 重复，0 跳过
+            return self._json({'subscription': {**SUB, 'id': 'sub-1'}, 'sourceCount': 3, 'imported': 3, 'duplicated': 0,
+                               'parsedDuplicates': 0, 'storedDuplicates': 0, 'skipped': 0, 'accountingDegraded': False,
+                               'sourceKinds': {'ss': 1, 'vmess': 1, 'trojan': 1},
+                               'issues': [], 'nodes': NODES, 'parsedKinds': {'ss': 1, 'vmess': 1, 'trojan': 1}, 'source': {'kind': 'paste'}}, 201)
         if p == '/api/v1/exports/preview':
             return self._json({'content': EXPORT_PREVIEW, 'valid': True, 'validationError': None,
                                'warnings': [], 'nodes': 1, 'mixedPort': 7890})
@@ -198,7 +295,16 @@ class Handler(BaseHTTPRequestHandler):
     def do_PUT(self):
         p = urlparse(self.path).path
         length = int(self.headers.get('Content-Length') or 0)
-        self.rfile.read(length)
+        body = self.rfile.read(length) if length else b'{}'
+        if p == '/api/v1/settings':
+            try:
+                # 全量覆盖（不是深度合并）
+                new_settings = json.loads(body)
+                global CURRENT_SETTINGS
+                CURRENT_SETTINGS = new_settings
+                return self._json(make_settings_response())
+            except Exception as e:
+                return self._json({'error': {'code': 'BAD_REQUEST', 'message': str(e)}}, 400)
         if p == '/api/v1/exports/draft':
             return self._json(DRAFT)
         return self._json({'error': {'code': 'NOT_FOUND'}}, 404)

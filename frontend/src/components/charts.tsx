@@ -243,7 +243,7 @@ export function LineChart({ series, threshold, yUnit = 'ms', ariaLabel, height =
           </li>
         ))}
       </ul>
-      <figcaption className="app-chart__summary">{aria}</figcaption>
+      <figcaption className="app-chart__summary sr-only">{aria}</figcaption>
     </figure>
   )
 }
@@ -298,7 +298,7 @@ export function BarChart({ bars, ariaLabel, unit = 'Mbps' }: BarChartProps) {
           </li>
         ))}
       </ul>
-      <figcaption className="app-chart__summary">
+      <figcaption className="app-chart__summary sr-only">
         {aria}
         {unmeasured.length > 0 ? `（${unmeasured.length} 个节点未测速，单独标注）` : ''}
       </figcaption>
@@ -382,7 +382,7 @@ export function Heatmap({ dates, rows, ariaLabel }: HeatmapProps) {
           </li>
         </ul>
       </div>
-      <figcaption className="app-chart__summary">{aria}</figcaption>
+      <figcaption className="app-chart__summary sr-only">{aria}</figcaption>
     </figure>
   )
 }

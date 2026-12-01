@@ -125,140 +125,122 @@ function SubscriptionEditDialogContent({
   return (
     <div className="app-dialog" role="presentation">
       <div className="app-dialog__backdrop" onClick={onClose} />
-      <div className="app-dialog__panel" role="dialog" aria-modal="true" aria-label="编辑订阅">
+      <div className="app-dialog__panel app-dialog__panel--edit" role="dialog" aria-modal="true" aria-label="编辑订阅">
         <header className="app-dialog__head">
-          <div>
-            <h2 className="app-dialog__title">编辑订阅</h2>
-            <p className="app-dialog__subtitle">
-              地址、更新频率、启停与关联体检在同一处修改；{SUBSCRIPTION_SYNC_NOTE}，
-              订阅管理与定时任务两边同步生效。
-            </p>
-          </div>
+          <h2 className="app-dialog__title">编辑订阅</h2>
         </header>
-        <div className="app-dialog__body">
-        <form className="app-form-grid" onSubmit={submit}>
-          <span className="app-form-label">名称</span>
-          <span className="app-form-value">
-            <input
-              className="app-input"
-              aria-label="订阅名称"
-              value={name}
-              onChange={(event) => setName(event.target.value)}
-            />
-          </span>
-
-          <span className="app-form-label">订阅地址</span>
-          <span className="app-form-value">
-            {item.kind === 'url' ? (
+        <form className="app-dialog__form" onSubmit={submit}>
+          <div className="app-dialog__body app-edit-form">
+            <label className="app-field">
+              <span className="app-field__label">名称</span>
               <input
-                className="app-input mono"
-                aria-label="订阅地址"
-                value={url}
-                onChange={(event) => setUrl(event.target.value)}
+                className="app-input"
+                aria-label="订阅名称"
+                value={name}
+                onChange={(event) => setName(event.target.value)}
               />
-            ) : (
-              <span className="app-muted">该订阅来自粘贴或文件，没有可更新的地址</span>
-            )}
-          </span>
+            </label>
 
-          {item.kind === 'url' && (
-            <NetworkRequestProfileFields
-              networkMode={networkMode}
-              requestProfile={requestProfile}
-              customUA={customUA}
-              disabled={update.isPending}
-              onChange={(patch) => {
-                if (patch.networkMode !== undefined) setNetworkMode(patch.networkMode)
-                if (patch.requestProfile !== undefined) setRequestProfile(patch.requestProfile)
-                if (patch.customUA !== undefined) setCustomUA(patch.customUA)
-              }}
-            />
-          )}
+            <label className="app-field">
+              <span className="app-field__label">订阅地址</span>
+              {item.kind === 'url' ? (
+                <input
+                  className="app-input mono"
+                  aria-label="订阅地址"
+                  value={url}
+                  onChange={(event) => setUrl(event.target.value)}
+                />
+              ) : (
+                <span className="app-muted">该订阅来自粘贴或文件，没有可更新的地址</span>
+              )}
+            </label>
 
-          <span className="app-form-label">更新频率</span>
-          <span className="app-form-value">
-            <select
-              className="app-input mono"
-              aria-label="更新频率"
-              value={customMode ? CUSTOM_CRON : presetCron}
-              onChange={(event) => {
-                const value = event.target.value
-                if (value === CUSTOM_CRON) {
-                  setCustomMode(true)
-                } else {
-                  setCustomMode(false)
-                  setPresetCron(value)
-                }
-              }}
-            >
-              <option value="">仅手动更新</option>
-              {CRON_PRESETS.map((preset) => (
-                <option key={preset.cron} value={preset.cron}>
-                  {preset.label}（{preset.cron}）
-                </option>
-              ))}
-              <option value={CUSTOM_CRON}>自定义 Cron（五段式）</option>
-            </select>
-            {customMode && (
-              <input
-                className="app-input mono"
-                aria-label="自定义 Cron"
-                placeholder="0 9 * * *"
-                value={customCron}
-                onChange={(event) => setCustomCron(event.target.value)}
+            {item.kind === 'url' && (
+              <NetworkRequestProfileFields
+                networkMode={networkMode}
+                requestProfile={requestProfile}
+                customUA={customUA}
+                disabled={update.isPending}
+                onChange={(patch) => {
+                  if (patch.networkMode !== undefined) setNetworkMode(patch.networkMode)
+                  if (patch.requestProfile !== undefined) setRequestProfile(patch.requestProfile)
+                  if (patch.customUA !== undefined) setCustomUA(patch.customUA)
+                }}
               />
             )}
-            <span className="app-muted mono">
-              {effectiveCron
-                ? `${effectiveCron} · ${describeCron(effectiveCron)}`
-                : '仅手动更新'}
-            </span>
-            <span className="app-muted">
-              {SUBSCRIPTION_SYNC_NOTE}；与「定时任务 · 订阅更新」共用同一份配置。
-            </span>
-          </span>
 
-          <span className="app-form-label">启用</span>
-          <span className="app-form-value">
-            <label className="app-check">
-              <input
-                type="checkbox"
-                aria-label="启用订阅"
-                checked={enabled}
-                onChange={(event) => setEnabled(event.target.checked)}
-              />
-              启用该订阅
-            </label>
-          </span>
-
-          <span className="app-form-label">关联体检</span>
-          <span className="app-form-value">
-            <label className="app-check">
-              <input
-                type="checkbox"
-                aria-label="更新后自动检查"
-                checked={autoCheck}
-                onChange={(event) => setAutoCheck(event.target.checked)}
-              />
-              更新后自动检查（AI + 纯净度）
-            </label>
-          </span>
-
-          {error && <p className="app-note-inline app-note-inline--danger">{error}</p>}
-
-          <span className="app-form-label" />
-          <span className="app-form-value">
-            <div className="app-row">
-              <Button type="submit" variant="primary" loading={update.isPending}>
-                保存
-              </Button>
-              <Button variant="ghost" type="button" onClick={onClose}>
-                取消
-              </Button>
+            <div className="app-field">
+              <span className="app-field__label">更新频率</span>
+              <select
+                className="app-input"
+                aria-label="更新频率"
+                value={customMode ? CUSTOM_CRON : presetCron}
+                onChange={(event) => {
+                  const value = event.target.value
+                  if (value === CUSTOM_CRON) {
+                    setCustomMode(true)
+                  } else {
+                    setCustomMode(false)
+                    setPresetCron(value)
+                  }
+                }}
+              >
+                <option value="">仅手动更新</option>
+                {CRON_PRESETS.map((preset) => (
+                  <option key={preset.cron} value={preset.cron}>
+                    {preset.label}
+                  </option>
+                ))}
+                <option value={CUSTOM_CRON}>自定义 Cron（五段式）</option>
+              </select>
+              {customMode && (
+                <input
+                  className="app-input mono"
+                  aria-label="自定义 Cron"
+                  placeholder="0 9 * * *"
+                  value={customCron}
+                  onChange={(event) => setCustomCron(event.target.value)}
+                />
+              )}
+              {effectiveCron && (
+                <span className="app-muted app-edit-form__hint">
+                  {describeCron(effectiveCron)} · <span className="mono">{effectiveCron}</span>
+                </span>
+              )}
             </div>
-          </span>
+
+            <div className="app-edit-form__checks">
+              <label className="app-check">
+                <input
+                  type="checkbox"
+                  aria-label="启用订阅"
+                  checked={enabled}
+                  onChange={(event) => setEnabled(event.target.checked)}
+                />
+                启用该订阅
+              </label>
+              <label className="app-check">
+                <input
+                  type="checkbox"
+                  aria-label="更新后自动检查"
+                  checked={autoCheck}
+                  onChange={(event) => setAutoCheck(event.target.checked)}
+                />
+                更新后自动检查（AI + 纯净度）
+              </label>
+            </div>
+
+            {error && <p className="app-note-inline app-note-inline--danger">{error}</p>}
+          </div>
+          <div className="app-dialog__foot">
+            <Button variant="ghost" type="button" onClick={onClose}>
+              取消
+            </Button>
+            <Button type="submit" variant="primary" loading={update.isPending}>
+              保存
+            </Button>
+          </div>
         </form>
-        </div>
       </div>
     </div>
   )

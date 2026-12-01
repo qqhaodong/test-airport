@@ -140,7 +140,6 @@ export function TrendsPage() {
     <div className="app-page app-page--t14-text">
       <PageHeader
         title="趋势分析"
-        description="一个节点这几周稳不稳、IP 是不是被轮换，回看历史比看一次结果更可靠。"
         actions={
           <SegmentedControl
             ariaLabel="时间范围"
@@ -161,7 +160,7 @@ export function TrendsPage() {
 
       <Card
         title="对比节点"
-        subtitle={`当前范围：最近 ${range} 天 · 最多同时对比 ${MAX_COMPARE} 个节点`}
+        meta={`最近 ${range} 天 · 最多对比 ${MAX_COMPARE} 个`}
         actions={
           <Button size="sm" variant="ghost" onClick={() => navigate('/nodes')}>
             去节点管理
@@ -222,7 +221,7 @@ export function TrendsPage() {
        */}
       {trends.length > 0 && (
         <div className="app-chart-grid">
-          <Card title="Google 延迟趋势" subtitle="多线折线 · 末端标注节点短名">
+          <Card title="Google 延迟趋势">
             {selectedTrends.length === 0 ? (
               <EmptyState
                 compact
@@ -239,7 +238,7 @@ export function TrendsPage() {
             )}
           </Card>
 
-          <Card title="纯净分趋势" subtitle="按次评分 · 含当前门槛参考虚线">
+          <Card title="纯净分趋势" meta="含当前门槛参考线">
             {selectedTrends.length === 0 ? (
               <EmptyState
                 compact
@@ -275,14 +274,12 @@ export function TrendsPage() {
                   yUnit="分"
                   ariaLabel="纯净分趋势折线图"
                 />
-                <p className="app-dev-note">
-                  每个点来自该次检查（runId 可追溯）的引擎评分报告；limited 记录的分数是上限（未测维度只扣分不加分）。
-                </p>
+                <p className="app-dev-note">limited 记录的分数是上限（未测维度只扣分不加分）。</p>
               </>
             )}
           </Card>
 
-          <Card title="下载速度对比" subtitle="横向条形图 · 未测速单独标注">
+          <Card title="下载速度对比">
             {selectedTrends.length === 0 ? (
               <EmptyState
                 compact
@@ -294,7 +291,7 @@ export function TrendsPage() {
             )}
           </Card>
 
-          <Card title="可用性热力图" subtitle="节点 × 日期 · 四档图例">
+          <Card title="可用性热力图">
             {selectedTrends.length === 0 ? (
               <EmptyState
                 compact
@@ -312,9 +309,6 @@ export function TrendsPage() {
         </div>
       )}
 
-      <p className="app-dev-note">
-        趋势全部聚合自本机真实检查历史：缺失的日期不补点、同日多测取平均（延迟）或最差档位（可用性）。
-      </p>
     </div>
   )
 }

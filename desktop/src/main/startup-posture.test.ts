@@ -55,20 +55,12 @@ describe('默认启动姿态：窗口与命令行', () => {
     expect(read('package.json')).toContain('"dev": "node scripts/dev.mjs"')
   })
 
-  it('主窗口尺寸：最小保持 1024×680、默认抬到 1360×860（Task D 全局尺度）', () => {
-    // Task D 终态口径：**最小尺寸不抬**。1024×680 是 PRD / 验收矩阵点名的窗口，
-    // 抬到 1120 等于用"禁止小窗"绕过密度问题（且 1024 那列无法在真实窗口取证）；
-    // 节点表的宽度问题改在布局侧用**方案 C（列优先级）**解决：global.css「表7」段
-    // ≤1120 整列隐藏第 3/7/9 列（协议 / 纯净分 / 状态），10 轨降为 7 轨、节点列下限仍
-    // 170px、该档不改 padding/gap。真实窗口 1024×680 下轨道空间 701px 容下的是 **7 列**，
-    // scrollWidth === clientWidth，无滚动条。
-    expect(mainEntry).toContain('minWidth: 1024')
-    expect(mainEntry).toContain('minHeight: 680')
-    // 默认尺寸夹取：宽 1360 上限 / 1024 下限，高 860 上限 / 680 下限。
-    expect(mainEntry).toContain('Math.min(1360, Math.max(1024, workAreaSize.width - 80))')
-    expect(mainEntry).toContain('Math.min(860, Math.max(680, workAreaSize.height - 80))')
-    // 高度上限仍低于 a7 取证链的 `initialViewport.h <= 900`，不破坏窗口链证据。
-    expect(mainEntry).toContain('Math.min(860,')
+  it('主窗口尺寸：默认 1280×800、原生最小 1024×680，由 window-size 统一计算', () => {
+    // 尺寸数值与夹取规则由 window-size.ts 持有并有独立单测；这里只确认窗口创建走的是同一份契约。
+    expect(mainEntry).toContain('resolveInitialWindowSize(workAreaSize)')
+    expect(mainEntry).toContain('minWidth: MINIMUM_WINDOW_SIZE.width')
+    expect(mainEntry).toContain('minHeight: MINIMUM_WINDOW_SIZE.height')
+    expect(mainEntry).not.toMatch(/Math\.(min|max)\(\s*(1360|860)/)
   })
 
   it('产品源码里出现 --no-sandbox 只允许是注释或"记录已有参数"，不得用于构造启动参数', () => {

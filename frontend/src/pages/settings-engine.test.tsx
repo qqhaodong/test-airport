@@ -247,7 +247,7 @@ describe('设置接真实引擎', () => {
     installBridge()
     renderRoute('/settings/schedule')
 
-    expect(await screen.findByText(/当前按系统时区执行：Asia\/Shanghai/)).toBeTruthy()
+    expect(await screen.findByText(/系统时区 Asia\/Shanghai/)).toBeTruthy()
     expect(screen.getByText('每日体检')).toBeTruthy()
     expect(screen.getByText('#01')).toBeTruthy()
     expect(screen.getByText(/0 9 \* \* \* · 每天 09:00 · 全部节点/)).toBeTruthy()

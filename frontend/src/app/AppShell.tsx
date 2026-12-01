@@ -1,14 +1,5 @@
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
-import {
-  Banner,
-  Button,
-  EnginePill,
-  IconNodes,
-  IconPlay,
-  IconRefresh,
-  SegmentedControl,
-  cx,
-} from '@ipcheck/ui'
+import { Banner, Button, IconNodes, IconPlay, SegmentedControl, cx } from '@ipcheck/ui'
 import { useEngine } from '../api/engine-context'
 import { GuideHost, useGuideHost } from '../components/guide-host'
 import { NAV_ITEMS, pageIdentity } from './nav'
@@ -49,7 +40,6 @@ export function AppShell() {
       <header className={cx('app-titlebar', isMac && 'app-titlebar--mac')} {...background}>
         <div className="app-titlebar__drag">
           <span className="app-titlebar__title">{identity.title}</span>
-          <span className="app-titlebar__subtitle">{identity.subtitle}</span>
         </div>
         <div className="app-titlebar__actions">
           <SegmentedControl
@@ -59,16 +49,6 @@ export function AppShell() {
             value={preference}
             onChange={(value) => setPreference(value as ThemePreference)}
           />
-          <button
-            type="button"
-            className="app-icon-button"
-            onClick={refresh}
-            aria-label="刷新引擎状态"
-            title="刷新引擎状态"
-          >
-            <IconRefresh size={15} />
-          </button>
-          <EnginePill status={status} version={meta?.version} detail={error ?? undefined} />
         </div>
       </header>
 
@@ -98,19 +78,17 @@ export function AppShell() {
             ))}
           </nav>
 
-          {/* 全局「新建检查」入口（Task 7）：与托盘、应用菜单 Cmd+N 同一条流程。 */}
-          <div className="app-sidebar__actions">
+          <div className="app-sidebar__footer">
+            {/* 全局「新建检查」入口：与托盘、应用菜单 Cmd+N 同一条流程。 */}
             <Button
               variant="primary"
-              size="sm"
+              block
               iconLeft={<IconPlay size={13} />}
               onClick={() => navigate('/runs')}
             >
               新建检查
             </Button>
-          </div>
-
-          <div className="app-sidebar__footer">
+            {/* 引擎状态只在这里常驻展示一处；异常时顶部横幅提供恢复动作。 */}
             <div className="app-engine-card" data-status={status}>
               <div className="app-engine-card__row">
                 <span className="app-engine-card__dot" aria-hidden="true" />
@@ -153,19 +131,6 @@ export function AppShell() {
           </div>
         </main>
       </div>
-
-      {/* 底部状态条（Task 12 外壳基线 ~40pt）：只读呈现引擎状态与隐私口径，
-          内容全部来自既有状态，不引入新数据、新入口或新行为。 */}
-      <footer className="app-statusbar" {...background}>
-        <span className="app-statusbar__engine" data-status={status}>
-          <span className="app-statusbar__dot" aria-hidden="true" />
-          {ENGINE_LABEL[status]}
-          {meta?.version ? (
-            <span className="app-statusbar__version mono">v{meta.version}</span>
-          ) : null}
-        </span>
-        <span className="app-statusbar__hint">数据只在本机 · 不上传、不埋点</span>
-      </footer>
 
       {/* 常驻引导宿主：挂在背景四块之外（它们 inert 时引导本身仍可操作），
           任何页面都能「重新打开引导」并真正看到全窗引导。 */}

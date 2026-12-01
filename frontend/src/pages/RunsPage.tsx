@@ -587,7 +587,6 @@ export function RunsPage() {
     <div className="app-page app-page--t14-text">
       <PageHeader
         title="检查任务"
-        description="检查的发起、执行与追溯中心：跑到哪了、结果在哪看，都在这一页。"
         actions={
           <Button
             size="sm"
@@ -651,7 +650,11 @@ export function RunsPage() {
 
       <Card
         title="待检查节点"
-        subtitle="节点全部来自本机数据库；没有节点就没有可检查的对象，不做演示数据。"
+        meta={
+          scopeKind === 'manual' && nodes.length > 0
+            ? `已选 ${formatNumber(selectedNodeIds.length)} / ${formatNumber(nodes.length)}`
+            : undefined
+        }
         actions={
           <Button
             size="sm"
@@ -663,57 +666,6 @@ export function RunsPage() {
           </Button>
         }
       >
-        {scopeKind !== 'manual' && (
-          <p className="app-run-hint">
-            当前范围是「
-            {scopeKind === 'all' ? '全部节点' : scopeKind === 'subscription' ? '按订阅' : '按地区'}
-            」，节点由引擎筛选，这里的勾选不参与本次检查。
-          </p>
-        )}
-        {nodesQuery.isError ? (
-          <Banner
-            tone="danger"
-            title="读取节点失败"
-            description={errorMessage(nodesQuery.error)}
-            actions={
-              <Button
-                size="sm"
-                iconLeft={<IconRefresh size={13} />}
-                onClick={() => void nodesQuery.refetch()}
-              >
-                重试
-              </Button>
-            }
-          />
-        ) : nodes.length === 0 ? (
-          <EmptyState
-            compact
-            title="还没有可检查的节点"
-            description="先在「节点管理」导入订阅，检查只针对你自己的节点。"
-          />
-        ) : (
-          <ul className="app-check-list" aria-label="选择待检查节点">
-            {nodes.map((node) => (
-              <li key={node.id}>
-                <label className={cx('app-check-item', selectedNodeIds.includes(node.id) && 'is-selected')}>
-                  <input
-                    type="checkbox"
-                    checked={selectedNodeIds.includes(node.id)}
-                    // 运行中仍可勾选：下一次检查要跑哪些节点，用户现在就要能定
-                    // （PRD 5.1.1（1）②：只在能力未就绪、提交中、非手动范围时禁用）。
-                    disabled={!checksReady || starting || scopeKind !== 'manual'}
-                    onChange={() => toggleNode(node.id)}
-                  />
-                  <span className="app-check-item__name">{node.name}</span>
-                  <span className="app-tag">{PROTOCOL_LABELS[node.protocol] ?? node.protocol}</span>
-                  <span className="mono app-cell-ellipsis">
-                    {node.host}:{node.port}
-                  </span>
-                </label>
-              </li>
-            ))}
-          </ul>
-        )}
         <div className="app-run-semantics">
           <label className="app-run-field">
             <span>检查范围</span>
@@ -761,7 +713,7 @@ export function RunsPage() {
             <fieldset className="app-run-field" aria-label="按地区">
               <legend>地区</legend>
               {availableRegions.length === 0 ? (
-                <span className="app-dev-note">节点名里没有可识别的地区</span>
+                <span className="app-muted">节点名里没有可识别的地区</span>
               ) : (
                 availableRegions.map((code) => (
                   <label key={code} className="app-check-option">
@@ -840,11 +792,61 @@ export function RunsPage() {
             {formatNumber(scopedNodeCount)} 节点 × {speedVolumeMB} MB），任务耗时增加约 2–3 分钟。
           </p>
         )}
+        {scopeKind !== 'manual' && (
+          <p className="app-run-hint">
+            当前范围是「
+            {scopeKind === 'all' ? '全部节点' : scopeKind === 'subscription' ? '按订阅' : '按地区'}
+            」，节点由引擎筛选，这里的勾选不参与本次检查。
+          </p>
+        )}
+        {nodesQuery.isError ? (
+          <Banner
+            tone="danger"
+            title="读取节点失败"
+            description={errorMessage(nodesQuery.error)}
+            actions={
+              <Button
+                size="sm"
+                iconLeft={<IconRefresh size={13} />}
+                onClick={() => void nodesQuery.refetch()}
+              >
+                重试
+              </Button>
+            }
+          />
+        ) : nodes.length === 0 ? (
+          <EmptyState
+            compact
+            title="还没有可检查的节点"
+            description="先在「节点管理」导入订阅，检查只针对你自己的节点。"
+          />
+        ) : (
+          <ul className="app-check-list" aria-label="选择待检查节点">
+            {nodes.map((node) => (
+              <li key={node.id}>
+                <label className={cx('app-check-item', selectedNodeIds.includes(node.id) && 'is-selected')}>
+                  <input
+                    type="checkbox"
+                    checked={selectedNodeIds.includes(node.id)}
+                    // 运行中仍可勾选：下一次检查要跑哪些节点，用户现在就要能定
+                    // （PRD 5.1.1（1）②：只在能力未就绪、提交中、非手动范围时禁用）。
+                    disabled={!checksReady || starting || scopeKind !== 'manual'}
+                    onChange={() => toggleNode(node.id)}
+                  />
+                  <span className="app-check-item__name">{node.name}</span>
+                  <span className="app-tag">{PROTOCOL_LABELS[node.protocol] ?? node.protocol}</span>
+                  <span className="mono app-cell-ellipsis">
+                    {node.host}:{node.port}
+                  </span>
+                </label>
+              </li>
+            ))}
+          </ul>
+        )}
       </Card>
 
       <Card
         title="当前任务"
-        subtitle="单任务串行 · 进度来自引擎的 SSE 事件流"
         actions={
           job?.status === 'running' || job?.status === 'queued' ? (
             <div className="app-run-actions">
@@ -991,7 +993,6 @@ export function RunsPage() {
 
       <Card
         title="运行历史"
-        subtitle="历次检查的规模、结果与耗时；点一行看当时的证据。"
         actions={
           <div className="app-run-actions">
             <span className="app-tag" data-testid="runs-count">

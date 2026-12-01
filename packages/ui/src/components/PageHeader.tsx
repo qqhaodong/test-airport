@@ -10,11 +10,12 @@ export interface PageHeaderProps {
 }
 
 /**
- * 页面头部（Stitch 壳层：页面标题在 52px 统一工具栏里，画布内不再重复一遍）。
+ * 页面头部（壳层：页面标题在 52px 统一工具栏里，画布内不再重复一遍）。
  *
- * 有页面级操作时：说明文字在左、操作区右对齐同排显示；标题仍以视觉隐藏的 h1
- * 保留，供读屏与文档大纲使用——不把同一句标题在工具栏和画布里写两遍。
- * 没有操作时（例如 404）：退回紧凑的可见标题 + 说明，页面不至于只剩一句话。
+ * 标题始终以视觉隐藏的 h1 保留，供读屏与文档大纲使用。
+ * - 有页面级操作：操作区右对齐成一行；`description` 只在确有必要时才传。
+ * - 既没有操作也没有说明（常态）：只输出隐藏的 h1，不占画布高度。
+ * - 只有说明没有操作（例如 404）：退回紧凑的可见标题 + 说明，页面不至于只剩一句话。
  */
 export function PageHeader({ title, description, actions, meta, className }: PageHeaderProps) {
   if (actions) {
@@ -34,6 +35,10 @@ export function PageHeader({ title, description, actions, meta, className }: Pag
         </div>
       </header>
     )
+  }
+
+  if (!description) {
+    return <h1 className={cx('sr-only', className)}>{title}</h1>
   }
 
   return (

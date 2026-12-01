@@ -409,9 +409,9 @@ async function runChain() {
     )),
   )
   check(
-    '背景标题区 / 侧栏与主面板 / 状态条全部 inert',
+    '背景标题区 / 侧栏与主面板全部 inert',
     await evaluate(
-      `['.app-titlebar', '.app-body', '.app-statusbar'].every(s => document.querySelector(s)?.hasAttribute('inert'))`,
+      `['.app-titlebar', '.app-body'].every(s => document.querySelector(s)?.hasAttribute('inert'))`,
     ),
   )
   await realEsc()

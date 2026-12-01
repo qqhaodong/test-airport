@@ -436,7 +436,6 @@ export function NodesPage() {
     <div className="app-page app-page--t13-text">
       <PageHeader
         title="节点管理"
-        description="订阅里的节点都在这本总账里：按来源分组，逐个看清接入点、出口与检查结论。"
         actions={
           <>
             {/* 两个动作目的不同，都保留：本页主职是「看清节点」，导入只是补充入口，
@@ -476,27 +475,6 @@ export function NodesPage() {
             title="检查能力未就绪，检查入口已禁用"
             description={CHECKS_UNAVAILABLE_NOTICE}
           />
-        </div>
-      )}
-
-      {/* 表6 批量操作条：勾选后出现，提供「批量检查」与「取消选择」。 */}
-      {checkedIds.length > 0 && (
-        <div className="app-batchbar" role="status" data-testid="batch-bar">
-          <span>已选择 {formatNumber(checkedIds.length)} 个节点</span>
-          <div className="app-row">
-            <Button
-              size="sm"
-              variant="primary"
-              disabled={!checksReady || batchBusy}
-              title={checksReady ? '对勾选的节点发起 AI + 纯净度检查' : CHECKS_UNAVAILABLE_HINT}
-              onClick={() => void runChecked()}
-            >
-              {batchBusy ? '正在发起…' : '批量检查'}
-            </Button>
-            <Button size="sm" onClick={() => setCheckedIds([])}>
-              取消选择
-            </Button>
-          </div>
         </div>
       )}
 
@@ -578,35 +556,28 @@ export function NodesPage() {
         </span>
       </Card>
 
-      <Card
-        title="全部节点"
-        subtitle="列表字段全部来自本机数据库与检查结果；IP、延迟与 AI 状态要等检查跑完才会出现。"
-        actions={
-          <>
-            <span className="app-tag">{formatNumber(total)} 个节点</span>
+      {/* 表6 批量操作条：勾选后出现，是本页唯一的批量检查入口（含「批量检查」与「取消选择」）。 */}
+      {checkedIds.length > 0 && (
+        <div className="app-batchbar" role="status" data-testid="batch-bar">
+          <span>已选择 {formatNumber(checkedIds.length)} 个节点</span>
+          <div className="app-row">
             <Button
               size="sm"
               variant="primary"
-              disabled={!checksReady || checkedIds.length === 0 || batchBusy}
-              title={
-                !checksReady
-                  ? CHECKS_UNAVAILABLE_HINT
-                  : checkedIds.length === 0
-                    ? '先勾选要检查的节点'
-                    : `对勾选的 ${checkedIds.length} 个节点发起检查`
-              }
+              disabled={!checksReady || batchBusy}
+              title={checksReady ? '对勾选的节点发起 AI + 纯净度检查' : CHECKS_UNAVAILABLE_HINT}
               onClick={() => void runChecked()}
             >
-              {batchBusy ? '正在发起…' : `检查所选（${checkedIds.length}）`}
+              {batchBusy ? '正在发起…' : '批量检查'}
             </Button>
-            {checkedIds.length > 0 && (
-              <Button size="sm" onClick={() => setCheckedIds([])}>
-                清除勾选
-              </Button>
-            )}
-          </>
-        }
-      >
+            <Button size="sm" onClick={() => setCheckedIds([])}>
+              取消选择
+            </Button>
+          </div>
+        </div>
+      )}
+
+      <section className="app-nodes-section" aria-label="节点列表">
         {batchError && <Banner tone="danger" title="检查发起失败" description={batchError} />}
         {groupError && <Banner tone="danger" title="检查本组发起失败" description={groupError} />}
         {/* 配置修订失效提示（最新体检结果视图）：过期 ≠ 故障——历史结论照旧展示，
@@ -753,16 +724,19 @@ export function NodesPage() {
                       className="app-table__group-toggle"
                       aria-expanded={!collapsed}
                       aria-label={`${collapsed ? '展开' : '折叠'}订阅分组 ${subscription?.name ?? groupId}`}
+                      title={
+                        subscription
+                          ? `${subscription.name}\n更新频率：${describeCron(subscription.updateCron ?? '')}`
+                          : undefined
+                      }
                       onClick={() => toggleGroup(groupId)}
                     >
                       <span className="app-table__group-dot" aria-hidden="true" />
-                      {subscription?.name ?? groupId}
-                      <span className="app-tag">{formatNumber(groupNodes.length)} 个节点</span>
-                      <span className="app-muted mono">{subscription?.url || '（无地址来源）'}</span>
-                      <span className="app-muted">
+                      <span className="app-table__group-name">{subscription?.name ?? groupId}</span>
+                      <span className="app-tag app-table__group-count">{formatNumber(groupNodes.length)} 个节点</span>
+                      <span className="app-muted app-table__group-time">
                         {subscription?.lastRefreshedAt ? `更新于 ${formatDateTime(subscription.lastRefreshedAt)}` : '尚未拉取'}
                       </span>
-                      <span className="app-muted">{describeCron(subscription?.updateCron ?? '')}</span>
                     </button>
                     <div className="app-row">
                       <Button
@@ -937,7 +911,7 @@ export function NodesPage() {
             })}
           </div>
         )}
-      </Card>
+      </section>
 
       {selectedId && detail && (
         <NodeDetailDrawer

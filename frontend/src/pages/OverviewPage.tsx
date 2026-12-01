@@ -17,28 +17,21 @@ import { listAllNodes } from '../api/catalog'
 import type { RunJob } from '@ipcheck/contracts'
 import type { ProxyNode } from '@ipcheck/contracts'
 import { FirstRunEntryBar } from '../components/first-run-guide'
+import { LineChart } from '../components/charts'
 import { onGuideChange, readGuideState, requestGuideOpen, skipGuide } from '../lib/guide'
-
-const ENGINE_TEXT = {
-  ready: '已就绪',
-  starting: '启动中',
-  unavailable: '不可用',
-  restarting: '重启中',
-  stopped: '已停止',
-} as const
 
 import { useNodesLatestResults } from '../api/latest'
 import { useRecommendations } from '../api/m4'
 import { RUNS_KEY, listRuns } from '../api/runs'
 import { errorMessage } from '../api/client'
-import { formatDateTime, formatDuration, formatNumber, formatUptime } from '../lib/format'
+import { formatDateTime, formatDuration, formatNumber } from '../lib/format'
 import { staleCount } from '../lib/config-stale'
 import { passRateOf } from '../lib/run-stats'
 
 
 export function OverviewPage() {
   const navigate = useNavigate()
-  const { config, meta, status, error, refresh, isLoading, hasCapability } = useEngine()
+  const { meta, refresh, isLoading, hasCapability } = useEngine()
   const [guideState, setGuideState] = useState(() => readGuideState())
   const counts = meta?.counts
   const dataReady = hasCapability('subscriptions') && hasCapability('checks')
@@ -264,13 +257,16 @@ export function OverviewPage() {
   // 表2 近7天平均延迟趋势：按天聚合运行历史里的 Google 延迟；无样本的天如实留空
   const trendDays = useMemo(() => {
     const today = new Date()
-    const days: Array<{ key: string; label: string; values: number[] }> = []
+    const days: Array<{ date: string; label: string; values: number[] }> = []
     for (let offset = 6; offset >= 0; offset -= 1) {
       const day = new Date(today)
       day.setDate(day.getDate() - offset)
+      const year = day.getFullYear()
+      const month = String(day.getMonth() + 1).padStart(2, '0')
+      const date = String(day.getDate()).padStart(2, '0')
       days.push({
-        key: `${day.getFullYear()}-${day.getMonth()}-${day.getDate()}`,
-        label: offset === 0 ? '今日' : `${String(day.getMonth() + 1).padStart(2, '0')}-${String(day.getDate()).padStart(2, '0')}`,
+        date: `${year}-${month}-${date}`,
+        label: offset === 0 ? '今日' : `${month}-${date}`,
         values: [],
       })
     }
@@ -278,16 +274,18 @@ export function OverviewPage() {
       const time = Date.parse(run.finishedAt ?? run.createdAt)
       if (!Number.isFinite(time)) continue
       const day = new Date(time)
-      const bucket = days.find(
-        (item) =>
-          item.key === `${day.getFullYear()}-${day.getMonth()}-${day.getDate()}`,
-      )
+      const year = day.getFullYear()
+      const month = String(day.getMonth() + 1).padStart(2, '0')
+      const date = String(day.getDate()).padStart(2, '0')
+      const isoDate = `${year}-${month}-${date}`
+      const bucket = days.find((item) => item.date === isoDate)
       if (!bucket) continue
       for (const result of run.results ?? []) {
         if (result.google?.status === 'ok') bucket.values.push(result.google.latencyMs)
       }
     }
     const rows = days.map((day) => ({
+      date: day.date,
       label: day.label,
       avg: day.values.length
         ? Math.round(day.values.reduce((sum, value) => sum + value, 0) / day.values.length)
@@ -660,7 +658,6 @@ export function OverviewPage() {
     <div className="app-page app-page--t13-text">
       <PageHeader
         title="概览"
-        description="打开应用先看全局：节点规模、AI 可用性、延迟与推荐结论。所有数字都来自本机真实数据。"
         actions={
           <Button size="sm" onClick={refreshOverviewData} loading={isLoading}>
             刷新数据
@@ -750,7 +747,7 @@ export function OverviewPage() {
       <div className="app-two-col">
         <Card
           title="近 7 天平均延迟趋势"
-          subtitle="按天的全量节点平均延迟（RTT ms）"
+          meta={trendDays.current ? `当前 ${formatNumber(trendDays.current.avg as number)} ms` : undefined}
         >
           {runsPending ? (
             <p className="app-muted" data-testid="trend-loading" role="status">
@@ -765,30 +762,23 @@ export function OverviewPage() {
               {disabledCapabilityText}不可用，暂无法统计近 7 天趋势。
             </p>
           ) : (
-            <>
-              {trendDays.current ? (
-                <p className="app-dev-note">
-                  当前 {formatNumber(trendDays.current.avg as number)} ms
-                </p>
-              ) : null}
-              <div className="app-dist" aria-label="近7天平均延迟">
-                {trendDays.rows.map((row) => (
-                  <div key={row.label} className="app-dist__row" title={`${row.label}：${row.avg === null ? '当日无检查样本' : `${row.avg} ms（${row.samples} 个样本）`}`}>
-                    <span className="app-dist__label">{row.label}</span>
-                    <span className="app-dist__bar" aria-hidden="true">
-                      <span style={{ width: row.avg === null ? '0%' : `${Math.min(100, (row.avg / 600) * 100)}%` }} />
-                    </span>
-                    <span className="app-dist__count">{row.avg === null ? '—' : `${formatNumber(row.avg)} ms`}</span>
-                  </div>
-                ))}
-              </div>
-            </>
+            <LineChart
+              series={[
+                {
+                  nodeId: 'avg',
+                  nodeName: '全量节点平均',
+                  points: trendDays.rows
+                    .filter((row) => row.avg !== null)
+                    .map((row) => ({ date: row.date, ms: row.avg as number })),
+                },
+              ]}
+              yUnit="ms"
+              ariaLabel="近 7 天平均延迟趋势"
+              height={180}
+            />
           )}
         </Card>
-        <Card
-          title="地区可用节点分布"
-          subtitle="可用节点数前 6 的地区"
-        >
+        <Card title="地区可用节点分布">
           {directoryState === 'loading' || directoryState === 'pending' || (dataReady && latestQuery.isPending) ? (
             <p className="app-muted" data-testid="region-loading" role="status">
               正在加载节点地区与检查结果…
@@ -808,26 +798,26 @@ export function OverviewPage() {
           ) : (
             <>
               {regionRows.rows.length === 0 ? (
-                <p className="app-dev-note">「—」还没有可归属地区的检查结果。</p>
+                <p className="app-muted">「—」还没有可归属地区的检查结果。</p>
               ) : (
-                <div className="app-dist" aria-label="地区可用节点分布">
-                  {regionRows.rows.map((row) => {
-                    const max = Math.max(...regionRows.rows.map((item) => item.ok), 1)
-                    return (
-                      <div key={row.code} className="app-dist__row" title={`${row.label}：${row.ok}/${row.total} 可用`}>
-                        <span className="app-dist__label">{row.label}</span>
-                        <span className="app-dist__bar" aria-hidden="true">
-                          <span style={{ width: `${(row.ok / max) * 100}%` }} />
-                        </span>
-                        <span className="app-dist__count">
-                          {formatNumber(row.ok)}/{formatNumber(row.total)}
-                        </span>
-                      </div>
-                    )
-                  })}
-                </div>
+              <div className="app-dist" aria-label="地区可用节点分布（可用数前 6 的地区）">
+                {regionRows.rows.map((row) => {
+                  const max = Math.max(...regionRows.rows.map((item) => item.ok), 1)
+                  return (
+                    <div key={row.code} className="app-dist__row" title={`${row.label}：${row.ok}/${row.total} 可用`}>
+                      <span className="app-dist__label">{row.label}</span>
+                      <span className="app-dist__bar" aria-hidden="true">
+                        <span style={{ width: `${(row.ok / max) * 100}%` }} />
+                      </span>
+                      <span className="app-dist__count">
+                        {formatNumber(row.ok)}/{formatNumber(row.total)}
+                      </span>
+                    </div>
+                  )
+                })}
+              </div>
               )}
-              <p className="app-dev-note">
+              <p className="app-card-foot">
                 {regionRows.rate === null
                   ? '离岸骨干链路接入率需先完成检查'
                   : `离岸骨干链路接入率 ${regionRows.rate}%（可用 ${formatNumber(regionRows.reachable)} ÷ 节点总数 ${formatNumber(totalNodes)}）`}
@@ -837,10 +827,9 @@ export function OverviewPage() {
         </Card>
       </div>
 
-      <div className="app-two-col">
+      <div className="app-two-col app-two-col--even">
         <Card
           title="Google 与 AI 服务可用矩阵"
-          subtitle="Google / ChatGPT / Claude / Gemini"
           actions={
             <Button size="sm" variant="ghost" onClick={refreshOverviewData}>
               刷新
@@ -902,46 +891,8 @@ export function OverviewPage() {
             </div>
           )}
         </Card>
-
-        <Card
-          title="本地引擎"
-          subtitle="Go sidecar · 仅监听 127.0.0.1"
-          actions={
-            <Button size="sm" variant="ghost" onClick={refresh}>
-              刷新状态
-            </Button>
-          }
-        >
-          <dl className="app-facts">
-            <dt>状态</dt>
-            <dd>{ENGINE_TEXT[status]}</dd>
-            <dt>引擎版本</dt>
-            <dd className="mono">{meta?.version ?? '—'}</dd>
-            <dt>平台</dt>
-            <dd className="mono">
-              {meta ? `${meta.platform}/${meta.arch}` : (config?.platform ?? '—')}
-            </dd>
-            <dt>运行时长</dt>
-            <dd className="mono">{formatUptime(meta?.uptimeMs)}</dd>
-            <dt>启动时间</dt>
-            <dd className="mono">{formatDateTime(meta?.startedAt)}</dd>
-            <dt>数据目录</dt>
-            <dd className="mono">{meta?.runtime.dataDir ?? '—'}</dd>
-            <dt>节点并发</dt>
-            <dd className="mono">{meta?.runtime.maxNodeConcurrency ?? '—'}</dd>
-          </dl>
-          {error && <p className="app-muted">{error}</p>}
-          <hr className="app-divider" />
-          <p className="app-dev-note">
-            当前能力边界：订阅导入与节点管理、检查执行与单次报告、真实历史趋势、评分推荐与配置导出均已接入；ASN / 运营方 / NAT 等画像维度暂无采集来源，界面如实显示「—」。
-          </p>
-        </Card>
-      </div>
-
-      <div className="app-two-col app-two-col--even">
         <Card
           title="推荐节点 Top 3"
-          subtitle="按当前门槛筛出的综合分前三"
           actions={
             <Button size="sm" variant="ghost" onClick={() => navigate('/recommend')}>
               查看完整列表
@@ -992,10 +943,11 @@ export function OverviewPage() {
             </ol>
           )}
         </Card>
+      </div>
 
+      <div>
         <Card
           title="最近检查运行记录"
-          subtitle="最近三次检查的通过率与耗时"
           actions={
             <Button size="sm" variant="ghost" onClick={() => navigate('/runs')}>
               全部任务
@@ -1022,7 +974,7 @@ export function OverviewPage() {
               actions={<StatusBadge status="skipped" label="等待首次检查" />}
             />
           ) : (
-            <div className="app-table" role="table" aria-label="最近检查运行记录">
+            <div className="app-table app-table--recent" role="table" aria-label="最近检查运行记录">
               {recentRuns.map((run) => (
                 <div
                   key={run.id}
@@ -1052,7 +1004,6 @@ export function OverviewPage() {
     </div>
   )
 }
-
 
 /** 表2：触发方式转译（旧任务如实「—」）。 */
 function triggerText(trigger: string | undefined): string {

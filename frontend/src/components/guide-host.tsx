@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { FirstRunGuide } from './first-run-guide'
+import { AntThemeProvider } from '../app/antd-theme'
 import {
   completeGuide,
   onGuideChange,
@@ -54,5 +55,9 @@ export interface GuideHostProps {
 }
 
 export function GuideHost({ open, onFinish }: GuideHostProps) {
-  return <FirstRunGuide open={open} onFinish={onFinish} />
+  return (
+    <AntThemeProvider>
+      <FirstRunGuide open={open} onFinish={onFinish} />
+    </AntThemeProvider>
+  )
 }

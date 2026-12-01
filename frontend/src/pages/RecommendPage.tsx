@@ -87,7 +87,6 @@ export function RecommendPage() {
     <div className="app-page app-page--t14-text">
       <PageHeader
         title="节点推荐"
-        description="检查结论的兑现页：十几个候选里该固定哪几个当主力，以及每个分数是怎么算出来的。"
         actions={
           <Button size="sm" onClick={() => navigate('/settings/scoring')}>
             调整门槛
@@ -95,18 +94,18 @@ export function RecommendPage() {
         }
       />
 
-      <Banner
-        tone="info"
-        title="当前门槛"
-        description={
-          <>
-            AI 可用 ≥ {thresholds.aiMinAvailable}/{thresholds.aiTotal} · Google 延迟 ≤{' '}
-            {thresholds.maxLatencyMs} ms · 纯净分 ≥ {thresholds.minPurity} · 速度 ≥{' '}
-            {thresholds.minSpeedMbps} Mbps。修改门槛或检查项后，推荐结果会在下次检查完成时自动刷新；
-            速度未测时该维度权重按比例回填（没测 ≠ 不合格）。
-          </>
-        }
-      />
+      <p
+        className="app-threshold-bar"
+        title="修改门槛或检查项后，推荐结果会在下次检查完成时自动刷新；速度未测时该维度权重按比例回填（没测 ≠ 不合格）。"
+      >
+        <span className="app-threshold-bar__label">当前门槛</span>
+        <span>
+          AI 可用 ≥ {thresholds.aiMinAvailable}/{thresholds.aiTotal}
+        </span>
+        <span>Google 延迟 ≤ {thresholds.maxLatencyMs} ms</span>
+        <span>纯净分 ≥ {thresholds.minPurity}</span>
+        <span>速度 ≥ {thresholds.minSpeedMbps} Mbps</span>
+      </p>
 
       {staleError && <Banner tone="danger" title="重新体检发起失败" description={staleError} />}
 
@@ -150,7 +149,7 @@ export function RecommendPage() {
       )}
 
       {!isLoading && !isError && data && !data.hasRun && (
-        <Card title="推荐 Top 3" subtitle="综合分前三，仅作展示；凡过门槛的节点全部入选">
+        <Card title="推荐 Top 3">
           <EmptyState
             icon={<IconRecommend size={22} />}
             title="还没跑过检查"
@@ -165,7 +164,7 @@ export function RecommendPage() {
       )}
 
       {!isLoading && !isError && data?.hasRun && candidates.length === 0 && (
-        <Card title="推荐 Top 3" subtitle="按当前门槛筛选 · 没有节点同时满足全部条件">
+        <Card title="推荐 Top 3">
           <EmptyState
             title="当前门槛下没有可用节点"
             description="没有节点同时满足今天的门槛。可以放宽门槛，也可以先看全部节点的原始判定。"
@@ -192,7 +191,12 @@ export function RecommendPage() {
                 className={highlighted?.nodeId === candidate.nodeId ? 'is-highlighted' : undefined}
                 title={`#${candidate.rank} ${candidate.nodeName}`}
                 subtitle={`${candidate.exitIp ?? '出口 IP 未采到'} · ${candidate.protocol.toUpperCase()}`}
-                actions={<span className="app-score">{candidate.total.toFixed(1)} 分</span>}
+                actions={
+                  <span className="app-score">
+                    {candidate.total.toFixed(1)}
+                    <small>分</small>
+                  </span>
+                }
               >
                 <DimensionBars candidate={candidate} />
                 <div className="app-chip-row">
@@ -212,10 +216,13 @@ export function RecommendPage() {
                     纯净分为有限口径：未测量维度只可能扣分、不会加分，分数与评级都是上限。
                   </p>
                 )}
-                <PurityBreakdown
-                  purity={candidate.purity}
-                  label={`${candidate.nodeName} 纯净度评分`}
-                />
+                <details className="app-fold">
+                  <summary>纯净度评分明细</summary>
+                  <PurityBreakdown
+                    purity={candidate.purity}
+                    label={`${candidate.nodeName} 纯净度评分`}
+                  />
+                </details>
                 <div className="app-row">
                   <Button size="sm" variant="primary" onClick={() => exportNode(candidate)}>
                     导出此节点配置
@@ -246,8 +253,7 @@ export function RecommendPage() {
 
           <Card
             title="全部候选"
-            subtitle={`共 ${candidates.length} 个节点通过门槛（不按地区去重）`}
-            actions={<span className="app-tag">评估 {data.report.evaluated} 个</span>}
+            meta={`${candidates.length} 个节点通过门槛 · 评估 ${data.report.evaluated} 个`}
           >
             <div className="app-table app-table--recommend" role="table" aria-label="全部候选">
               <div className="app-table__head" role="row">
@@ -307,7 +313,7 @@ export function RecommendPage() {
 
       {/* 未入选原因与候选数量无关：零候选时恰恰最需要看到「为什么全被淘汰」。 */}
       {!isLoading && !isError && data?.hasRun && nonCandidates.length > 0 && (
-        <Card title="未入选节点" subtitle="每个未通过门槛的节点都给具体原因，不做黑箱淘汰">
+        <Card title="未入选节点">
           <ul className="app-reason-list">
             {nonCandidates.map((candidate) => (
               <li key={candidate.nodeId}>
@@ -354,6 +360,7 @@ function DimensionBars({ candidate }: { candidate: RecommendationCandidate }) {
             <span className="app-dimension__track" aria-hidden="true">
               <span
                 className="app-dimension__fill"
+                data-health={ratio >= 0.8 ? 'good' : ratio >= 0.5 ? 'fair' : 'poor'}
                 style={{ width: `${Math.round(ratio * 100)}%` }}
               />
             </span>

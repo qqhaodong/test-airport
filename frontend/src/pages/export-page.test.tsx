@@ -673,7 +673,7 @@ describe('ExportPage 导出服务', () => {
     ).toBe(true)
 
     // 副标题随监听范围动态（不再硬编码「仅监听 127.0.0.1」）
-    expect(screen.getByText(/把当前草稿暴露为带令牌的本地订阅地址（当前局域网监听）/)).toBeTruthy()
+    expect(screen.getByText('局域网监听')).toBeTruthy()
 
     // 客户端接入卡：说明原因与出路，不显示误导性的「服务启动后出现二维码」
     expect(screen.getByText(/检测到本机局域网地址后/)).toBeTruthy()
@@ -1184,13 +1184,13 @@ describe('ExportPage 推荐深链（Task 9）', () => {
   })
 })
 
-// ── Task 15R：Antigravity UI 4/5 设计层不变式（源码级，同 13R/14R 先例）──
+// ── 配置导出 / 设置 设计层不变式（源码级，同概览页先例）──
 
-describe('Task 15R：配置导出 / 设置设计层不变式', () => {
+describe('配置导出 / 设置设计层不变式', () => {
   const css = readFileSync(resolve(process.cwd(), 'frontend/src/styles/global.css'), 'utf8')
-  // 本批覆盖块的边界：从 4/5 分节注释到 3/5 分节注释（14R 块）之前。
-  const start = css.indexOf('Antigravity UI 4/5（Task 15R）')
-  const end = css.indexOf('Antigravity UI 3/5（Task 14R）')
+  // 页面作用域块的边界：从 t15 分节注释到 t14 分节注释之前。
+  const start = css.indexOf('页面作用域：配置导出 / 设置（.app-page--t15-text）')
+  const end = css.indexOf('页面作用域：检查任务 / 趋势 / 推荐（.app-page--t14-text）')
   const block = start >= 0 && end > start ? css.slice(start, end) : ''
 
   /**
@@ -1226,9 +1226,11 @@ describe('Task 15R：配置导出 / 设置设计层不变式', () => {
     }
   })
 
-  it('15px 文本基线、8pt 节奏与 140pt 标签列写在页面作用域内', () => {
+  it('8pt 节奏与 140pt 标签列写在页面作用域内，整页不覆盖字号', () => {
     expect(block).toMatch(/\.app-page--t15-text\s*\{[^}]*gap:\s*16px/)
-    expect(block).toMatch(/\.app-page--t15-text\s*\{[^}]*font-size:\s*15px/)
+    expect(block).not.toMatch(/\.app-page--t15-text\s*\{[^}]*font-size:/)
+    // 整页字号角色清单（:is(...) { font-size }）已移除；:is 仅用于状态选择器。
+    expect(block).not.toMatch(/:is\([^)]*\)\s*\{\s*font-size:/)
     // 表单栅格：标签列 140pt、行列间距 16pt（原 150px/12px）。
     expect(block).toMatch(
       /\.app-page--t15-text \.app-form-grid\s*\{[^}]*grid-template-columns:\s*140px minmax\(0, 1fr\)/,
@@ -1267,36 +1269,10 @@ describe('Task 15R：配置导出 / 设置设计层不变式', () => {
     expect(block).not.toContain('!important')
   })
 
-  it('覆盖块置于 Task 14R 块之前（14R/13R 的截取区间不受影响）', () => {
+  it('页面作用域块顺序：t15 在 t14 之前，t14 在 t13 之前（各块按分节注释截取）', () => {
     expect(start).toBeGreaterThan(0)
     expect(end).toBeGreaterThan(start)
-    const end14 = css.indexOf('Antigravity UI 2/5（Task 13R）')
-    expect(end14).toBeGreaterThan(end)
-  })
-
-  // P2：层级不再靠「整页一律 15px」冒充；同时锁住导出历史表按实测内容宽度排的轨道。
-  it('字号按语义分档：功能文本 15px、逐项列出的辅助说明 13px', () => {
-    const rolesOf = (size: number): string =>
-      [...block.matchAll(/:is\(([\s\S]*?)\)\s*\{\s*font-size:\s*(\d+)px/g)]
-        .filter((match) => match[2] === String(size))
-        .map((match) => match[1] ?? '')
-        .join('\n')
-
-    for (const cls of ['.app-form-label', '.app-form-value', '.app-table__head', '.app-table__row', '.ui-button', '.ui-status', '.app-tag']) {
-      expect(rolesOf(15), `${cls} 应保持 15px`).toContain(cls)
-    }
-    for (const cls of [
-      '.ui-page-header__description',
-      '.ui-card__subtitle',
-      '.app-note-inline',
-      '.ui-inline-note',
-      '.app-dev-note',
-      '.ui-empty__hint',
-      '.app-table__loading',
-    ]) {
-      expect(rolesOf(13), `${cls} 应在辅助说明 13px 档`).toContain(cls)
-      expect(rolesOf(15), `${cls} 不得留在 15px 角色清单里`).not.toContain(cls)
-    }
+    expect(css.indexOf('页面作用域：概览 / 节点管理（.app-page--t13-text）')).toBeGreaterThan(end)
   })
 
   it('导出历史表按实测内容宽度排轨道：校验列宽窗 176px、窄窗 120px + 徽标换行', () => {
@@ -1325,7 +1301,7 @@ describe('Task A：焦点环与首检步骤序号颜色', () => {
   const darkAt = tokensCss.indexOf("[data-theme='dark']")
   const lightSource = tokensCss.slice(0, darkAt)
   const darkSource = tokensCss.slice(darkAt)
-  const t15Start = globalCss.indexOf('Antigravity UI 4/5（Task 15R）')
+  const t15Start = globalCss.indexOf('页面作用域：配置导出 / 设置（.app-page--t15-text）')
   const t15Block = t15Start >= 0 ? globalCss.slice(t15Start) : ''
 
   function rawToken(name: string, theme: 'light' | 'dark'): string {
@@ -1465,7 +1441,8 @@ describe('Task A：焦点环与首检步骤序号颜色', () => {
   it('两页作用域与全局焦点环用同一枚令牌，宽度/偏移未被改动', () => {
     expect(t15Block).toMatch(/\.app-page--t15-text :is\([^)]*\):focus-visible\s*\{[^}]*outline:\s*2px solid var\(--focus-ink\);[^}]*outline-offset:\s*2px/)
     expect(t15Block).toMatch(/\.app-page--t15-text \.ui-segmented__item:focus-visible,\s*\.app-page--t15-text \.ui-button:focus-visible\s*\{[^}]*outline:\s*2px solid var\(--focus-ink\)/)
-    expect(globalCss).toMatch(/:root\[data-theme='light'\][^{]*\{[^}]*--focus-ink:\s*var\(--color-accent\)/)
-    expect(globalCss).toMatch(/\[data-theme='dark'\][^{]*\{[^}]*--focus-ink:\s*var\(--color-accent-strong\)/)
+    // --focus-ink 现在由令牌层统一提供（gen_tokens.mjs → tokens.css），不再散落在 global.css。
+    expect(lightSource).toMatch(/--focus-ink:\s*var\(--color-accent\)/)
+    expect(darkSource).toMatch(/--focus-ink:\s*var\(--color-accent-strong\)/)
   })
 })

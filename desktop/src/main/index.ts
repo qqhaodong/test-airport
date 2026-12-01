@@ -19,6 +19,8 @@ import { captureNativeQuitDialog } from './tray-native-evidence'
 import { IPC, isSafeExternalUrl, isTrustedRendererUrl } from '../shared/ipc-contract'
 import { engineBinaryPath } from './target'
 import { applyMacDockIcon, resolveAppIconPaths } from './app-icon'
+import { buildContextMenuTemplate } from './context-menu'
+import { MINIMUM_WINDOW_SIZE, resolveInitialWindowSize } from './window-size'
 
 const devServerUrl = process.env.VITE_DEV_SERVER_URL
 const smokeMode = process.env.IPCHECK_SMOKE === '1'
@@ -127,25 +129,14 @@ supervisor.on('state', broadcastEngineState)
 
 async function createWindow(): Promise<BrowserWindow> {
   const { workAreaSize } = screen.getPrimaryDisplay()
-  // Antigravity 外壳基线（Task 12）：最小 1024×680、默认 1280×800。
-  // Task D（全局尺度，终态）：**最小尺寸保持 1024×680 不动**——1024×680 是 PRD / 验收
-  //   矩阵里点名的窗口尺寸，把它抬成 1120 等于用"禁止小窗"绕过密度问题，且让 1024 这一列
-  //   无法在真实窗口下取证。表宽问题在布局侧解决，用的是**方案 C：列优先级**
-  //   ——≤1120 时整列隐藏节点表的第 3/7/9 列（协议 / 纯净分 / 状态），10 轨降为 7 轨，
-  //   节点列下限仍 170px，该档**不改编组 padding、不改列间隙**（曾经的方案 B「压 padding
-  //   12→8、gap 10→6、节点列 170→150」实测造成 13px 硬截断，已整体回退）。
-  //   实测 1024 为 7 列 / 701px 轨道空间，scrollWidth === clientWidth，无滚动条。
-  //   详见 frontend/src/styles/global.css「表7」段。
-  //   默认尺寸 1280×800 → 1360×860：让最密页面首屏一次看全（高 860 仍 ≤900，
-  //   a7 的 initialViewport.h ≤ 900 不变）。workArea 比 1024 还小时夹取保底；窗口仍可自由调整。
-  const width = Math.min(1360, Math.max(1024, workAreaSize.width - 80))
-  const height = Math.min(860, Math.max(680, workAreaSize.height - 80))
+  // 默认 1280×800、原生最小 1024×680；工作区更小时逐轴收缩，见 window-size.ts。
+  const { width, height } = resolveInitialWindowSize(workAreaSize)
 
   const window = new BrowserWindow({
     width,
     height,
-    minWidth: 1024,
-    minHeight: 680,
+    minWidth: MINIMUM_WINDOW_SIZE.width,
+    minHeight: MINIMUM_WINDOW_SIZE.height,
     show: false,
     title: 'IPCheck 节点体检台',
     icon: appIconPaths().png,
@@ -183,6 +174,12 @@ async function createWindow(): Promise<BrowserWindow> {
 
   window.webContents.on('will-attach-webview', (event) => {
     event.preventDefault()
+  })
+
+  window.webContents.on('context-menu', (_event, params) => {
+    const template = buildContextMenuTemplate(params)
+    if (template.length === 0) return
+    Menu.buildFromTemplate(template).popup({ window })
   })
 
   if (smokeMode) {

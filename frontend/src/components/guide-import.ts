@@ -1,6 +1,7 @@
 import type {
   ImportSubscriptionRequest,
   ImportSubscriptionResponse,
+  SubscriptionNetworkMode,
 } from '@ipcheck/contracts'
 import { MAX_SUBSCRIPTION_BYTES } from '@ipcheck/contracts'
 import { describeSubscriptionFailure } from '../api/subscription-errors'
@@ -26,6 +27,8 @@ export interface ImportOutcome {
   subscriptionName: string
   imported: number
   accounting: string
+  /** 系统代理通道不可用，已自动改用直连完成导入。 */
+  viaDirect?: boolean
 }
 
 interface ImportItemBase {
@@ -39,6 +42,11 @@ interface ImportItemBase {
 export interface UrlImportItem extends ImportItemBase {
   kind: 'url'
   url: string
+  /**
+   * 网络模式。默认不带（引擎按「系统代理」处理）；只有用户在失败卡片上明确点了
+   * 「改用直连重试」才会变成 'direct'。引擎不会自己降级。
+   */
+  networkMode?: SubscriptionNetworkMode
 }
 
 export interface FileImportItem extends ImportItemBase {
@@ -63,7 +71,9 @@ export interface PasteImportItem extends ImportItemBase {
 
 export type ImportItem = UrlImportItem | FileImportItem | PasteImportItem
 
-export type ImportItemPatch = Partial<Pick<ImportItemBase, 'status' | 'failure' | 'outcome'>>
+export type ImportItemPatch = Partial<Pick<ImportItemBase, 'status' | 'failure' | 'outcome' | 'clientRequestId'>> & {
+  networkMode?: SubscriptionNetworkMode
+}
 
 /** 4 MiB：与引擎导入路由的内容上限一致（MAX_SUBSCRIPTION_BYTES）。 */
 export const SUBSCRIPTION_LIMIT_LABEL = `${MAX_SUBSCRIPTION_BYTES / 1024 / 1024} MiB`
@@ -123,6 +133,20 @@ export function urlItemProblem(items: readonly UrlImportItem[], index: number): 
   return null
 }
 
+/** 系统代理解析通道不可用的两类错误：引导导入会自动改用直连重试一次。 */
+const DIRECT_FALLBACK_CODES = new Set(['SUB_NETWORK_CAPABILITY_UNAVAILABLE', 'SUB_PROXY_UNAVAILABLE'])
+
+/**
+ * 该失败是否应自动改用直连：只对订阅链接、且还没用过直连的条目生效。
+ * 换网络模式必须同时换 clientRequestId——引擎按整个请求体做幂等哈希，
+ * 同一编号配不同 networkMode 会得到 409 IMPORT_REQUEST_CONFLICT。
+ */
+export function directFallbackFor(item: ImportItem, failure: SubscriptionFailure): UrlImportItem | null {
+  if (item.kind !== 'url' || item.networkMode === 'direct') return null
+  if (!DIRECT_FALLBACK_CODES.has(failure.code)) return null
+  return { ...item, networkMode: 'direct', clientRequestId: crypto.randomUUID() }
+}
+
 export function utf8Bytes(text: string): number {
   return new TextEncoder().encode(text).length
 }
@@ -147,7 +171,12 @@ export function isSubmittable(item: ImportItem): boolean {
 export function importRequestFor(item: ImportItem): ImportSubscriptionRequest {
   switch (item.kind) {
     case 'url':
-      return { kind: 'url', url: item.url.trim(), clientRequestId: item.clientRequestId }
+      return {
+        kind: 'url',
+        url: item.url.trim(),
+        clientRequestId: item.clientRequestId,
+        ...(item.networkMode ? { networkMode: item.networkMode } : {}),
+      }
     case 'file':
       return { kind: 'file', name: item.fileName, content: item.content ?? '', clientRequestId: item.clientRequestId }
     case 'paste':
@@ -173,21 +202,41 @@ export async function runImportBatch(
   let failed = 0
   for (const item of items) {
     onUpdate(item.id, { status: 'pending', failure: undefined })
-    try {
-      const response = await submit(importRequestFor(item))
-      succeeded += 1
-      onUpdate(item.id, {
-        status: 'success',
-        failure: undefined,
-        outcome: {
-          subscriptionName: response.subscription.name,
-          imported: response.imported,
-          accounting: describeSourceAccounting(response),
-        },
-      })
-    } catch (error) {
-      failed += 1
-      onUpdate(item.id, { status: 'failed', failure: describeSubscriptionFailure(error) })
+    let current: ImportItem = item
+    for (;;) {
+      try {
+        const response = await submit(importRequestFor(current))
+        succeeded += 1
+        onUpdate(item.id, {
+          status: 'success',
+          failure: undefined,
+          outcome: {
+            subscriptionName: response.subscription.name,
+            imported: response.imported,
+            accounting: describeSourceAccounting(response),
+            ...(current.kind === 'url' && current.networkMode === 'direct' && item.kind === 'url' && item.networkMode !== 'direct'
+              ? { viaDirect: true }
+              : {}),
+          },
+        })
+        break
+      } catch (error) {
+        const failure = describeSubscriptionFailure(error)
+        const fallback = directFallbackFor(current, failure)
+        if (fallback) {
+          current = fallback
+          onUpdate(item.id, {
+            status: 'pending',
+            failure: undefined,
+            networkMode: 'direct',
+            clientRequestId: fallback.clientRequestId,
+          })
+          continue
+        }
+        failed += 1
+        onUpdate(item.id, { status: 'failed', failure })
+        break
+      }
     }
   }
   return { succeeded, failed }

@@ -162,11 +162,14 @@ export function RunPanel({
         <dt>引擎版本</dt>
         <dd className="mono">{runtime.version || '—'}</dd>
       </dl>
-      <p className="app-dev-note">
-        修改运行参数会在下一次任务开始时生效，不会中断当前检查。测试实例端口、监听端口起始、
-        检查端点与两项超时都在每次任务开始时重新装配，保存后下一次检查就用新值；
-        内核路径与节点并发上限在引擎启动时装配，改动需要重启后完全生效（保存后本页会如实标出）。
-      </p>
+      <details className="app-fold">
+        <summary>运行参数生效时机</summary>
+        <p className="app-dev-note">
+          修改运行参数会在下一次任务开始时生效，不会中断当前检查。测试实例端口、监听端口起始、
+          检查端点与两项超时都在每次任务开始时重新装配，保存后下一次检查就用新值；
+          内核路径与节点并发上限在引擎启动时装配，改动需要重启后完全生效（保存后本页会如实标出）。
+        </p>
+      </details>
     </>
   )
 }
@@ -235,9 +238,12 @@ export function EndpointsPanel({
           恢复默认
         </Button>
       </div>
-      <p className="app-dev-note">
-        「判定」列是引擎的只读口径：改端点不会改判据，只换探测目标。保存后端点在下一次检查开始时生效。
-      </p>
+      <details className="app-fold">
+        <summary>端点与判定口径说明</summary>
+        <p className="app-dev-note">
+          「判定」列是引擎的只读口径：改端点不会改判据，只换探测目标。保存后端点在下一次检查开始时生效。
+        </p>
+      </details>
     </>
   )
 }
@@ -319,10 +325,13 @@ export function ScoringPanel({
           </span>
         </Row>
       </div>
-      <p className="app-dev-note">
-        四维分项按权重折算；未测速节点的速度维不参与评分，综合分按其余三维占比回填。
-        权重合计不为 100 时保存按钮禁用。
-      </p>
+      <details className="app-fold">
+        <summary>评分折算规则</summary>
+        <p className="app-dev-note">
+          四维分项按权重折算；未测速节点的速度维不参与评分，综合分按其余三维占比回填。
+          权重合计不为 100 时保存按钮禁用。
+        </p>
+      </details>
     </>
   )
 }
@@ -489,13 +498,16 @@ export function CachePanel({
         </p>
       )}
       {restoreMessage && <p className="app-note-inline">{restoreMessage}</p>}
-      <p className="app-dev-note">
-        备份只含订阅/节点/导出记录的元信息与设置、门槛、定时任务，**不含**订阅地址里的令牌、节点凭据与导出正文。
-        **恢复范围**：恢复只覆盖设置、推荐门槛与定时任务（整份替换）；节点与导出记录仅随备份留档，恢复不会重建它们。
-        检查端点 URL 里的凭据（userinfo 密码与 query 令牌）会被剥离：恢复后端点只剩 scheme://host/path，
-        **端点的 query 部分被移除后需要手动重新配置**。恢复前会整体校验，任何一项不合法都整份拒绝，不做部分恢复。
-        备份写在数据目录下的 backups/（目录 0700、文件 0600）。
-      </p>
+      <details className="app-fold">
+        <summary>备份与恢复范围（恢复前请阅读）</summary>
+        <p className="app-dev-note">
+          备份只含订阅/节点/导出记录的元信息与设置、门槛、定时任务，**不含**订阅地址里的令牌、节点凭据与导出正文。
+          **恢复范围**：恢复只覆盖设置、推荐门槛与定时任务（整份替换）；节点与导出记录仅随备份留档，恢复不会重建它们。
+          检查端点 URL 里的凭据（userinfo 密码与 query 令牌）会被剥离：恢复后端点只剩 scheme://host/path，
+          **端点的 query 部分被移除后需要手动重新配置**。恢复前会整体校验，任何一项不合法都整份拒绝，不做部分恢复。
+          备份写在数据目录下的 backups/（目录 0700、文件 0600）。
+        </p>
+      </details>
     </>
   )
 }

@@ -92,7 +92,6 @@ export function SubscriptionsPanel() {
   return (
     <Card
       title="订阅管理"
-      subtitle="导入、刷新、改名与停用订阅；节点与检查结果都从订阅来"
       actions={
         <>
           <Button

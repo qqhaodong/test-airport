@@ -282,7 +282,7 @@ export function SchedulePanel({ enabled, checksReady }: { enabled: boolean; chec
     <div className="app-stack">
       <Card
         title="定时任务"
-        subtitle={`当前按系统时区执行：${scheduler?.timezone ?? '—'}`}
+        meta={`系统时区 ${scheduler?.timezone ?? '—'}`}
         actions={
           <div className="app-row">
             <Button size="sm" variant="ghost" onClick={openSyncCreate}>

@@ -916,13 +916,13 @@ describe('报告卡可达性（a7：点「查看报告」后要看得见报告�
   })
 })
 
-// ── Task 14R：Antigravity UI 3/5 设计层不变式（源码级，同 Task 13R 先例）──
+// ── 检查任务 / 趋势 / 推荐 设计层不变式（源码级，同概览页先例）──
 
-describe('Task 14R：检查任务 / 趋势 / 推荐设计层不变式', () => {
+describe('检查任务 / 趋势 / 推荐设计层不变式', () => {
   const css = readFileSync(resolve(process.cwd(), 'frontend/src/styles/global.css'), 'utf8')
-  // 本批覆盖块的边界：从 3/5 分节注释到 2/5 分节注释（13R 块）之前。
-  const start = css.indexOf('Antigravity UI 3/5（Task 14R）')
-  const end = css.indexOf('Antigravity UI 2/5（Task 13R）')
+  // 页面作用域块：从 t14 分节注释到 t13 分节注释之前。
+  const start = css.indexOf('页面作用域：检查任务 / 趋势 / 推荐（.app-page--t14-text）')
+  const end = css.indexOf('页面作用域：概览 / 节点管理（.app-page--t13-text）')
   const block = start >= 0 && end > start ? css.slice(start, end) : ''
 
   it('三页根元素挂载本批页面作用域类（源码级）', () => {
@@ -932,66 +932,50 @@ describe('Task 14R：检查任务 / 趋势 / 推荐设计层不变式', () => {
     }
   })
 
-  it('15px 文本基线与 8pt 节奏都写在页面作用域内', () => {
-    // 页面顶层 gap 收紧到 14px（针对 1280×800 窗口优化，解决 a7-window-chain 滚轮分支失败）
+  it('页面作用域只放栅格与组件尺寸，不再整页覆盖字号', () => {
+    expect(block.length).toBeGreaterThan(0)
     expect(block).toMatch(/\.app-page--t14-text\s*\{[^}]*gap:\s*14px/)
-    expect(block).toMatch(/\.app-page--t14-text\s*\{[^}]*font-size:\s*15px/)
+    expect(block).not.toMatch(/\.app-page--t14-text\s*\{[^}]*font-size:/)
+    expect(block).not.toMatch(/:is\(/)
     expect(block).toMatch(/\.app-page--t14-text \.app-chart-grid\s*\{[^}]*gap:\s*16px/)
     expect(block).toMatch(/\.app-page--t14-text \.app-recommend-grid\s*\{[^}]*gap:\s*16px/)
-    expect(block).toMatch(/\.app-page--t14-text \.app-run-semantics\s*\{[^}]*padding-top:\s*16px/)
-    // 表格行高不再固定 34px：15px 文本换行时不会被裁切。
+    // 表格行高自适应：文本换行时不会被固定行高裁切。
     expect(block).toMatch(/\.app-page--t14-text \.app-table__row\s*\{[^}]*min-height:\s*40px/)
     expect(block).toMatch(/\.app-page--t14-text \.app-table__head\s*\{[^}]*height:\s*32px/)
   })
 
-  it('图表文字与运行进度条同样收在页面作用域内', () => {
-    // 趋势图 SVG 文字 15px（图形标注随 viewBox 缩放），刻度已在 charts.tsx 收敛。
+  it('发起表单压成横向参数栏，节点列表两列并限高', () => {
+    expect(block).toMatch(/\.app-page--t14-text \.app-run-semantics\s*\{[^}]*margin:\s*0 0 12px/)
+    expect(block).toMatch(
+      /\.app-page--t14-text \.app-check-list\s*\{[^}]*grid-template-columns:\s*repeat\(2, minmax\(0, 1fr\)\);[^}]*max-height:\s*152px/,
+    )
+    expect(block).toMatch(/\.app-page--t14-text fieldset\.app-run-field\s*\{[^}]*flex-direction:\s*row/)
+  })
+
+  it('图表与运行进度条：进度条走强调色，图例/热力图说明用辅助字号令牌', () => {
     expect(block).toMatch(/\.app-page--t14-text \.app-chart__svg text\s*\{[^}]*font-size:\s*15px/)
     expect(block).toMatch(
       /\.app-page--t14-text \.app-run-meter__fill\s*\{[^}]*background:\s*var\(--color-accent\)/,
     )
+    expect(block).toMatch(/\.app-page--t14-text \.app-run-meter__pct\s*\{[^}]*font-size:\s*var\(--text-metric\)/)
+    expect(block).toMatch(/\.app-page--t14-text \.app-chart-legend\s*\{[^}]*font-size:\s*var\(--text-body-sm\)/)
   })
 
-  it('作用域纪律：本批没有对共享类的全局覆盖（不扩大无关改动）', () => {
-    // 覆盖块内每一条选择器都必须包含 .app-page--t14-text，否则会外溢到节点管理/
-    // 导出/设置等非本批页面（这些页面复用 .app-table/.app-tag/.app-muted 等类）。
+  it('作用域纪律：页面作用域块内每条选择器都挂 .app-page--t14-text', () => {
     const ruleSelectors = [...block.matchAll(/(?:^|\n)\s*([^{}\n][^{}]*?)\{/g)]
       .map((m) => (m[1] ?? '').replace(/\/\*[\s\S]*?\*\//g, '').trim())
       .filter((sel) => sel.length > 0)
     expect(ruleSelectors.length).toBeGreaterThan(20)
     for (const sel of ruleSelectors) {
-      expect(sel.includes('.app-page--t14-text'), `越界选择器（未挂页面作用域）：${sel}`).toBe(true)
+      expect(sel.includes('.app-page--t14-text') || sel.startsWith('@media'), `越界选择器（未挂页面作用域）：${sel}`).toBe(true)
     }
   })
 
-  it('覆盖块置于 Task 13R 块之前（13R 断言以该块为起点截到文件末尾）', () => {
-    expect(start).toBeGreaterThan(0)
-    expect(end).toBeGreaterThan(start)
-  })
-
-  // P2：本批页面的层级从「一律 15px」改成按语义分档，这里锁住「谁必须 ≥15、谁才允许 13」。
-  it('字号按语义分档：功能文本 15px、逐项列出的辅助说明 13px', () => {
-    const rolesOf = (size: number): string =>
-      [...block.matchAll(/:is\(([\s\S]*?)\)\s*\{\s*font-size:\s*(\d+)px/g)]
-        .filter((match) => match[2] === String(size))
-        .map((match) => match[1] ?? '')
-        .join('\n')
-
-    for (const cls of ['.app-table__head', '.app-table__row', '.app-tag', '.ui-button', '.ui-status']) {
-      expect(rolesOf(15), `${cls} 应保持 15px`).toContain(cls)
-    }
-    for (const cls of [
-      '.ui-page-header__description',
-      '.ui-card__subtitle',
-      '.app-note-inline',
-      '.app-inline-note',
-      '.app-dev-note',
-      '.ui-empty__hint',
-      '.app-table__loading',
-    ]) {
-      expect(rolesOf(13), `${cls} 应在辅助说明 13px 档`).toContain(cls)
-      expect(rolesOf(15), `${cls} 不得留在 15px 角色清单里`).not.toContain(cls)
-    }
+  it('推荐页：Top 3 综合分用核心指标字号，评分维度 2×2，纯净度明细默认折叠', () => {
+    expect(css).toMatch(/\.app-score\s*\{[^}]*font-size:\s*var\(--text-metric\)/)
+    expect(css).toMatch(/\.app-dimension-list\s*\{[^}]*grid-template-columns:\s*repeat\(2, minmax\(0, 1fr\)\)/)
+    const recommend = readFileSync(resolve(process.cwd(), 'frontend/src/pages/RecommendPage.tsx'), 'utf8')
+    expect(recommend).toMatch(/<details className="app-fold">\s*<summary>纯净度评分明细<\/summary>/)
   })
 })
 

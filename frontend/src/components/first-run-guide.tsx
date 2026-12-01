@@ -2,7 +2,7 @@ import { cloneElement, isValidElement, useCallback, useEffect, useId, useMemo, u
 import type { ChangeEvent, ReactElement, ReactNode } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useQueryClient } from '@tanstack/react-query'
-import { Alert, Button, Input, Spin, Steps, Tabs } from 'antd'
+import { Alert, Button, Input, Modal, Spin, Steps, Tabs } from 'antd'
 import type { StepsProps } from 'antd'
 import {
   Button as UiButton,
@@ -284,6 +284,7 @@ function ImportItemState({ item, busy, onRetry }: ImportItemStateProps) {
     return (
       <p className="app-guide-item-state is-success" data-testid="guide-item-success">
         <IconCheck size={14} /> 已导入「{item.outcome.subscriptionName}」：{item.outcome.accounting}
+        {item.outcome.viaDirect ? '（系统代理不可用，已自动改用直连）' : ''}
       </p>
     )
   }
@@ -391,6 +392,8 @@ function FirstRunGuideContent({ onFinish }: { onFinish: () => void }) {
   /** 正在读取的文件批次数：大于 0 时整页不能继续。 */
   const [readingFiles, setReadingFiles] = useState(0)
   const [importNotice, setImportNotice] = useState<string | null>(null)
+  /** 部分导入失败、但已有可检查节点时，问用户重新编辑还是略过失败项继续。 */
+  const [skipPromptOpen, setSkipPromptOpen] = useState(false)
   const [quitting, setQuitting] = useState(false)
   const [quitError, setQuitError] = useState<string | null>(null)
   const [engineBusy, setEngineBusy] = useState(false)
@@ -781,6 +784,13 @@ function FirstRunGuideContent({ onFinish }: { onFinish: () => void }) {
    * 「下一步」：一批提交当前方式。没有新输入且本机已有节点时直接检查已有节点；
    * 有失败项就停在导入页（成功项已保留）；全部成功后先刷新节点目录再开始检查。
    */
+  /** 弹窗里选择「略过失败项」：失败项保留在列表里，用已导入的节点开始检查。 */
+  const skipFailedAndContinue = () => {
+    if (importingRef.current) return
+    setSkipPromptOpen(false)
+    enterCheck()
+  }
+
   const handleNext = async () => {
     if (importingRef.current) return
     setImportNotice(null)
@@ -818,6 +828,13 @@ function FirstRunGuideContent({ onFinish }: { onFinish: () => void }) {
         const result = await runBatchWithProgress(batch)
         if (result.failed > 0) {
           if (result.succeeded > 0) void invalidateCatalog()
+          // 自动处理（如系统代理不可用时改直连）之后仍有失败：已有可检查节点就问用户，
+          // 没有任何节点则只能停在导入页。
+          try {
+            if ((await refreshNodeCatalog()) > 0) setSkipPromptOpen(true)
+          } catch {
+            // 读取目录失败时保持原行为：停在导入页，失败汇总仍然可见。
+          }
           return
         }
       }
@@ -1208,6 +1225,24 @@ function FirstRunGuideContent({ onFinish }: { onFinish: () => void }) {
           本机已有 {existingNodes} 个节点：当前方式没有新的输入时，直接点「下一步」会用这些节点检查。
         </p>
       )}
+      {skipPromptOpen && <Modal
+        open
+        title="部分订阅没有导入成功"
+        centered
+        maskClosable={false}
+        onCancel={() => setSkipPromptOpen(false)}
+        footer={[
+          <Button key="edit" onClick={() => setSkipPromptOpen(false)} autoInsertSpace={false}>
+            重新编辑
+          </Button>,
+          <Button key="skip" type="primary" onClick={skipFailedAndContinue} autoInsertSpace={false}>
+            略过失败项，继续检查
+          </Button>,
+        ]}
+      >
+        <p data-testid="guide-skip-prompt">{failureSummary}</p>
+        <p>可以回去修改失败的链接，或略过它们，用已经导入的节点进入下一环节。</p>
+      </Modal>}
       {failureSummary && (
         <div className="app-guide-notice is-error" role="alert" data-testid="guide-import-summary">
           <IconAlert size={14} />

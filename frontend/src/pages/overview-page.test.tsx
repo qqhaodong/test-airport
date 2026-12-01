@@ -1528,18 +1528,15 @@ describe('首检引导与概览入口条（全窗引导改版）', () => {
 })
 
 describe('加载/空/错误态区分与页面文案（Task 8）', () => {
-  it('PageHeader 在有操作按钮时仍显示 description', async () => {
+  it('PageHeader 只保留操作按钮：不再重复渲染页面说明', async () => {
     mockApi(routes(), m4Meta())
     installBridge()
     renderRoute('/overview')
 
-    // description 与「刷新数据」按钮同时可见（此前有 actions 时 description 被吞掉）
-    expect(
-      await screen.findByText(
-        '打开应用先看全局：节点规模、AI 可用性、延迟与推荐结论。所有数字都来自本机真实数据。',
-      ),
-    ).toBeTruthy()
+    // 标题与「刷新数据」按钮同时可见；页面说明已删除（导航与标题已说明页面用途）
+    expect(await screen.findByRole('heading', { level: 1, name: '概览' })).toBeTruthy()
     expect(screen.getByRole('button', { name: '刷新数据' })).toBeTruthy()
+    expect(screen.queryByText(/打开应用先看全局/)).toBeNull()
   })
 
   it('冷启动查询挂起时显示加载态，三个卡片都不显示假空态', async () => {
@@ -1791,27 +1788,48 @@ describe('概览页配置修订失效提示（configStale）', () => {
   })
 })
 
-// ── Task 13R：Antigravity UI 2/5 设计层不变式（源码级，同 startup-posture 先例）──
+// ── 概览 / 节点管理设计层不变式（源码级，同 startup-posture 先例）──
+// 2026-12 UI 重构后的契约：字号阶梯由 tokens.css 统一提供，页面作用域块只放栅格、分割线与
+// 组件尺寸；不再有「整页一律 15px」的 :is() 覆盖，也不再依赖未定义的幽灵变量。
 
-describe('Task 13R：概览与节点管理设计层不变式', () => {
+describe('概览与节点管理设计层不变式', () => {
   const css = readFileSync(
     resolve(process.cwd(), 'frontend/src/styles/global.css'),
     'utf8',
   )
-  // 本批覆盖块的边界：从 Task 13R 分节注释到文件末尾。作用域纪律与字号基线
-  // 都应只在这段内成立，因此所有断言都只针对这段文本。
-  const blockStart = css.indexOf('Antigravity UI 2/5（Task 13R）')
+  const tokens = readFileSync(
+    resolve(process.cwd(), 'packages/ui/src/styles/tokens.css'),
+    'utf8',
+  )
+  const uiCss = readFileSync(resolve(process.cwd(), 'packages/ui/src/styles/ui.css'), 'utf8')
+  // 页面作用域块：t13 块是 global.css 的最后一节，断言只针对这段文本。
+  const blockStart = css.indexOf('页面作用域：概览 / 节点管理（.app-page--t13-text）')
   const block = blockStart >= 0 ? css.slice(blockStart) : ''
 
-  it('补齐 --color-border / --color-surface-muted 主题感知令牌（深色不再回退浅灰 #d4d4d8）', () => {
-    // 页面作用域内补齐，映射到既有的主题感知角色令牌，不新增全局令牌。
-    expect(block).toMatch(/\.app-page--t13-text\s*\{[^}]*--color-border:\s*var\(--color-border-strong\)/)
-    expect(block).toMatch(/\.app-page--t13-text\s*\{[^}]*--color-surface-muted:/)
-    // 生成基线确实没有这两个令牌（缺口是真实存在的，不是臆造）。
-    const tokens = readFileSync(
-      resolve(process.cwd(), 'packages/ui/src/styles/tokens.css'),
-      'utf8',
-    )
+  it('字号阶梯在 tokens 中成体系：核心指标 26 / 页面标题 17 / 卡片标题 16 / 功能 15 / 辅助 13 / 标注 12', () => {
+    const px = (name: string): string | undefined =>
+      tokens.match(new RegExp(`--${name}:\\s*(\\d+)px`))?.[1]
+    expect(px('text-metric')).toBe('26')
+    expect(px('text-section')).toBe('17')
+    expect(px('text-card-title')).toBe('16')
+    expect(px('text-body')).toBe('15')
+    expect(px('text-body-sm')).toBe('13')
+    expect(px('text-caption')).toBe('12')
+  })
+
+  it('页面作用域不再用 :is() 把整页拉到 15px', () => {
+    expect(block.length).toBeGreaterThan(0)
+    expect(css).not.toMatch(/\.app-page--t1[345]-text\s*\{[^}]*font-size:\s*15px/)
+    expect(css).not.toMatch(/\.app-page--t13-text :is\(/)
+    expect(css.replace(/\/\*[\s\S]*?\*\//g, '')).not.toMatch(/body:has\(\.app-page--t13-text\)/)
+  })
+
+  it('样式只引用已定义的颜色令牌：不再依赖 --color-border / --color-surface-muted 之类的幽灵变量', () => {
+    // 这两个变量从未被生成过，旧代码靠硬编码浅灰回退，深色主题下发白。
+    for (const ghost of ['--color-border)', '--color-surface-muted']) {
+      expect(css.includes(`var(${ghost}`), `global.css 仍引用 ${ghost}`).toBe(false)
+      expect(uiCss.includes(`var(${ghost}`), `ui.css 仍引用 ${ghost}`).toBe(false)
+    }
     expect(tokens).not.toMatch(/--color-border:/)
     expect(tokens).not.toMatch(/--color-surface-muted:/)
   })
@@ -1828,7 +1846,7 @@ describe('Task 13R：概览与节点管理设计层不变式', () => {
   it('节点管理分割线/栅格/胶囊基线', () => {
     expect(block).toMatch(/\.app-page--t13-text \.app-batchbar\s*\{[^}]*padding:\s*12px 16px/)
     expect(block).toMatch(
-      /\.app-page--t13-text \.app-batchbar\s*\{[^}]*border:\s*0\.5px solid var\(--color-border\)/,
+      /\.app-page--t13-text \.app-batchbar\s*\{[^}]*border:\s*0\.5px solid var\(--color-border-strong\)/,
     )
     expect(block).toMatch(
       /\.app-page--t13-text \.app-table\s*\{[^}]*border:\s*0\.5px solid var\(--color-border-hairline\)/,
@@ -1843,34 +1861,7 @@ describe('Task 13R：概览与节点管理设计层不变式', () => {
     expect(block).toMatch(/\.app-page--t13-text \.app-table__empty\s*\{[^}]*padding:\s*12px/)
   })
 
-  // 验收澄清（2026-11-11）：UI 基线「字体不小于 11pt」≈ 14.67 CSS px（96dpi），
-  // 不是 11px。Task 12 把 --text-micro 抬到 11px 并报告「11pt 达成」是单位
-  // 换算错误——全局文本阶梯（micro/caption/body-sm/body/card-title）实测均
-  // 低于 11pt，属已核实偏差；全局令牌抬升波及全部页面（避免无关全局重构），
-  // 登记为全局字号批次待办。本批按任务范围给概览与节点管理做**页面作用域**
-  // 覆盖（根类 .app-page--t13-text），页面内文本 ≥15px（≥11pt）。
-  it('11pt 文本基线：两页页面作用域内文本 ≥15px（≥11pt）', () => {
-    expect(block).toMatch(/\.app-page--t13-text\s*\{[^}]*font-size:\s*15px/)
-    // 页面专属类（app-*）与 ui 组件类同处一个 :is() 列表，整体 15px。
-    expect(block).toMatch(/:is\([^)]*\.app-muted,/)
-    expect(block).toMatch(/:is\([^)]*\.app-tag,/)
-    expect(block).toMatch(/:is\([^)]*\.app-table__sort-arrow,/)
-    expect(block).toMatch(/:is\([^)]*\.app-toast,/)
-    // 全窗引导自带字号阶梯，不再借 body:has(...) 进入页面作用域（否则字号随背后页面变化）。
-    expect(block).not.toMatch(/body:has\(\.app-page--t13-text\) \.app-guide-overlay\s*[{,)]/)
-    expect(block).toMatch(/:is\([^)]*\.ui-card__title,/)
-    expect(block).toMatch(/:is\([^)]*\.ui-metric__label,/)
-    expect(block).toMatch(/:is\([^)]*\.ui-button,/)
-    expect(block).toMatch(/:is\([^)]*\.ui-status,/)
-    // :is() 之后紧跟的声明块必须是 15px（否则列表形同虚设）。
-    expect(block).toMatch(/\.ui-engine-pill__version\s*\)\s*\{\s*font-size:\s*15px;/)
-    // 排序箭头不得再退回 --text-micro（11px = 8.25pt，低于 11pt 基线）。
-    expect(block).not.toMatch(/\.app-table__sort-arrow\s*\{\s*font-size:\s*var\(--text-micro\)/)
-  })
-
-  it('作用域纪律：本批没有对共享类的全局覆盖（不扩大无关改动）', () => {
-    // 覆盖块内每一条选择器都必须包含 .app-page--t13-text 作用域，否则会外溢到
-    // 检查记录/导出/推荐/设置等非本批页面（这些页面复用 .app-table/.app-tag 等类）。
+  it('作用域纪律：页面作用域块内每条选择器都挂 .app-page--t13-text（不外溢到其他页面）', () => {
     const ruleSelectors = [...block.matchAll(/(?:^|\n)\s*([^{}\n][^{}]*?)\{/g)]
       .map((m) => (m[1] ?? '').replace(/\/\*[\s\S]*?\*\//g, '').trim())
       .filter((sel) => sel.length > 0)
@@ -1883,7 +1874,7 @@ describe('Task 13R：概览与节点管理设计层不变式', () => {
     }
   })
 
-  it('两页根元素挂载 11pt 作用域类（源码级）', () => {
+  it('两页根元素挂载页面作用域类（源码级）', () => {
     const overview = readFileSync(
       resolve(process.cwd(), 'frontend/src/pages/OverviewPage.tsx'),
       'utf8',
@@ -1896,46 +1887,11 @@ describe('Task 13R：概览与节点管理设计层不变式', () => {
     expect(nodes).toContain('app-page app-page--t13-text')
   })
 
-  // P2：层级不再靠「整页一律 15px」冒充，而是按语义角色分三级。
-  it('字号按语义分三级：页面标题 17px / 功能文本 15px / 辅助说明 13px', () => {
-    // ① 页面标题（标题栏里的 display 文本）回到 --text-section=17px，与正文拉开层级。
-    expect(css).toMatch(/\.app-titlebar__title\s*\{\s*font-size:\s*var\(--text-section\)/)
-
-    /** 取出块内所有「:is(...) { font-size: Npx }」里的角色清单。 */
-    const rolesOf = (size: number): string =>
-      [...block.matchAll(/:is\(([\s\S]*?)\)\s*\{\s*font-size:\s*(\d+)px/g)]
-        .filter((match) => match[2] === String(size))
-        .map((match) => match[1] ?? '')
-        .join('\n')
-
-    // ② 功能文本必须仍是 15px：表单标签、状态、交互按钮、表头、关键表格数据。
-    for (const cls of [
-      '.app-form-label',
-      '.app-table__head',
-      '.app-table__row',
-      '.app-table__sort',
-      '.app-tag',
-      '.app-node-endpoint',
-      '.app-filter-count',
-      '.ui-button',
-      '.ui-status',
-    ]) {
-      expect(rolesOf(15), `${cls} 应保持 15px`).toContain(cls)
-    }
-
-    // ③ 只有逐项列出的解释性文字才允许 13px，且不得同时留在 15px 列表里。
-    for (const cls of [
-      '.ui-page-header__description',
-      '.ui-card__subtitle',
-      '.app-inline-note',
-      '.ui-inline-note',
-      '.app-dev-note',
-      '.ui-empty__hint',
-      '.app-table__loading',
-    ]) {
-      expect(rolesOf(13), `${cls} 应在辅助说明 13px 档`).toContain(cls)
-      expect(rolesOf(15), `${cls} 不得留在 15px 角色清单里`).not.toContain(cls)
-    }
+  it('语义分档：标题栏用页面标题档，卡片标题用卡片标题档，辅助文字不与功能文本同档', () => {
+    expect(css).toMatch(/\.app-titlebar__title\s*\{[^}]*font-size:\s*var\(--text-section\)/)
+    expect(uiCss).toMatch(/\.ui-card__title\s*\{[^}]*font-size:\s*var\(--text-card-title\)/)
+    expect(css).toMatch(/\.app-score\s*\{[^}]*font-size:\s*var\(--text-metric\)/)
+    expect(css).toMatch(/\.app-dev-note\s*\{[^}]*font-size:\s*var\(--text-caption\)/)
   })
 })
 

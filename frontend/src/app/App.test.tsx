@@ -85,16 +85,20 @@ describe('导航与路由', () => {
     expect(await screen.findByRole('heading', { level: 1, name: '检查任务' })).toBeTruthy()
   })
 
-  it('底部状态条呈现引擎状态与隐私口径，外壳调整不动七项导航（Task 12）', async () => {
+  it('引擎状态只在侧栏常驻一处，没有底栏与顶栏胶囊', async () => {
     installBridge()
     mockMetaFetch()
     renderRoute('/overview')
 
-    // footer 的隐含语义是 contentinfo：状态条只读呈现，无新入口、无新行为
-    const statusbar = await screen.findByRole('contentinfo')
-    expect(statusbar.textContent).toContain('数据只在本机 · 不上传、不埋点')
-    expect(statusbar.textContent).toContain('引擎')
-    // 外壳新增状态条后，七项导航与既有入口原样保留
+    expect(await screen.findByText('引擎已就绪')).toBeTruthy()
+    expect(screen.getAllByText('引擎已就绪')).toHaveLength(1)
+    expect(screen.queryByRole('contentinfo')).toBeNull()
+    expect(document.querySelector('.app-statusbar')).toBeNull()
+    expect(document.querySelector('.ui-engine-pill')).toBeNull()
+    expect(screen.queryByText(/数据只在本机/)).toBeNull()
+    // 顶栏只剩页面名，没有口号式副标题
+    expect(document.querySelector('.app-titlebar__subtitle')).toBeNull()
+    // 外壳瘦身后七项导航与全局「新建检查」入口原样保留
     const navigation = screen.getByRole('navigation', { name: '主导航' })
     expect(within(navigation).getAllByRole('link')).toHaveLength(7)
     expect(screen.getByRole('button', { name: '新建检查' })).toBeTruthy()

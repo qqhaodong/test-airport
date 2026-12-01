@@ -345,11 +345,11 @@ beforeEach(() => {
 })
 
 describe('全窗容器：首次自动打开、背景隔离、没有跳过', () => {
-  it('不透明全窗覆盖标题区、侧栏、主面板与状态条，背景 inert 且对读屏隐藏', async () => {
+  it('不透明全窗覆盖标题区、侧栏与主面板，背景 inert 且对读屏隐藏', async () => {
     await openFirstRun(routes({ nodes: [] }))
 
     const overlay = guide()
-    for (const selector of ['.app-skip-link', '.app-titlebar', '.app-body', '.app-statusbar']) {
+    for (const selector of ['.app-skip-link', '.app-titlebar', '.app-body']) {
       const region = document.querySelector(selector)
       expect(region, selector).toBeTruthy()
       expect(region?.hasAttribute('inert'), `${selector} inert`).toBe(true)
@@ -408,7 +408,7 @@ describe('全窗容器：首次自动打开、背景隔离、没有跳过', () =
       mockApi(routes(), m2Meta())
       setGuideState(state)
       const { unmount } = renderRoute('/overview')
-      await screen.findByText(/打开应用先看全局/)
+      await screen.findByRole('heading', { level: 1, name: '概览' })
       expect(screen.queryByTestId('first-run-guide'), state).toBeNull()
       unmount()
     }
@@ -444,6 +444,76 @@ describe('导入：三种方式、草稿保留与单来源批量提交', () => {
     const edited = calls(api, 'POST', '/api/v1/subscriptions')[2]?.body as ImportSubscriptionRequest
     expect(edited.clientRequestId).toMatch(/^[0-9a-f-]{36}$/i)
     expect(edited.clientRequestId).not.toBe(first.clientRequestId)
+  })
+
+  it('系统代理解析不可用时自动改用直连并换新请求编号，用户无需选择', async () => {
+    const api = await openFirstRun(routes({
+      nodes: [],
+      importResponder: (request) => {
+        const body = request.body as ImportSubscriptionRequest
+        if (body.kind === 'url' && body.networkMode === 'direct') return importOk(body)
+        return apiError(503, 'SUB_NETWORK_CAPABILITY_UNAVAILABLE', '系统代理解析服务不可用')
+      },
+    }))
+    setUrl(1, 'https://a.example.com/sub?token=synthetic-secret')
+    fireEvent.click(nextButton())
+    await waitFor(() => expect(calls(api, 'POST', '/api/v1/subscriptions')).toHaveLength(2))
+    const [first, second] = calls(api, 'POST', '/api/v1/subscriptions').map(
+      (call) => call.body as ImportSubscriptionRequest,
+    )
+    expect(first?.networkMode).toBeUndefined()
+    expect(second?.networkMode).toBe('direct')
+    expect(second?.clientRequestId).toMatch(/^[0-9a-f-]{36}$/i)
+    expect(second?.clientRequestId).not.toBe(first?.clientRequestId)
+    // 自动成功：直接进入检查，不弹窗、不出现失败卡片，token 也不进界面。
+    await waitFor(() => expect(calls(api, 'POST', '/api/v1/runs')).toHaveLength(1))
+    expect(screen.queryByTestId('guide-skip-prompt')).toBeNull()
+    expect(guide().textContent).not.toContain('synthetic-secret')
+  })
+
+  it('自动直连后仍失败且没有任何节点：不弹窗，停在导入页并显示失败', async () => {
+    const api = await openFirstRun(routes({
+      nodes: [],
+      importResponder: () => apiError(503, 'SUB_NETWORK_CAPABILITY_UNAVAILABLE', '系统代理解析服务不可用'),
+    }))
+    setUrl(1, 'https://a.example.com/sub')
+    fireEvent.click(nextButton())
+    await waitFor(() => expect(calls(api, 'POST', '/api/v1/subscriptions')).toHaveLength(2))
+    await within(guide()).findByTestId('guide-item-failure')
+    await waitForImportIdle()
+    // 直连只自动尝试一次，不会无限重试。
+    expect(calls(api, 'POST', '/api/v1/subscriptions')).toHaveLength(2)
+    expect(screen.queryByTestId('guide-skip-prompt')).toBeNull()
+    expect(calls(api, 'POST', '/api/v1/runs')).toHaveLength(0)
+  })
+
+  it('部分导入失败但已有可检查节点：弹窗让用户选择重新编辑或略过继续', async () => {
+    const api = await openFirstRun(routes({
+      importResponder: (request) => {
+        const body = request.body as ImportSubscriptionRequest
+        if (body.kind === 'url' && (body.url ?? '').includes('bad')) {
+          return apiError(502, 'SUB_FETCH_STATUS', '订阅暂不可用')
+        }
+        return importOk(body)
+      },
+    }))
+    setUrl(1, 'https://good.example.com/sub')
+    fireEvent.click(within(guide()).getByRole('button', { name: /添加链接/ }))
+    setUrl(2, 'https://bad.example.com/sub')
+    fireEvent.click(nextButton())
+    await screen.findByTestId('guide-skip-prompt')
+    expect(calls(api, 'POST', '/api/v1/runs')).toHaveLength(0)
+    // 重新编辑：关闭弹窗，停在导入页。
+    fireEvent.click(screen.getByRole('button', { name: '重新编辑' }))
+    await waitFor(() => expect(screen.queryByTestId('guide-skip-prompt')).toBeNull())
+    expect(calls(api, 'POST', '/api/v1/runs')).toHaveLength(0)
+    // 再次点下一步：成功项不重复提交，失败项再失败后再次询问；这次选择略过。
+    fireEvent.click(nextButton())
+    await screen.findByTestId('guide-skip-prompt')
+    fireEvent.click(screen.getByRole('button', { name: '略过失败项，继续检查' }))
+    await waitFor(() => expect(calls(api, 'POST', '/api/v1/runs')).toHaveLength(1))
+    const subs = calls(api, 'POST', '/api/v1/subscriptions').map((call) => (call.body as { url?: string }).url ?? '')
+    expect(subs.filter((url) => url.includes('good'))).toHaveLength(1)
   })
 
   it('粘贴导入失败重试沿用编号，修改内容后换编号', async () => {
@@ -1167,7 +1237,7 @@ describe('系统：检查已完成与进入系统', () => {
     fireEvent.click(within(guide()).getByRole('button', { name: '进入系统' }))
     await waitFor(() => expect(screen.queryByTestId('first-run-guide')).toBeNull())
     expect(window.localStorage.getItem('ipcheck.guide.state')).toBe('completed')
-    expect(await screen.findByText(/打开应用先看全局/)).toBeTruthy()
+    expect(await screen.findByRole('heading', { level: 1, name: '概览' })).toBeTruthy()
     expect(document.querySelector('.app-body')?.hasAttribute('inert')).toBe(false)
   })
 

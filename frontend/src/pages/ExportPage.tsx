@@ -352,7 +352,6 @@ export function ExportPage() {
     <div className="app-page app-page--t15-text">
       <PageHeader
         title="配置导出"
-        description="把结论变成能直接用的配置，同时保证发出去的配置默认不带你的密码。"
         actions={
           <StatusBadge
             status={draft.nodeIds.length > 0 ? 'ok' : 'skipped'}
@@ -386,7 +385,7 @@ export function ExportPage() {
       {tab === 'quick' && (
         <div className="app-two-col">
           <div className="app-stack">
-            <Card title="模板与输出" subtitle="模板与凭据口径即时反映到右侧预览">
+            <Card title="模板与输出">
               <SegmentedControl
                 ariaLabel="导出模板"
                 size="sm"
@@ -431,7 +430,7 @@ export function ExportPage() {
 
             <Card
               title="节点选择"
-              subtitle={`候选 ${candidates.length} 个（最近一次检查）· 已选 ${draft.nodeIds.length} 个`}
+              meta={`候选 ${candidates.length} · 已选 ${draft.nodeIds.length}`}
               actions={
                 <Button
                   size="sm"
@@ -614,7 +613,6 @@ export function ExportPage() {
 
           <Card
             title="配置预览"
-            subtitle="结构校验：proxies 必需字段 / mixed-port / rules（不调用 mihomo 内核）"
             actions={
               <span className="app-tag">{draft.nodeIds.length} 个节点</span>
             }
@@ -971,11 +969,7 @@ function ServiceTab({
     <div className="app-stack">
       <Card
         title="分发服务"
-        subtitle={
-          listenScope === 'lan'
-            ? '把当前草稿暴露为带令牌的本地订阅地址（当前局域网监听）'
-            : '把当前草稿暴露为带令牌的本地订阅地址（仅监听 127.0.0.1）'
-        }
+        meta={listenScope === 'lan' ? '局域网监听' : '仅监听 127.0.0.1'}
         actions={
           <StatusBadge
             status={running ? 'ok' : 'skipped'}
@@ -1072,7 +1066,6 @@ function ServiceTab({
 
       <Card
         title="客户端接入"
-        subtitle="扫二维码或复制地址，客户端只要订阅地址、不要面板登录态"
       >
         {running && status.data?.url ? (
           <div className="app-two-col">
@@ -1184,7 +1177,7 @@ function ServiceTab({
 
       <Card
         title="拉取记录"
-        subtitle="仅保留最近 30 天；成功与失败都记一行"
+        meta="最近 30 天"
         actions={<span className="app-tag">{pulls.data?.total ?? 0} 条</span>}
       >
         {!pulls.data || pulls.data.items.length === 0 ? (
@@ -1301,7 +1294,6 @@ function HistoryTab({ exportReady }: { exportReady: boolean }) {
     <div className="app-stack">
       <Card
         title="导出历史"
-        subtitle="记录本机生成过、且通过结构校验的配置"
         actions={<span className="app-tag">{records.length} 条</span>}
       >
         {error && <Banner tone="danger" title="读取失败" description={error} />}

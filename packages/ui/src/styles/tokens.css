@@ -24,7 +24,8 @@
   --color-text-primary: #1d1d1f;
   --color-text-secondary: rgba(60, 60, 67, 0.74);
   --color-text-caption: rgba(60, 60, 67, 0.78);
-  --color-text-tertiary: rgba(60, 60, 67, 0.52);
+  /* 三级文字压在 inset 底上也要 ≥4.5:1，所以比 HIG 默认值更实 */
+  --color-text-tertiary: rgba(60, 60, 67, 0.76);
   --color-text-inverse: #ffffff;
 
   /* 描边 */
@@ -33,10 +34,14 @@
   --color-border-control: #8c8c8c;
 
   /* 品牌与语义色 */
-  --color-accent: #007aff;
+  /* 品牌蓝只承担三件事：主操作按钮、当前导航、表单控件的激活态。
+   * 浅色用 #0071e3：白字按钮与蓝字链接都 ≥4.5:1（原 #007aff 只有 4.02:1）。 */
+  --color-accent: #0071e3;
   --color-accent-strong: #0061e0;
   --color-accent-soft: rgba(0, 122, 255, 0.1);
   --color-accent-contrast: #ffffff;
+  --color-link: var(--color-accent);
+  --focus-ink: var(--color-accent);
   --color-success: #28cd41;
   --color-warning: #ff9500;
   --color-danger: #ff3b30;
@@ -57,6 +62,13 @@
   --status-dns-soft: rgba(0, 99, 138, 0.1);
   --status-skip-soft: rgba(81, 81, 84, 0.1);
 
+  /* 数据可视化：进度条与对比条按健康度着色，不再一律品牌蓝（品牌蓝留给可点击控件）。
+   * 中性条用降饱和的蓝，与 --color-accent 的按钮蓝区分开。 */
+  --data-good: var(--color-success);
+  --data-fair: var(--color-warning);
+  --data-poor: var(--color-danger);
+  --data-neutral: color-mix(in srgb, var(--color-accent) 72%, var(--color-bg-inset-strong));
+
   /* 字体（D-12：发布前需内置授权字体，当前使用系统字体栈） */
   --font-ui: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC",
     "Helvetica Neue", "Microsoft YaHei", sans-serif;
@@ -64,20 +76,20 @@
     "Helvetica Neue", sans-serif;
   --font-mono: "SF Mono", "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
 
-  /* 字号阶梯 */
-  --text-window-title: 13px;
-  --text-section: 15px;
-  --text-card-title: 14px;
-  --text-body: 13px;
-  --text-body-sm: 12px;
-  --text-caption: 11px;
-  --text-micro: 10px;
-  --text-metric: 24px;
-  --text-metric-lg: 28px;
+  /* 字号阶梯（CSS px）：核心指标 / 页面标题 / 卡片标题 / 功能文本 / 辅助数据 / 表头·徽标·元数据。
+   * 功能文本保持 15px 可读基线；标题靠字号与字重拉开，次级信息降到 13 / 12px。 */
+  --text-metric: 26px;
+  --text-section: 17px;
+  --text-card-title: 16px;
+  --text-body: 15px;
+  --text-body-sm: 13px;
+  --text-caption: 12px;
+  --text-micro: 12px;
   --weight-regular: 400;
   --weight-medium: 500;
   --weight-semibold: 600;
   --weight-bold: 700;
+  --leading-metric: 1.2;
   --leading-tight: 1.25;
   --leading-normal: 1.45;
   --leading-relaxed: 1.6;
@@ -108,11 +120,11 @@
   --layout-toolbar: 52px;
   --layout-traffic-light-gutter: 78px;
   --layout-content-pad: 24px;
-  --layout-content-max: 1440px;
+  --layout-content-max: 1320px;
   --layout-fab-clearance: 88px;
 
   /* 阴影与层级 */
-  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.04), 0 6px 18px rgba(0, 0, 0, 0.05);
+  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.04);
   --shadow-toolbar: 0 1px 0 rgba(0, 0, 0, 0.04);
   --shadow-sheet: 0 24px 64px rgba(0, 0, 0, 0.22), 0 2px 6px rgba(0, 0, 0, 0.08);
   --shadow-focus: 0 0 0 3px var(--color-focus-ring);
@@ -145,15 +157,19 @@
   --color-text-primary: rgba(255, 255, 255, 0.92);
   --color-text-secondary: rgba(235, 235, 245, 0.62);
   --color-text-caption: rgba(235, 235, 245, 0.72);
-  --color-text-tertiary: rgba(235, 235, 245, 0.42);
+  --color-text-tertiary: rgba(235, 235, 245, 0.56);
   --color-text-inverse: #1c1c1e;
 
   --color-border-hairline: rgba(255, 255, 255, 0.12);
   --color-border-strong: rgba(255, 255, 255, 0.24);
   --color-border-control: #6e6e73;
 
+  /* 深色下按钮底色与文字链接的亮度需求互斥：按钮保留 #0066cc（白字 5.57:1），
+   * 链接 / 焦点环改走更亮的 --color-link / --focus-ink。 */
   --color-accent: #0066cc;
   --color-accent-strong: #2897ff;
+  --color-link: #4aa8ff;
+  --focus-ink: var(--color-accent-strong);
   --color-accent-soft: rgba(40, 151, 255, 0.16);
   --color-success: #30d158;
   --color-warning: #ff9f0a;
@@ -174,7 +190,7 @@
   --status-dns-soft: rgba(103, 232, 249, 0.14);
   --status-skip-soft: rgba(156, 163, 175, 0.14);
 
-  --shadow-card: 0 1px 0 rgba(255, 255, 255, 0.04), 0 8px 24px rgba(0, 0, 0, 0.32);
+  --shadow-card: 0 1px 0 rgba(255, 255, 255, 0.04), 0 2px 8px rgba(0, 0, 0, 0.24);
   --shadow-toolbar: 0 1px 0 rgba(255, 255, 255, 0.06);
   --shadow-sheet: 0 28px 72px rgba(0, 0, 0, 0.55), 0 2px 8px rgba(0, 0, 0, 0.4);
 }

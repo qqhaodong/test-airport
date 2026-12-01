@@ -213,9 +213,9 @@ describe('节点总账接真实数据', () => {
     expect(jpRow?.textContent).not.toContain('漂移')
     // 未检查的节点状态按三态兜底为「超时」，title 如实说明「还没有检查记录」
     expect(screen.getByTitle('还没有检查记录')).toBeTruthy()
-    // 订阅分组头带节点数与脱敏地址
+    // 订阅分组头只留名称、节点数与更新时间，不再展示订阅地址（也就没有 token 外露的可能）
     expect(screen.getByRole('button', { name: /订阅分组 示例订阅/ })).toBeTruthy()
-    expect(screen.getByText('https://example.com/sub?token=***')).toBeTruthy()
+    expect(screen.queryByText('https://example.com/sub?token=***')).toBeNull()
     expect(document.body.textContent).not.toContain(SECRET)
   })
 
@@ -804,7 +804,7 @@ describe('节点页手动拉取的联动检查可见性（Task 6 rework）', () 
 /**
  * P1：降级只读态（checks=false）下所有节点检查入口必须与同一个 checks 能力边界一致。
  *
- * 验收口径：节点页「检查所选 / 批量检查 / 检查本组」、详情「重新检查」、
+ * 验收口径：节点页「批量检查 / 检查本组」、详情「重新检查」、
  * 右键「重新检查此节点」全部禁用并给出可读原因；点击与键盘都不产生
  * POST /api/v1/runs；节点数据与历史（只读 GET）照常可用；checks=true 时入口自动恢复。
  */
@@ -822,7 +822,7 @@ describe('降级只读态：checks=false 时节点检查入口全部禁用（P1 
       return json({ id: 'run-new', status: 'queued', results: [] }, 201)
     })
 
-  it('节点页三个检查入口禁用且原因可见，点击与键盘都不创建任务，历史仍照常读取', async () => {
+  it('节点页检查入口禁用且原因可见，点击与键盘都不创建任务，历史仍照常读取', async () => {
     const post = runPost()
     const handle = mockApi(
       [...listRoutes(NODES), { method: 'POST', path: '/api/v1/runs', respond: post }],
@@ -842,15 +842,11 @@ describe('降级只读态：checks=false 时节点检查入口全部禁用（P1 
     // 历史是只读 GET：不因 checks 降级被关闭
     await waitFor(() => expect(handle.count('/api/v1/runs', 'GET')).toBeGreaterThan(0))
 
-    // 勾选后「批量检查」与卡片头「检查所选」都禁用
+    // 勾选后批量条出现，唯一的批量入口「批量检查」禁用（原卡片头「检查所选」已并入批量条）
     fireEvent.click(screen.getByLabelText('勾选节点 香港-01'))
     const bulk = screen.getByRole('button', { name: '批量检查' }) as HTMLButtonElement
     expect(bulk.disabled).toBe(true)
     expect(bulk.title).toContain('checks=false')
-
-    const checkedButton = screen.getByRole('button', { name: /检查所选/ }) as HTMLButtonElement
-    expect(checkedButton.disabled).toBe(true)
-    expect(checkedButton.title).toContain('checks=false')
 
     // 分组头「检查本组」同样遵守能力边界
     const groupButton = screen.getByRole('button', { name: '检查本组' }) as HTMLButtonElement
@@ -859,9 +855,7 @@ describe('降级只读态：checks=false 时节点检查入口全部禁用（P1 
 
     // 鼠标点击与键盘激活都不能创建任务
     fireEvent.click(bulk)
-    fireEvent.click(checkedButton)
     fireEvent.click(groupButton)
-    fireEvent.keyDown(checkedButton, { key: 'Enter' })
     fireEvent.keyDown(groupButton, { key: ' ' })
     fireEvent.keyDown(bulk, { key: 'Enter' })
     expect(post).not.toHaveBeenCalled()
@@ -952,9 +946,9 @@ describe('降级只读态：checks=false 时节点检查入口全部禁用（P1 
     expect(restoredRecheck.title).toBe('')
     fireEvent.keyDown(window, { key: 'Escape' })
 
-    // 恢复后「检查所选」能真实创建任务（能力边界解除，不是空壳可用）
+    // 恢复后「批量检查」能真实创建任务（能力边界解除，不是空壳可用）
     fireEvent.click(await screen.findByLabelText('勾选节点 香港-01'))
-    const checkedButton = screen.getByRole('button', { name: /检查所选/ }) as HTMLButtonElement
+    const checkedButton = screen.getByRole('button', { name: '批量检查' }) as HTMLButtonElement
     expect(checkedButton.disabled).toBe(false)
     fireEvent.click(checkedButton)
     await waitFor(() => expect(handle.count('/api/v1/runs', 'POST')).toBe(1))
@@ -1160,38 +1154,25 @@ describe('配置修订失效提示（configStale / needsRefresh）', () => {
 //     可用只有 813px，整列「操作」被切掉。
 //   - AI 可用列的 3 枚徽标实测 141.5px，84px 轨道让它们溢出 57.5px 压到「速度」列。
 // 这里锁住修复后的**语义约束**（列宽/断点/sticky/wrap），不复制像素级快照。
-describe('P2：节点表操作列与断点不变式', () => {
+describe('节点表列轨与窄窗口策略不变式', () => {
   const css = readFileSync(resolve(process.cwd(), 'frontend/src/styles/global.css'), 'utf8')
   const nodesSource = readFileSync(resolve(process.cwd(), 'frontend/src/pages/NodesPage.tsx'), 'utf8')
 
-  it('操作列在两种列集下都是 88px（足够放下 stale 行的 80px 按钮）', () => {
-    // ≥1280 的 10 列与 ≤1279 的 6 列都以 88px 收尾（原 ≤1120 档是 64px，装不下 80px 按钮）。
+  it('10 列轨道一次定义，节点列最小 190px，AI 列 128px 放下三枚徽标，操作列 104px', () => {
     expect(css).toContain(
-      '--app-table-cols: 32px minmax(170px, 1.5fr) 64px minmax(112px, 1fr) 76px 92px 72px 64px 72px 88px;',
+      '--app-table-cols: 32px minmax(190px, 1.6fr) 56px minmax(104px, 1fr) 68px 128px 92px 76px 76px 104px;',
     )
-    expect(css).toContain(
-      '--app-table-cols: 32px minmax(170px, 1.5fr) minmax(112px, 1fr) 76px 92px 88px;',
-    )
-    expect(css).not.toContain('76px 84px 72px 64px;')
+    expect(css).toMatch(/--app-table-min: \d+px;/)
   })
 
-  it('10 列只在 ≥1280 出现：1121–1279 不再放 10 列（实测溢出 123px 会切掉操作列）', () => {
-    // 文件里有两个 1279 断点块（轨道 / 收列），取含 columnheader 的那一个。
-    const media1279 =
-      [...css.matchAll(/@media \(max-width: 1279px\) \{[\s\S]*?\n\}/g)]
-        .map((match) => match[0])
-        .find((block) => block.includes("[role='columnheader']")) ?? ''
-    expect(media1279).toContain("max-width: 1279px")
-    // 收起集合必须包含协议(3)/纯净分(7)/速度(8)/状态(9) 四列。
-    for (const nth of ['3', '7', '8', '9']) {
-      expect(media1279, `应收起第 ${nth} 列`).toContain(
-        `[role='columnheader']:nth-child(${nth})`,
-      )
-    }
-    // 旧的「≤1120 才收列」台阶不得回归（它正是 1121–1279 溢出的来源）。
-    expect(css).not.toMatch(
-      /@media \(max-width: 1120px\) \{\s*\/\*[\s\S]{0,80}\*\/\s*\.app-table--nodes \{\s*--app-table-cols/,
-    )
+  it('窄窗口不再按断点整列收起：全部 10 列保留，表格在自身内部横向滚动', () => {
+    // 旧方案在 ≤1279 隐藏协议/纯净分/速度/状态四列，窄窗口下关键数据直接消失。
+    const nodesMedia = [...css.matchAll(/@media[^{]*\{[\s\S]*?\n\}/g)]
+      .map((match) => match[0])
+      .filter((block) => block.includes('.app-table--nodes'))
+    expect(nodesMedia).toEqual([])
+    expect(css).toMatch(/\.app-table--nodes \{[^}]*overflow-x: auto;/)
+    expect(css).toMatch(/min-width: var\(--app-table-min\);/)
   })
 
   it('操作列 sticky 在右缘：内部横向滚动时两个按钮仍完整可见可点', () => {
@@ -1205,20 +1186,20 @@ describe('P2：节点表操作列与断点不变式', () => {
     )
   })
 
-  it('AI 可用徽标与双状态胶囊允许换行，不越过单元格压住相邻列', () => {
-    expect(css).toMatch(/\.app-table--nodes \.app-ai-badges \{\s*flex-wrap: wrap;/)
+  it('AI 三枚徽标固定同一行；状态列双胶囊允许换行，不压住相邻列', () => {
+    expect(css).toMatch(/\.app-table--nodes \.app-ai-badges \{\s*flex-wrap: nowrap;/)
     expect(css).toMatch(
       /\.app-table--nodes \[role='row'\] > \[role='cell'\]:nth-child\(9\) \{\s*display: flex;\s*flex-wrap: wrap;/,
     )
   })
 
-  it('900 / 820 两档按剩余列重算轨道，并保留操作列 88px', () => {
-    // 900：6 列 + gap 8（实测可用 577px，内部滚动 33px，靠 sticky 保证操作列可用）。
-    expect(css).toContain(
-      '--app-table-cols: 32px minmax(150px, 1.4fr) 112px 72px 92px 88px;',
+  it('节点名与接入点分两级：名称 15px 半粗，host:port 12px 弱化', () => {
+    expect(css).toMatch(
+      /\.app-node-name \{\s*font-size: var\(--text-body\);\s*font-weight: var\(--weight-semibold\);/,
     )
-    // 820：收起出口 IP，5 列（32+140+72+92+88 = 424 + gaps + padding ≤ 实测 497px）。
-    expect(css).toContain('--app-table-cols: 32px minmax(140px, 1fr) 72px 92px 88px;')
+    expect(css).toMatch(
+      /\.app-node-endpoint \{[^}]*font-size: var\(--text-caption\);[^}]*color: var\(--color-text-tertiary\);/,
+    )
   })
 })
 
@@ -1322,7 +1303,7 @@ describe('订阅导入 CTA 层级（Gemini UI/UX 审查）', () => {
     await waitFor(
       () =>
         expect(
-          (document.querySelector('.ui-engine-pill__label')?.textContent ?? '').trim(),
+          (document.querySelector('.app-engine-card__label')?.textContent ?? '').trim(),
         ).toBe('引擎已就绪'),
       { timeout: 3000 },
     )

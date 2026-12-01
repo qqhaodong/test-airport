@@ -278,7 +278,6 @@ export function SettingsPage() {
     <div className="app-page app-page--t15-text">
       <PageHeader
         title="设置"
-        description="订阅、调度、运行参数、判定口径与数据安全，所有全局开关都在这里。"
         actions={
           <div className="app-row">
             <StatusBadge status={schedulerBadge.status} label={schedulerBadge.label} size="sm" />
@@ -309,7 +308,7 @@ export function SettingsPage() {
       )}
 
       {formTab && !patchContext && (
-        <Card title="设置" subtitle="引擎未就绪时表单只读">
+        <Card title="设置" meta="引擎未就绪时表单只读">
           <p className="app-muted">
             {settingsQuery.isLoading
               ? '正在读取引擎设置…'
@@ -324,7 +323,7 @@ export function SettingsPage() {
       )}
 
       {formTab === 'runtime' && patchContext && (
-        <Card title="运行参数" subtitle="六项运行值；修改在下一次任务开始时生效">
+        <Card title="运行参数" meta="下一次任务开始时生效">
           <RunPanel
             ctx={patchContext}
             runtime={{
@@ -351,7 +350,7 @@ export function SettingsPage() {
       )}
 
       {formTab === 'endpoints' && patchContext && (
-        <Card title="检查端点" subtitle="AI 与流媒体的探测目标；判定列是引擎只读口径">
+        <Card title="检查端点" meta="判定列为引擎只读口径">
           <EndpointsPanel
             ctx={patchContext}
             onRestoreDefaults={() => {
@@ -372,7 +371,7 @@ export function SettingsPage() {
       )}
 
       {formTab === 'scoring' && patchContext && (
-        <Card title="评分与推荐" subtitle="门槛即时生效；权重合计必须为 100">
+        <Card title="评分与推荐" meta="权重合计须为 100">
           <ScoringPanel
             ctx={patchContext}
             thresholds={currentThresholds}
@@ -434,7 +433,7 @@ export function SettingsPage() {
       )}
 
       {formTab === 'security' && patchContext && (
-        <Card title="安全" subtitle="本机回环、令牌不进渲染层、分发沿用同一开关">
+        <Card title="安全">
           <SecurityPanel
             ctx={patchContext}
             security={

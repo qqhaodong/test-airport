@@ -11,11 +11,12 @@ import {
   isSubmittable,
   newPasteItem,
   newUrlItem,
+  directFallbackFor,
   redactedUrlLabel,
   runImportBatch,
   urlItemProblem,
 } from './guide-import'
-import type { FileImportItem, ImportItem, ImportItemPatch } from './guide-import'
+import type { FileImportItem, ImportItem, ImportItemPatch, UrlImportItem } from './guide-import'
 
 /**
  * 首检批量导入的纯逻辑：脱敏、逐行校验、单来源请求体与逐项成败。
@@ -114,6 +115,23 @@ describe('逐行校验', () => {
 })
 
 describe('单来源请求体', () => {
+  it('系统代理不可用时自动换直连并换新编号；其他错误与已直连的条目不触发', () => {
+    const item = newUrlItem('https://a.example.com/sub')
+    const proxyDown = { code: 'SUB_NETWORK_CAPABILITY_UNAVAILABLE', title: 't', reason: 'r', actions: [], severity: 'recoverable' as const }
+    const next = directFallbackFor(item, proxyDown)
+    expect(next?.networkMode).toBe('direct')
+    expect(next?.clientRequestId).not.toBe(item.clientRequestId)
+    expect(directFallbackFor(item, { ...proxyDown, code: 'FETCH_FAILED' })).toBeNull()
+    expect(directFallbackFor(next as UrlImportItem, proxyDown)).toBeNull()
+    expect(directFallbackFor({ ...newPasteItem(), content: 'x' }, proxyDown)).toBeNull()
+    expect(importRequestFor(next as UrlImportItem)).toEqual({
+      kind: 'url',
+      url: 'https://a.example.com/sub',
+      clientRequestId: next?.clientRequestId,
+      networkMode: 'direct',
+    })
+  })
+
   it('链接去首尾空白且不带名称；文件用完整文件名；粘贴不带名称', () => {
     expect(importRequestFor(newUrlItem(' https://a.example.com/sub '))).toEqual({
       kind: 'url',

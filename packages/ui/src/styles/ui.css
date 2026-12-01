@@ -5,8 +5,8 @@
   align-items: center;
   justify-content: center;
   gap: 6px;
-  height: var(--control-height);
-  padding: 0 10px;
+  height: 30px;
+  padding: 0 12px;
   border: 1px solid transparent;
   border-radius: var(--radius-control);
   font-family: var(--font-ui);
@@ -33,7 +33,7 @@
 }
 
 .ui-button--primary {
-  background: linear-gradient(180deg, var(--color-accent), var(--color-accent-strong));
+  background: var(--color-accent);
   color: var(--color-accent-contrast);
   box-shadow: 0 1px 1px rgba(0, 0, 0, 0.08), inset 0 1px 0 rgba(255, 255, 255, 0.18);
 }
@@ -109,9 +109,9 @@
 }
 
 .ui-button--sm {
-  height: 24px;
-  padding: 0 9px;
-  font-size: var(--text-caption);
+  height: 26px;
+  padding: 0 10px;
+  font-size: var(--text-body-sm);
   gap: 4px;
 }
 
@@ -153,17 +153,17 @@
   flex-direction: column;
   min-width: 0;
   background: var(--color-bg-card);
-  border: 1px solid var(--color-border-hairline);
+  border: 0.5px solid var(--color-border-hairline);
   border-radius: var(--radius-card);
   box-shadow: var(--shadow-card);
 }
 
 .ui-card__header {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
   gap: var(--space-3);
-  padding: 14px 16px 0;
+  padding: var(--space-4) var(--space-4) 0;
 }
 
 .ui-card__titles {
@@ -181,8 +181,8 @@
 }
 
 .ui-card__subtitle {
-  margin: 4px 0 0;
-  font-size: var(--text-caption);
+  margin: 2px 0 0;
+  font-size: var(--text-body-sm);
   line-height: var(--leading-normal);
   color: var(--color-text-secondary);
 }
@@ -194,17 +194,24 @@
   flex-shrink: 0;
 }
 
+.ui-card__meta {
+  font-size: var(--text-body-sm);
+  color: var(--color-text-secondary);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
 .ui-card__body {
   min-width: 0;
-  padding: 14px 16px 16px;
+  padding: var(--space-3) var(--space-4) var(--space-4);
 }
 
 .ui-card--dense .ui-card__header {
-  padding: 12px 14px 0;
+  padding: var(--space-3) var(--space-3) 0;
 }
 
 .ui-card--dense .ui-card__body {
-  padding: 10px 14px 14px;
+  padding: var(--space-3);
 }
 
 /* Banner */
@@ -273,7 +280,7 @@
 
 .ui-banner__title {
   margin: 0;
-  font-size: var(--text-body-sm);
+  font-size: var(--text-body);
   font-weight: var(--weight-semibold);
   line-height: var(--leading-tight);
   color: var(--color-text-primary);
@@ -281,7 +288,7 @@
 
 .ui-banner__description {
   margin: 3px 0 0;
-  font-size: var(--text-caption);
+  font-size: var(--text-body-sm);
   line-height: var(--leading-normal);
   color: var(--color-text-secondary);
 }
@@ -319,7 +326,7 @@
 
 .ui-inline-note {
   margin: 0;
-  font-size: var(--text-caption);
+  font-size: var(--text-body-sm);
   line-height: var(--leading-normal);
   color: var(--color-text-secondary);
 }
@@ -358,7 +365,7 @@
 
 .ui-empty__title {
   margin: 0;
-  font-size: var(--text-card-title);
+  font-size: var(--text-body);
   font-weight: var(--weight-semibold);
   color: var(--color-text-primary);
 }
@@ -383,7 +390,7 @@
 .ui-empty__hint {
   margin: 6px 0 0;
   font-size: var(--text-caption);
-  color: var(--color-text-tertiary);
+  color: var(--color-text-secondary);
 }
 
 /* Metric */
@@ -392,10 +399,10 @@
   flex-direction: column;
   gap: 4px;
   min-width: 0;
-  padding: 14px 16px;
+  padding: var(--space-3) var(--space-4);
   text-align: left;
   background: var(--color-bg-card);
-  border: 1px solid var(--color-border-hairline);
+  border: 0.5px solid var(--color-border-hairline);
   border-radius: var(--radius-card);
   box-shadow: var(--shadow-card);
   font-family: var(--font-ui);
@@ -419,12 +426,12 @@ button.ui-metric:active {
 }
 
 button.ui-metric:focus-visible {
-  outline: none;
-  box-shadow: var(--shadow-focus);
+  outline: 2px solid var(--focus-ink);
+  outline-offset: 2px;
 }
 
 .ui-metric__label {
-  font-size: var(--text-caption);
+  font-size: var(--text-body-sm);
   font-weight: var(--weight-medium);
   color: var(--color-text-secondary);
 }
@@ -437,7 +444,7 @@ button.ui-metric:focus-visible {
   font-variant-numeric: tabular-nums;
   font-size: var(--text-metric);
   font-weight: var(--weight-semibold);
-  line-height: 1.15;
+  line-height: var(--leading-metric);
   letter-spacing: -0.02em;
   color: var(--color-text-primary);
 }
@@ -449,15 +456,15 @@ button.ui-metric:focus-visible {
 
 .ui-metric__unit {
   font-family: var(--font-ui);
-  font-size: var(--text-caption);
+  font-size: var(--text-body-sm);
   font-weight: var(--weight-regular);
   color: var(--color-text-secondary);
 }
 
 .ui-metric__footnote {
-  font-size: var(--text-micro);
+  font-size: var(--text-caption);
   line-height: var(--leading-normal);
-  color: var(--color-text-secondary);
+  color: var(--color-text-caption);
 }
 
 .ui-metric--positive .ui-metric__footnote {
@@ -469,7 +476,7 @@ button.ui-metric:focus-visible {
 }
 
 .ui-metric--accent .ui-metric__footnote {
-  color: var(--color-accent);
+  color: var(--color-link);
 }
 
 /* Segmented control / tabs */
@@ -488,14 +495,14 @@ button.ui-metric:focus-visible {
   align-items: center;
   justify-content: center;
   gap: 5px;
-  height: 24px;
-  padding: 0 10px;
+  height: 26px;
+  padding: 0 12px;
   border: 1px solid transparent;
   border-radius: 7px;
   background: transparent;
   color: var(--color-text-secondary);
   font-family: var(--font-ui);
-  font-size: var(--text-caption);
+  font-size: var(--text-body-sm);
   font-weight: var(--weight-medium);
   cursor: pointer;
   white-space: nowrap;
@@ -527,9 +534,9 @@ button.ui-metric:focus-visible {
 }
 
 .ui-segmented--sm .ui-segmented__item {
-  height: 20px;
-  padding: 0 8px;
-  font-size: var(--text-micro);
+  height: 24px;
+  padding: 0 10px;
+  font-size: var(--text-body-sm);
 }
 
 /* DESIGN.md §4：分页切换必须是 NSSegmentedControl 式滑轨 + 白色胶囊，
@@ -552,8 +559,8 @@ button.ui-metric:focus-visible {
 }
 
 .ui-segmented--tabs .ui-segmented__item {
-  height: 26px;
-  padding: 0 10px;
+  height: 28px;
+  padding: 0 12px;
   border: 0;
   border-radius: 7px;
   flex: 0 0 auto;
@@ -571,12 +578,12 @@ button.ui-metric:focus-visible {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  height: 20px;
-  padding: 0 7px;
+  height: 22px;
+  padding: 0 8px;
   border-radius: 6px;
   font-family: var(--font-ui);
   font-size: var(--text-caption);
-  font-weight: var(--weight-medium);
+  font-weight: var(--weight-semibold);
   line-height: 1;
   white-space: nowrap;
   color: var(--status-skip-ink);
@@ -584,13 +591,13 @@ button.ui-metric:focus-visible {
 }
 
 .ui-status--sm {
-  height: 18px;
+  height: 20px;
   padding: 0 6px;
-  font-size: var(--text-micro);
+  font-size: var(--text-caption);
 }
 
 .ui-status__glyph {
-  font-size: 8px;
+  font-size: 10px;
   line-height: 1;
 }
 
@@ -635,7 +642,7 @@ button.ui-metric:focus-visible {
   border: 1px solid var(--color-border-hairline);
   border-radius: var(--radius-pill);
   background: var(--color-bg-card);
-  font-size: var(--text-caption);
+  font-size: var(--text-body-sm);
   color: var(--color-text-secondary);
   white-space: nowrap;
 }
@@ -677,7 +684,7 @@ button.ui-metric:focus-visible {
 
 .ui-engine-pill__version {
   font-family: var(--font-mono);
-  font-size: var(--text-micro);
+  font-size: var(--text-caption);
   padding-left: 4px;
   border-left: 1px solid var(--color-border-hairline);
   color: var(--color-text-tertiary);
@@ -710,7 +717,7 @@ button.ui-metric:focus-visible {
   min-height: 28px;
 }
 
-/* 有说明文字时：说明在左、操作在右，同排显示。 */
+/* 有说明文字时：说明在左、操作在右，同排显示（仅在说明确有必要时使用）。 */
 .ui-page-actions--with-description {
   justify-content: space-between;
   gap: var(--space-4);
@@ -752,13 +759,13 @@ button.ui-metric:focus-visible {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  font-size: var(--text-caption);
+  font-size: var(--text-body-sm);
   color: var(--color-text-secondary);
 }
 
 .ui-page-header__description {
   margin: 4px 0 0;
-  font-size: var(--text-caption);
+  font-size: var(--text-body-sm);
   line-height: var(--leading-normal);
   color: var(--color-text-secondary);
 }
