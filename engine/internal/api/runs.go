@@ -394,7 +394,12 @@ func (s *Server) handleNodesLatestResults(w http.ResponseWriter, r *http.Request
 	for _, job := range jobs {
 		known[job.ID] = true
 	}
-	for _, job := range s.persistedJobs(r.Context()) {
+	persistedJobs, persistErr := s.persistedJobs(r.Context())
+	if persistErr != nil {
+		s.writeError(w, http.StatusInternalServerError, "HISTORY_UNAVAILABLE", "检查历史读取失败，请重试", nil)
+		return
+	}
+	for _, job := range persistedJobs {
 		if !known[job.ID] {
 			jobs = append(jobs, job)
 			known[job.ID] = true
@@ -464,16 +469,16 @@ func normalizePersistedJob(job *check.Job) {
 }
 
 // persistedJobs 读取落库的终态任务（重启后仍可查——退出确认里
-// 「已完成的结果会保留」由此兑现）。读库失败时如实降级为空：
-// 内存任务不受影响，但不冒充「历史都在」。
-func (s *Server) persistedJobs(ctx context.Context) []check.Job {
+// 「已完成的结果会保留」由此兑现）。读库失败时返回 (nil, error)：
+// 调用方会据此判定历史不可用，不能冒充「历史都在」。
+func (s *Server) persistedJobs(ctx context.Context) ([]check.Job, error) {
 	if s.store == nil {
-		return nil
+		return nil, nil
 	}
 	// Qoder v4：运行历史无静默删除上限——取全量（0 = 不限）。
 	records, err := s.store.ListCheckRuns(ctx, 0)
 	if err != nil {
-		return nil
+		return nil, err
 	}
 	jobs := make([]check.Job, 0, len(records))
 	for _, record := range records {
@@ -481,7 +486,7 @@ func (s *Server) persistedJobs(ctx context.Context) []check.Job {
 			jobs = append(jobs, job)
 		}
 	}
-	return jobs
+	return jobs, nil
 }
 
 func (s *Server) handleListRuns(w http.ResponseWriter, r *http.Request) {
@@ -489,11 +494,18 @@ func (s *Server) handleListRuns(w http.ResponseWriter, r *http.Request) {
 	// 合并落库的终态任务：内存优先（同 id 以内存为准——它包含运行中的任务，
 	// 也覆盖刚落库还没被淘汰的记录），不在内存里的历史任务补到后面，
 	// 最后按创建时间倒序统一排序，保持「最新在前」的原有契约。
+	// 落库读失败时返回 HTTP 500，不能冒充「零条历史」或「全在内存」。
+	persistedJobs, persistErr := s.persistedJobs(r.Context())
+	if persistErr != nil {
+		s.writeError(w, http.StatusInternalServerError, "HISTORY_UNAVAILABLE", "检查历史读取失败，请重试", nil)
+		return
+	}
+
 	known := make(map[string]bool, len(items))
 	for _, job := range items {
 		known[job.ID] = true
 	}
-	for _, job := range s.persistedJobs(r.Context()) {
+	for _, job := range persistedJobs {
 		if !known[job.ID] {
 			items = append(items, job)
 			known[job.ID] = true
@@ -511,12 +523,22 @@ func (s *Server) handleGetRun(w http.ResponseWriter, r *http.Request) {
 	if errors.Is(err, check.ErrNotFound) {
 		// 内存没有（重启后或已被上限淘汰）→ 落库兜底。
 		if s.store != nil {
-			if record, recordErr := s.store.GetCheckRun(r.Context(), id); recordErr == nil {
+			record, recordErr := s.store.GetCheckRun(r.Context(), id)
+			if recordErr == nil {
 				if persisted, ok := jobFromPayload(record.Payload); ok {
 					s.writeJSON(w, http.StatusOK, persisted)
 					return
 				}
+				// 载荷坏掉：记录存在但无法反序列化
+				s.writeError(w, http.StatusInternalServerError, "RUN_CORRUPTED", "该检查记录已损坏无法读取", nil)
+				return
 			}
+			if !errors.Is(recordErr, store.ErrNotFound) {
+				// 数据库读取错误（非 not found）
+				s.writeError(w, http.StatusInternalServerError, "HISTORY_READ_ERROR", "检查历史读取失败，请重试", nil)
+				return
+			}
+			// 数据库也找不到 = 真的不存在
 		}
 		// 运行记录不存在统一用 RUN_NOT_FOUND：它是 PRD 5.4 的 run_not_found，
 		// 界面据此显示「该检查记录已被清理」而不是一句泛泛的 404。

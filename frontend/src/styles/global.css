@@ -757,11 +757,12 @@ a:hover {
    旧值只有 6 轨，多出的 4 个单元格落进隐式行，把「纯净分/速度/状态/操作」表头和
    「详情」按钮压进了上一行——这里按真实列数重写。 */
 .app-table--nodes {
-  --app-table-cols: 32px minmax(190px, 1.6fr) 56px minmax(104px, 1fr) 68px 128px 92px 76px 76px 104px;
-  /* 10 列：最后一列（操作）从 76px 增加到 104px，避免「详情」按钮被截断。
-   * 合计（含 8px 列间距与 24px 内边距）= 1024px：1280 窗口放得下；更窄时表格在自身内部横向滚动，
+  --app-table-cols: 32px minmax(190px, 1.6fr) 76px minmax(104px, 1fr) 68px 128px 92px 76px 76px 104px;
+  /* 10 列：协议列从 56px 增加到 76px 以容纳 Hysteria2 等长协议名，避免与出口 IP 列重叠。
+   * 最后一列（操作）104px，避免「详情」按钮被截断。
+   * 合计（含 8px 列间距与 24px 内边距）= 1044px：1280 窗口放得下；更窄时表格在自身内部横向滚动，
    * 列一个都不收起，操作列 sticky 在右缘始终可点（见下）。AI 列 128px 刚好放下三枚徽标。 */
-  --app-table-min: 1024px;
+  --app-table-min: 1044px;
   overflow-x: auto;
 }
 
@@ -1499,6 +1500,54 @@ a:hover {
   display: flex;
   flex-direction: column;
   gap: var(--space-3);
+}
+
+/* 范围确认屏（UI-S02） */
+.app-guide-scope {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.app-guide-scope-info {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-4);
+  border-radius: 8px;
+  background: var(--color-bg-inset);
+}
+
+.app-guide-scope-info__title {
+  margin: 0;
+  font-size: var(--text-lead);
+  font-weight: 600;
+  color: var(--color-text-primary);
+}
+
+.app-guide-scope-details {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: var(--space-3) var(--space-4);
+  margin: 0;
+}
+
+.app-guide-scope-details > div {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.app-guide-scope-details dt {
+  font-size: var(--text-body-sm);
+  color: var(--color-text-tertiary);
+}
+
+.app-guide-scope-details dd {
+  margin: 0;
+  font-size: var(--text-body);
+  font-weight: 500;
+  color: var(--color-text-primary);
 }
 
 .app-guide-list {

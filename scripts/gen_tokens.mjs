@@ -66,7 +66,7 @@ const roundness = String(data?.theme?.roundness ?? 'ROUND_TEN').match(/\d+/)?.[0
 const css = `/*
  * 自动生成，请勿手改。
  * 生成命令：pnpm gen:tokens
- * 生成来源：${path.relative(root, used) || used}
+ * 生成来源：${(path.relative(root, used) || used).split(path.sep).join('/')}
  * 设计系统：${data?.name ?? 'IPCheck macOS HIG Aqua System'}
  * 颜色与圆角来自 design-system.json；表面材质、字号、控件尺寸来自 DESIGN.md / 07-设计标准。
  */

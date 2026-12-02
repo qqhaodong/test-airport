@@ -47,10 +47,10 @@ const electronEnv = {
 delete electronEnv.ELECTRON_RUN_AS_NODE
 
 const child = spawn(
-  'pnpm',
-  ['--dir', 'desktop', 'exec', 'electron', '.', '--no-sandbox', '--disable-gpu'],
+  process.execPath,
+  [path.join(root, 'desktop', 'node_modules', 'electron', 'cli.js'), '.', '--no-sandbox', '--disable-gpu'],
   {
-    cwd: root,
+    cwd: path.join(root, 'desktop'),
     stdio: 'inherit',
     detached: process.platform !== 'win32',
     env: electronEnv,

@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"ipcheck/engine/internal/check"
+	"ipcheck/engine/internal/export"
 	"ipcheck/engine/internal/scheduler"
 	"ipcheck/engine/internal/settings"
 	"ipcheck/engine/internal/store"
@@ -488,20 +489,15 @@ func TestSaveBackupWritesTrustedFile(t *testing.T) {
 	if err != nil {
 		t.Fatalf("备份文件不存在: %v", err)
 	}
-	if perm := info.Mode().Perm(); perm != 0o600 {
-		t.Fatalf("备份文件权限应为 0600，实际 %o", perm)
+	// 访问控制验证：通过平台无关的 export.VerifyModes 验证私有性，
+	// 而不是硬编码 Mode().Perm()（Windows 上不反映 ACL）。
+	_, _, err = export.VerifyModes(saved.Path)
+	if err != nil {
+		t.Fatalf("备份文件/目录私有性验证失败: %v", err)
 	}
 	if info.Size() != int64(saved.Bytes) {
 		t.Fatalf("响应字节数 %d 与实际大小 %d 不一致", saved.Bytes, info.Size())
 	}
-	dirInfo, err := os.Stat(saved.Dir)
-	if err != nil {
-		t.Fatalf("备份目录不存在: %v", err)
-	}
-	if perm := dirInfo.Mode().Perm(); perm != 0o700 {
-		t.Fatalf("备份目录权限应为 0700，实际 %o", perm)
-	}
-
 	raw, err := os.ReadFile(saved.Path)
 	if err != nil {
 		t.Fatalf("读取备份失败: %v", err)

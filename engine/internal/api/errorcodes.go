@@ -140,6 +140,11 @@ var prdErrorByCode = map[string]prdError{
 	"DRAFT_MISMATCH":           {"invalid_request", "重新打开推荐页，确认这次要导出的节点"},
 	"VALIDATION_FAILED":        {"invalid_request", "按提示修正表单后重试"},
 
+	// —— 检查历史读取（persistedJobs 相关错误） ——
+	"HISTORY_UNAVAILABLE": {"backend_error", "重启本地服务；仍失败请查看日志目录里的 engine.log"},
+	"HISTORY_READ_ERROR":  {"backend_error", "重启本地服务；仍失败请查看日志目录里的 engine.log"},
+	"RUN_CORRUPTED":       {"backend_error", "重启本地服务后重试；仍失败请清空日志恢复"},
+
 	// —— PRD 未定义的边缘码：只给建议，不硬套 PRD 码值 ——
 	"NOT_FOUND":          {"", "刷新列表后重试；被清理的记录不会恢复"},
 	"QUEUE_FULL":         {"", "等当前任务结束或先取消它，再发起这次检查"},

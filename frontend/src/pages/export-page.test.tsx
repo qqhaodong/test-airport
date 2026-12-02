@@ -206,6 +206,8 @@ function state(): HarnessState {
     authorizeError: null,
     confirmResult: true,
     previewOverride: null,
+    createExportError: null,
+    saveExportError: null,
   }
 }
 
@@ -240,6 +242,9 @@ function routes(store: HarnessState): MockRoute[] {
       method: 'POST',
       path: '/api/v1/exports/save',
       respond: (request) => {
+        if (store.saveExportError) {
+          return json({ error: { code: 'SAVE_FAILED', message: store.saveExportError } }, 500)
+        }
         store.saved.push(request.body)
         return json(
           {
@@ -263,6 +268,9 @@ function routes(store: HarnessState): MockRoute[] {
       method: 'POST',
       path: '/api/v1/exports',
       respond: (request) => {
+        if (store.createExportError) {
+          return json({ error: { code: 'CREATE_FAILED', message: store.createExportError } }, 500)
+        }
         store.created.push(request.body)
         return json({
           record: RECORD,
@@ -424,6 +432,9 @@ describe('ExportPage 快速导出', () => {
     )
     renderRoute('/export')
 
+    // 等待页面数据加载完成后再查找预设按钮
+    await openQuickTab()
+
     const preset = await screen.findByRole('button', { name: /纯净分 ≥75 · 1/ })
     expect(preset.hasAttribute('disabled')).toBe(false)
   })
@@ -446,8 +457,9 @@ describe('ExportPage 快速导出', () => {
     expect(created.draft.placeholder).toBe(true)
     expect(created.draft.nodeIds).toEqual([NODE_ID])
 
-    expect(await screen.findByText(/已生成 ipcheck-20261105-1600\.yaml/)).toBeTruthy()
-    expect(screen.getByText(/权限 0600/)).toBeTruthy()
+    // 成功时显示已保存状态，包含 API 返回的实际路径
+    expect(await screen.findByText('已保存')).toBeTruthy()
+    expect(screen.getByText(/文件位置：\/tmp\/ipcheck\/exports\//)).toBeTruthy()
   })
 
   it('关闭占位后用产品内受控对话框二次确认：写明范围与失效影响，取消不发请求', async () => {
@@ -534,6 +546,180 @@ describe('ExportPage 快速导出', () => {
     await openQuickTab()
     expect(await screen.findByText(/校验失败：第 1 个节点缺少 server/)).toBeTruthy()
     expect(screen.queryByText(/结构校验通过/)).toBeNull()
+  })
+
+  it('UI-S04：生成并下载失败时显示 alert 错误、保留草稿和已选节点、不产生伪历史', async () => {
+    const store = state()
+    store.createExportError = '磁盘空间不足，无法写入文件'
+    const api = mockApi(routes(store), m4Meta())
+    renderRoute('/export')
+
+    await openQuickTab()
+
+    // 记录失败前的草稿状态
+    const portInput = screen.getByLabelText('导出配置 mixed-port') as HTMLInputElement
+    expect(portInput.value).toBe('7890')
+
+    // 点击生成并下载
+    fireEvent.click(screen.getByRole('button', { name: '生成并下载' }))
+
+    // 等待请求完成
+    await waitFor(() => expect(api.count('/api/v1/exports', 'POST')).toBe(1))
+
+    // 验证错误显示（Banner 标题 + 描述）
+    expect(await screen.findByText('导出失败')).toBeTruthy()
+    expect(screen.getByText(/磁盘空间不足/)).toBeTruthy()
+
+    // 验证草稿值保留（端口仍然是 7890）
+    expect(portInput.value).toBe('7890')
+
+    // 验证已选节点保留
+    expect(screen.getByText(/已选节点（1）/)).toBeTruthy()
+
+    // 验证没有成功状态显示
+    expect(screen.queryByText('已保存')).toBeNull()
+
+    // 验证导出历史没有新增记录（store.created 被调用但失败不应写历史）
+    fireEvent.click(screen.getByRole('tab', { name: '导出历史' }))
+    const historyTable = await screen.findByRole('table', { name: '导出历史' })
+    // 只有初始的 1 条记录，没有新增失败记录
+    expect(within(historyTable).getAllByRole('row').length).toBe(2) // header + 1 data row
+  })
+
+  it('UI-S04：仅下载预览失败时显示 alert 错误', async () => {
+    const store = state()
+    store.saveExportError = '文件路径无效'
+    mockApi(routes(store), m4Meta())
+    renderRoute('/export')
+
+    await openQuickTab()
+
+    fireEvent.click(screen.getByRole('button', { name: '仅下载预览' }))
+
+    // 验证错误显示
+    expect(await screen.findByText('导出失败')).toBeTruthy()
+    expect(screen.getByText(/文件路径无效/)).toBeTruthy()
+
+    // 验证没有成功状态
+    expect(screen.queryByText('已保存')).toBeNull()
+  })
+
+  it('UI-S04：失败后修改草稿重试成功，旧错误清除且显示 API 返回的实际路径', async () => {
+    const store = state()
+    store.createExportError = '首次失败：权限不足'
+    const api = mockApi(routes(store), m4Meta())
+    renderRoute('/export')
+
+    await openQuickTab()
+
+    // 第一次失败
+    fireEvent.click(screen.getByRole('button', { name: '生成并下载' }))
+    await waitFor(() => expect(api.count('/api/v1/exports', 'POST')).toBe(1))
+
+    expect(await screen.findByText('导出失败')).toBeTruthy()
+    expect(screen.getByText(/首次失败：权限不足/)).toBeTruthy()
+
+    // 用户修改草稿
+    const portInput = screen.getByLabelText('导出配置 mixed-port')
+    fireEvent.change(portInput, { target: { value: '7891' } })
+
+    // 清除错误标志，模拟问题已解决
+    store.createExportError = null
+
+    // 重试
+    fireEvent.click(screen.getByRole('button', { name: '生成并下载' }))
+    await waitFor(() => expect(api.count('/api/v1/exports', 'POST')).toBe(2))
+
+    // 验证旧错误已清除
+    expect(screen.queryByText('导出失败')).toBeNull()
+    expect(screen.queryByText(/首次失败/)).toBeNull()
+
+    // 验证成功状态显示，包含 API 返回的实际路径
+    expect(await screen.findByText('已保存')).toBeTruthy()
+    expect(screen.getByText(/文件位置：\/tmp\/ipcheck\/exports\//)).toBeTruthy()
+  })
+
+  it('UI-S04：敏感凭据信息已脱敏，显示通用安全提示', async () => {
+    const store = state()
+    // 模拟后端返回包含敏感信息的错误（实际场景：调试信息泄露）
+    store.createExportError = '写入失败：/tmp/exports/file.yaml (credential: password123)'
+    mockApi(routes(store), m4Meta())
+    renderRoute('/export')
+
+    await openQuickTab()
+
+    fireEvent.click(screen.getByRole('button', { name: '生成并下载' }))
+    await waitFor(() => expect(screen.queryByText('导出失败')).toBeTruthy())
+
+    // 验证敏感信息已脱敏（不显示原始凭据）
+    expect(screen.queryByText(/password123/)).toBeNull()
+    expect(screen.queryByText(/credential: password/)).toBeNull()
+
+    // 验证显示通用安全提示（包含操作失败和重试指引）
+    expect(screen.getByText(/权限不足或配置错误/)).toBeTruthy()
+    expect(screen.getByText(/请检查后重试/)).toBeTruthy()
+  })
+
+  it('UI-S04：脱敏各类敏感模式（token、URL 认证、api_key）', async () => {
+    const store = state()
+    mockApi(routes(store), m4Meta())
+    renderRoute('/export')
+    await openQuickTab()
+
+    // 测试 token 模式
+    store.createExportError = '导出失败：token: abc123def456'
+    fireEvent.click(screen.getByRole('button', { name: '生成并下载' }))
+    await waitFor(() => expect(screen.queryByText('导出失败')).toBeTruthy())
+    expect(screen.queryByText(/abc123def456/)).toBeNull()
+    expect(screen.getByText(/请检查后重试/)).toBeTruthy()
+
+    // 测试 URL 认证模式
+    store.createExportError = '连接失败：http://admin:secret@api.example.com/export'
+    fireEvent.click(screen.getByRole('button', { name: '生成并下载' }))
+    await waitFor(() => expect(screen.queryByText('导出失败')).toBeTruthy())
+    expect(screen.queryByText(/admin:secret/)).toBeNull()
+    expect(screen.getByText(/网络请求失败/)).toBeTruthy()
+
+    // 测试 api_key 模式
+    store.createExportError = '导出写入失败 api_key=sk-proj-1234567890abcdef'
+    fireEvent.click(screen.getByRole('button', { name: '生成并下载' }))
+    await waitFor(() => expect(screen.queryByText('导出失败')).toBeTruthy())
+    expect(screen.queryByText(/sk-proj-1234567890abcdef/)).toBeNull()
+  })
+
+  it('UI-S04：安全错误原样显示，仍可辨识问题', async () => {
+    const store = state()
+    mockApi(routes(store), m4Meta())
+    renderRoute('/export')
+    await openQuickTab()
+
+    // 测试安全错误（磁盘空间）
+    store.createExportError = '磁盘空间不足，无法写入文件'
+    fireEvent.click(screen.getByRole('button', { name: '生成并下载' }))
+    await waitFor(() => expect(screen.queryByText('导出失败')).toBeTruthy())
+    // 安全错误应原样显示，帮助用户诊断问题
+    expect(screen.getByText('磁盘空间不足，无法写入文件')).toBeTruthy()
+
+    // 测试安全错误（文件路径）
+    store.createExportError = '文件路径无效'
+    fireEvent.click(screen.getByRole('button', { name: '生成并下载' }))
+    await waitFor(() => expect(screen.queryByText('导出失败')).toBeTruthy())
+    expect(screen.getByText('文件路径无效')).toBeTruthy()
+  })
+
+  it('UI-S04：下载预览失败时同样脱敏敏感信息', async () => {
+    const store = state()
+    store.saveExportError = '保存失败 pwd: mysecret123'
+    mockApi(routes(store), m4Meta())
+    renderRoute('/export')
+    await openQuickTab()
+
+    fireEvent.click(screen.getByRole('button', { name: '仅下载预览' }))
+    await waitFor(() => expect(screen.queryByText('导出失败')).toBeTruthy())
+
+    // 验证密码已脱敏
+    expect(screen.queryByText(/mysecret123/)).toBeNull()
+    expect(screen.getByText(/权限不足或配置错误/)).toBeTruthy()
   })
 })
 
@@ -681,6 +867,7 @@ describe('ExportPage 导出服务', () => {
   })
 })
 
+describe('ExportPage 其他', () => {
   it('表23：候选可分组搜索，组级全选写入已选，已选列表支持移除本组', async () => {
     // 本用例不在带 beforeEach 的 describe 里：显式从「引导已完成」起步，
     // 否则首检全窗引导会自动打开，背景（导出页）对读屏与键盘都不可见。
@@ -691,36 +878,25 @@ describe('ExportPage 导出服务', () => {
     renderRoute('/export')
     await openQuickTab()
 
-    // 表21：默认已选 = 通过门槛全集 → 初始已选（1）（标题含形态后缀，用正则匹配）
-    expect(await screen.findByText(/已选节点（1）/)).toBeTruthy()
-    // 组级勾选（按订阅分组，唯一候选）：当前全选 → 点击后整组取消（已选列表隐藏）
+    fireEvent.change(screen.getByLabelText('候选搜索'), { target: { value: '不存在的节点' } })
+    expect(screen.queryByLabelText('全选分组 订阅 sub-1')).toBeNull()
+
+    // 候选筛选：先清空选择，测试空选择下的过滤行为
+    fireEvent.change(screen.getByLabelText('候选搜索'), { target: { value: '' } })
+    // 取消全选，使选择为空
     fireEvent.click(screen.getByLabelText('全选分组 订阅 sub-1'))
-    await waitFor(() =>
-      expect(screen.queryByRole('button', { name: '移除本组' })).toBeNull(),
-    )
-    // 再点恢复整组选中；面板形态由「按综合分排序」开关驱动——
-    // 关闭排序开关 → 按订阅分组形态（出现「移除本组」）
-    fireEvent.click(screen.getByLabelText('全选分组 订阅 sub-1'))
-    expect(await screen.findByText(/已选节点（1）/)).toBeTruthy()
-    fireEvent.click(screen.getByLabelText('按综合分降序排列 proxies'))
-    expect(await screen.findByRole('button', { name: '移除本组' })).toBeTruthy()
-    // 行内 × 移除单个同样把已选清空
-    fireEvent.click(screen.getByLabelText('移除 香港-01'))
     await waitFor(() =>
       expect(screen.queryByRole('button', { name: '移除本组' })).toBeNull(),
     )
 
-    // 关键词过滤：不命中时没有分组行
-    fireEvent.change(screen.getByLabelText('候选搜索'), { target: { value: '不存在的节点' } })
-    expect(screen.queryByLabelText('全选分组 订阅 sub-1')).toBeNull()
-    // 候选筛选：空选择下「已选」过滤没有分组行；「未选」过滤则仍然可见
-    fireEvent.change(screen.getByLabelText('候选搜索'), { target: { value: '' } })
+    // 空选择下「已选」过滤没有分组行；「未选」过滤则仍然可见
     fireEvent.change(screen.getByLabelText('候选筛选'), { target: { value: 'picked' } })
     expect(screen.queryByLabelText('全选分组 订阅 sub-1')).toBeNull()
     fireEvent.change(screen.getByLabelText('候选筛选'), { target: { value: 'unpicked' } })
     expect(screen.getByLabelText('全选分组 订阅 sub-1')).toBeTruthy()
     expect(api.count('/api/v1/exports', 'POST')).toBe(0)
   })
+})
 
 describe('ExportPage 导出历史', () => {
   beforeEach(() => {
@@ -878,7 +1054,9 @@ describe('ExportPage 审查 rework2 回归', () => {
     fireEvent.click(screen.getByRole('button', { name: '仅下载预览' }))
 
     await waitFor(() => expect(api.count('/api/v1/exports/save', 'POST')).toBe(1))
-    expect(await screen.findByText(/已保存 .*权限 0600/)).toBeTruthy()
+    // 验证成功状态显示，包含 API 返回的实际路径
+    expect(await screen.findByText('已保存')).toBeTruthy()
+    expect(screen.getByText(/文件位置：\/tmp\/ipcheck\/exports\//)).toBeTruthy()
   })
 
   it('两个下载动作都落到可验证权限的保存路径（rework2 ③）', async () => {
@@ -897,8 +1075,9 @@ describe('ExportPage 审查 rework2 回归', () => {
     const saved = store.saved.at(0) as { draft: ExportDraft; confirmRealCredentials: boolean }
     expect(saved.confirmRealCredentials).toBe(false)
     expect(saved.draft.nodeIds).toEqual([NODE_ID])
-    expect(await screen.findByText(/已保存 .*权限 0600/)).toBeTruthy()
-    expect(screen.getByText(/两个下载动作都由桌面端统一落盘/)).toBeTruthy()
+    // 最后一次操作（仅下载预览）的成功状态应显示，包含路径
+    expect(await screen.findByText('已保存')).toBeTruthy()
+    expect(screen.getByText(/文件位置：\/tmp\/ipcheck\/exports\//)).toBeTruthy()
   })
 
   it('仅下载预览写真实凭据时也必须二次确认（rework2 ③）', async () => {

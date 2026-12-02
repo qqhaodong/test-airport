@@ -28,6 +28,25 @@ import { SUBSCRIPTION_CRON_OPTIONS } from '../lib/node-result'
 import { describeSourceAccounting } from './import-accounting'
 import { SubscriptionFailureNotice } from './subscription-failure-notice'
 
+/**
+ * 检测脱敏占位符：URL 中任何参数值在 URL 解码后是否恰好为 ***。
+ * 不检测子串（如 prefix***suffix 是合法令牌）、不检测 Base64 形式（如 Kioq）。
+ */
+function isSanitizedPlaceholder(url: string): boolean {
+  try {
+    const urlObj = new URL(url)
+    for (const [, value] of urlObj.searchParams) {
+      if (value === '***') {
+        return true
+      }
+    }
+    return false
+  } catch {
+    // 解析失败当作合法 URL，由后端校验
+    return false
+  }
+}
+
 const KIND_OPTIONS: Array<{ value: SubscriptionKind; label: string }> = [
   { value: 'url', label: '订阅链接' },
   { value: 'paste', label: '粘贴内容' },
@@ -180,7 +199,9 @@ export function ImportSubscriptionDialog({
 function ImportEditContent({ item, onClose }: { item: Subscription; onClose: () => void }) {
   const update = useUpdateSubscription()
   const [name, setName] = useState(item.name)
-  const [url, setUrl] = useState(item.url ?? '')
+  // 问题 01 修复：地址替换采用明确的交互模式
+  const [replaceUrl, setReplaceUrl] = useState(false) // 是否选择替换地址
+  const [newUrl, setNewUrl] = useState('') // 新地址输入（只在替换模式下使用）
   const [cron, setCron] = useState(item.updateCron ?? '0 2 * * *')
   const [enabled, setEnabled] = useState(item.enabled)
   const [autoCheck, setAutoCheck] = useState(item.autoCheck ?? true)
@@ -205,14 +226,24 @@ function ImportEditContent({ item, onClose }: { item: Subscription; onClose: () 
       requestProfile,
       ...(requestProfile === 'custom' ? { customUA: customUA.trim() } : {}),
     }
-    // 列表里的地址是脱敏值：只有用户真的改了才提交，避免把 *** 写回库。
-    if (item.kind === 'url' && url.trim() !== (item.url ?? '')) {
-      const invalid = validateRemoteUrl(url)
+    // 问题 01 修复：只有在明确选择替换地址时才提交 url
+    if (item.kind === 'url' && replaceUrl) {
+      const trimmedNewUrl = newUrl.trim()
+      if (!trimmedNewUrl) {
+        setError('请输入新的订阅地址')
+        return
+      }
+      // 检测脱敏占位符：解码后的参数值是否恰好为 ***
+      if (isSanitizedPlaceholder(trimmedNewUrl)) {
+        setError('订阅地址不能包含脱敏占位符，请输入完整的真实地址（含完整 token）')
+        return
+      }
+      const invalid = validateRemoteUrl(trimmedNewUrl)
       if (invalid) {
         setError(invalid)
         return
       }
-      patch.url = url.trim()
+      patch.url = trimmedNewUrl
     }
     update.mutate(
       { id: item.id, patch },
@@ -263,19 +294,48 @@ function ImportEditContent({ item, onClose }: { item: Subscription; onClose: () 
                 onChange={(event) => setName(event.target.value)}
               />
             </label>
-            <label className="app-field app-field--span">
-              <span className="app-field__label">订阅地址（仅编辑模式）</span>
+            {/* 问题 01 修复：现有地址只读展示，单独的替换入口 */}
+            <div className="app-field app-field--span">
+              <span className="app-field__label">订阅地址</span>
               {item.kind === 'url' ? (
-                <input
-                  className="app-input mono"
-                  value={url}
-                  aria-label="订阅地址"
-                  onChange={(event) => setUrl(event.target.value)}
-                />
+                <>
+                  <div className="app-input mono" style={{ backgroundColor: '#f5f5f5', cursor: 'not-allowed' }}>
+                    {item.url}
+                  </div>
+                  <label className="app-check" style={{ marginTop: '8px' }}>
+                    <input
+                      type="checkbox"
+                      checked={replaceUrl}
+                      onChange={(event) => {
+                        setReplaceUrl(event.target.checked)
+                        if (!event.target.checked) {
+                          setNewUrl('')
+                        }
+                      }}
+                      aria-label="替换订阅地址"
+                    />
+                    替换为新地址
+                  </label>
+                  {replaceUrl && (
+                    <>
+                      <input
+                        className="app-input mono"
+                        style={{ marginTop: '8px' }}
+                        placeholder="输入完整的新订阅地址（含完整 token）"
+                        value={newUrl}
+                        onChange={(event) => setNewUrl(event.target.value)}
+                        aria-label="新订阅地址"
+                      />
+                      <InlineNote>
+                        请输入完整的真实地址，包含完整的 token 或 key 参数。不要粘贴已脱敏的地址（含 *** 占位符）。
+                      </InlineNote>
+                    </>
+                  )}
+                </>
               ) : (
                 <span className="app-muted">该订阅来自粘贴或文件，没有可更新的地址</span>
               )}
-            </label>
+            </div>
             {item.kind === 'url' && (
               <NetworkRequestProfileFields
                 networkMode={networkMode}

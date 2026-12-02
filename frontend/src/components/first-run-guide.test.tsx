@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { fireEvent, screen, waitFor, within, act } from '@testing-library/react'
 import type { ImportSubscriptionRequest, ProxyNode, RunEvent, RunJob } from '@ipcheck/contracts'
 import { ApiTimeoutError } from '../api/client'
 import {
@@ -320,14 +320,18 @@ function nextButton(): HTMLButtonElement {
 
 /**
  * 等本批导入彻底收尾（汇总先于解锁出现，中间仍处于锁定态）。
- * 「关闭窗口」只在批次执行期间禁用，是最直接的解锁信号（antd 的 loading 图标有退场动画，
+ * 任一非主要动作按钮（关闭窗口或暂缓）只在批次执行期间禁用，是最直接的解锁信号（antd 的 loading 图标有退场动画，
  * jsdom 里不会结束，不能拿它判断）。
  */
 async function waitForImportIdle() {
   await waitFor(() => {
     expect(within(guide()).queryByTestId('guide-import-progress')).toBeNull()
-    const close = within(guide()).getByRole('button', { name: /关闭窗口/ }) as HTMLButtonElement
-    expect(close.disabled).toBe(false)
+    // 任一非主要动作按钮解锁即可
+    const closeButton = within(guide()).queryByRole('button', { name: /关闭窗口/ }) as HTMLButtonElement | null
+    const deferButton = within(guide()).queryByRole('button', { name: /暂缓/ }) as HTMLButtonElement | null
+    const unlockedButton = closeButton || deferButton
+    expect(unlockedButton).toBeTruthy()
+    expect(unlockedButton!.disabled).toBe(false)
   })
 }
 
@@ -337,6 +341,28 @@ function urlInput(index: number): HTMLInputElement {
 
 function setUrl(index: number, value: string) {
   fireEvent.change(urlInput(index), { target: { value } })
+}
+
+/** 点击"下一步"并在范围确认屏点击"开始体检"，完成导入到检查的流程 */
+async function proceedToCheck() {
+  fireEvent.click(nextButton())
+  // 等待导入完成和节点刷新，然后范围确认屏出现
+  await waitFor(
+    () => {
+      const confirmScreen = screen.queryByTestId('guide-scope-confirm')
+      if (!confirmScreen) {
+        throw new Error('Scope confirm screen not visible yet')
+      }
+    },
+    { timeout: 5000 },
+  )
+  // 等待一个宏任务，让 React 完成渲染提交（waitFor 在 mutation 之后立即 resolve，
+  // 此时按钮可能还是上一次渲染的孤立节点，click 不会触发 onClick）
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 0))
+  })
+  const startButton = screen.getByRole('button', { name: /开始体检/ })
+  fireEvent.click(startButton)
 }
 
 beforeEach(() => {
@@ -373,10 +399,13 @@ describe('全窗容器：首次自动打开、背景隔离、没有跳过', () =
     expect(within(dialog).queryByLabelText('显示名称')).toBeNull()
   })
 
-  it('遮罩点击、Esc 与右上角都不能跳过，状态保持未完成', async () => {
+  it('遮罩点击、Esc 与右上角都不能跳过，状态保持未完成；有暂缓和关闭窗口入口', async () => {
     await openFirstRun(routes({ nodes: [] }))
 
-    expect(within(guide()).queryByRole('button', { name: /关闭首检引导|跳过|稍后再说/ })).toBeNull()
+    // 有暂缓和关闭窗口按钮，但没有直接跳过
+    expect(within(guide()).getByRole('button', { name: /暂缓/ })).toBeTruthy()
+    expect(within(guide()).getByRole('button', { name: /关闭窗口/ })).toBeTruthy()
+    expect(within(guide()).queryByRole('button', { name: /跳过/ })).toBeNull()
     fireEvent.click(guide())
     fireEvent.keyDown(window, { key: 'Escape' })
     expect(screen.getByTestId('first-run-guide')).toBeTruthy()
@@ -465,7 +494,9 @@ describe('导入：三种方式、草稿保留与单来源批量提交', () => {
     expect(second?.networkMode).toBe('direct')
     expect(second?.clientRequestId).toMatch(/^[0-9a-f-]{36}$/i)
     expect(second?.clientRequestId).not.toBe(first?.clientRequestId)
-    // 自动成功：直接进入检查，不弹窗、不出现失败卡片，token 也不进界面。
+    // 自动成功：进入范围确认屏，点击开始体检进入检查，不弹窗、不出现失败卡片，token 也不进界面。
+    await waitFor(() => screen.getByTestId('guide-scope-confirm'))
+    fireEvent.click(screen.getByRole('button', { name: /开始体检/ }))
     await waitFor(() => expect(calls(api, 'POST', '/api/v1/runs')).toHaveLength(1))
     expect(screen.queryByTestId('guide-skip-prompt')).toBeNull()
     expect(guide().textContent).not.toContain('synthetic-secret')
@@ -511,6 +542,9 @@ describe('导入：三种方式、草稿保留与单来源批量提交', () => {
     fireEvent.click(nextButton())
     await screen.findByTestId('guide-skip-prompt')
     fireEvent.click(screen.getByRole('button', { name: '略过失败项，继续检查' }))
+    // 进入范围确认屏，点击开始体检
+    await waitFor(() => screen.getByTestId('guide-scope-confirm'))
+    fireEvent.click(screen.getByRole('button', { name: /开始体检/ }))
     await waitFor(() => expect(calls(api, 'POST', '/api/v1/runs')).toHaveLength(1))
     const subs = calls(api, 'POST', '/api/v1/subscriptions').map((call) => (call.body as { url?: string }).url ?? '')
     expect(subs.filter((url) => url.includes('good'))).toHaveLength(1)
@@ -662,8 +696,8 @@ describe('导入：三种方式、草稿保留与单来源批量提交', () => {
     await waitForImportIdle()
     expect(calls(api, 'POST', '/api/v1/subscriptions')).toHaveLength(3)
 
-    // 全部成功后「下一步」不再重复提交任何一项，直接开始检查
-    fireEvent.click(nextButton())
+    // 全部成功后「下一步」进入范围确认，点击开始体检不再重复提交任何一项，直接开始检查
+    await proceedToCheck()
     await screen.findByTestId('guide-step-2')
     expect(calls(api, 'POST', '/api/v1/subscriptions')).toHaveLength(3)
     await waitFor(() => expect(calls(api, 'POST', '/api/v1/runs')).toHaveLength(1))
@@ -690,7 +724,7 @@ describe('导入：三种方式、草稿保留与单来源批量提交', () => {
 
     fireEvent.click(within(guide()).getByRole('button', { name: '删除第 2 条链接' }))
     expect(within(guide()).queryByTestId('guide-import-summary')).toBeNull()
-    fireEvent.click(nextButton())
+    await proceedToCheck()
 
     await screen.findByTestId('guide-step-2')
     expect(calls(api, 'POST', '/api/v1/subscriptions')).toHaveLength(2)
@@ -729,7 +763,7 @@ describe('导入：三种方式、草稿保留与单来源批量提交', () => {
     expect(calls(api, 'POST', '/api/v1/subscriptions')).toHaveLength(0)
 
     fireEvent.click(within(guide()).getByRole('button', { name: '移除 too-big.yaml' }))
-    fireEvent.click(nextButton())
+    await proceedToCheck()
     await screen.findByTestId('guide-step-2')
     const posts = calls(api, 'POST', '/api/v1/subscriptions').map((call) => call.body as ImportSubscriptionRequest)
     expect(posts.map((body) => [body.kind, body.name])).toEqual([
@@ -748,7 +782,7 @@ describe('导入：三种方式、草稿保留与单来源批量提交', () => {
     fireEvent.change(within(guide()).getByLabelText('订阅内容'), {
       target: { value: 'trojan://pw@jp.example.com:443#JP' },
     })
-    fireEvent.click(nextButton())
+    await proceedToCheck()
 
     await screen.findByTestId('guide-step-2')
     expect(calls(api, 'POST', '/api/v1/subscriptions')[0]?.body).toEqual({
@@ -764,7 +798,7 @@ describe('导入：三种方式、草稿保留与单来源批量提交', () => {
     expect((await within(guide()).findByTestId('guide-existing-nodes')).textContent).toContain(
       '本机已有 2 个节点',
     )
-    fireEvent.click(nextButton())
+    await proceedToCheck()
 
     await screen.findByTestId('guide-step-2')
     expect(calls(api, 'POST', '/api/v1/subscriptions')).toHaveLength(0)
@@ -797,7 +831,7 @@ describe('导入：三种方式、草稿保留与单来源批量提交', () => {
     )
 
     setUrl(1, 'https://a.example.com/sub')
-    fireEvent.click(nextButton())
+    await proceedToCheck()
     await waitFor(() => expect(calls(api, 'POST', '/api/v1/runs')).toHaveLength(1))
 
     const indexOf = (predicate: (call: MockRequest) => boolean) => api.calls.findIndex(predicate)
@@ -862,6 +896,10 @@ describe('回归：批次执行期间锁定输入、删除与切换（review 1�
     )
 
     gate.resolve()
+    // 导入完成后先经过范围确认屏，再进入检查
+    await waitFor(() => screen.getByTestId('guide-scope-confirm'), { timeout: 5000 })
+    await act(async () => { await new Promise(r => setTimeout(r, 0)) })
+    fireEvent.click(screen.getByRole('button', { name: /开始体检/ }))
     await screen.findByTestId('guide-step-2')
     expect(calls(api, 'POST', '/api/v1/subscriptions').map((call) => call.body)).toEqual([
       { kind: 'url', url: 'https://a.example.com/sub', clientRequestId: expect.any(String) },
@@ -904,7 +942,7 @@ describe('回归：多文件读取期间不能继续（review 2）', () => {
     await waitFor(() => expect(nextButton().disabled).toBe(false))
     expect(within(guide()).queryByTestId('guide-file-reading')).toBeNull()
 
-    fireEvent.click(nextButton())
+    await proceedToCheck()
     await screen.findByTestId('guide-step-2')
     expect(
       calls(api, 'POST', '/api/v1/subscriptions').map((call) => (call.body as ImportSubscriptionRequest).name),
@@ -917,7 +955,7 @@ describe('回归：多文件读取期间不能继续（review 2）', () => {
 async function startCheckFromExistingNodes(list: MockRoute[], meta = m2Meta()) {
   const api = await openFirstRun(list, meta)
   await within(guide()).findByTestId('guide-existing-nodes')
-  fireEvent.click(nextButton())
+  await proceedToCheck()
   await screen.findByTestId('guide-step-2')
   return api
 }
@@ -1079,7 +1117,7 @@ describe('中止：保留确认，取消竞态以引擎终态为准', () => {
     fireEvent.change(within(guide()).getByLabelText('订阅内容'), { target: { value: 'ss://kept-draft' } })
     fireEvent.click(within(guide()).getByRole('tab', { name: '订阅链接' }))
     await within(guide()).findByTestId('guide-existing-nodes')
-    fireEvent.click(nextButton())
+    await proceedToCheck()
     await screen.findByTestId('guide-step-2')
     await waitFor(() => expect(recorder.streams).toHaveLength(1))
     recorder.streams[0]?.push({ id: 1, type: 'started', job: runningJob() })
@@ -1321,5 +1359,167 @@ describe('引擎未就绪', () => {
     expect(notice.textContent).toContain('引擎启动失败（合成）')
     fireEvent.click(within(notice).getByRole('button', { name: /重新连接引擎/ }))
     await waitFor(() => expect(bridge.retryEngine).toHaveBeenCalledTimes(1))
+  })
+
+  describe('UI-S01: 部分导入失败弹窗焦点和无障碍', () => {
+    it('弹窗内正向和反向Tab可遍历所有操作，Escape关闭后焦点回到下一步按钮', async () => {
+      await openFirstRun(routes({
+        importResponder: (request) => {
+          const body = request.body
+          if (body && typeof body === 'object' && 'url' in body && typeof body.url === 'string' && body.url.includes('fail')) {
+            return apiError(422, 'INVALID_SUBSCRIPTION', '订阅格式无效')
+          }
+          return importOk(body as ImportSubscriptionRequest | undefined)
+        },
+      }))
+
+      setUrl(1, 'https://example.com/ok')
+      fireEvent.click(within(guide()).getByRole('button', { name: /添加链接/ }))
+      setUrl(2, 'https://example.com/fail')
+
+      fireEvent.click(nextButton())
+      await waitFor(() => screen.getByTestId('guide-skip-prompt'))
+
+      const modal = screen.getByRole('dialog', { name: '部分订阅没有导入成功' })
+      const editButton = within(modal).getByRole('button', { name: '重新编辑' })
+      const continueButton = within(modal).getByRole('button', { name: /略过失败项/ })
+      // 关闭按钮是 ant-modal-close 本身（可通过中文可访问名定位）
+      const closeButton = within(modal).getByRole('button', { name: '关闭' })
+
+      // 自动焦点：弹窗打开后焦点应自动落在「重新编辑」上（不手动 focus）
+      await waitFor(
+        () => expect(document.activeElement).toBe(editButton),
+        { timeout: 1000 },
+      )
+
+      // 等待useEffect设置事件监听器（同一宏任务批次后 React 渲染提交完成）
+      await act(async () => {
+        await new Promise(resolve => setTimeout(resolve, 50))
+      })
+
+      // 触发 document 级捕获监听器：在 documentElement 上分发，让事件完整走
+      // 捕获 → 目标 → 冒泡，capture:true 的 document 监听器能接收到
+      const pressTab = (shiftKey = false) => {
+        const event = new KeyboardEvent('keydown', {
+          key: 'Tab',
+          code: 'Tab',
+          keyCode: 9,
+          which: 9,
+          shiftKey,
+          bubbles: true,
+          cancelable: true,
+        })
+        document.documentElement.dispatchEvent(event)
+      }
+
+      // 正向Tab: 编辑 -> 继续 -> 关闭 -> 编辑
+      pressTab()
+      expect(document.activeElement).toBe(continueButton)
+      pressTab()
+      expect(document.activeElement).toBe(closeButton)
+      pressTab()
+      expect(document.activeElement).toBe(editButton)
+
+      // 反向Tab: 编辑 -> 关闭 -> 继续 -> 编辑
+      pressTab(true)
+      expect(document.activeElement).toBe(closeButton)
+      pressTab(true)
+      expect(document.activeElement).toBe(continueButton)
+      pressTab(true)
+      expect(document.activeElement).toBe(editButton)
+
+      // Escape关闭弹窗，焦点应回到下一步按钮
+      fireEvent.keyDown(document.activeElement!, { key: 'Escape' })
+      await waitFor(() => expect(screen.queryByTestId('guide-skip-prompt')).toBeNull())
+      // 等待焦点恢复
+      await waitFor(() => {
+        const next = nextButton()
+        expect(document.activeElement).toBe(next)
+      }, { timeout: 1000 })
+    })
+
+    it('关闭按钮有中文可访问名', async () => {
+      await openFirstRun(routes({
+        importResponder: (request) => {
+          const body = request.body
+          if (body && typeof body === 'object' && 'url' in body && typeof body.url === 'string' && body.url.includes('fail')) {
+            return apiError(422, 'INVALID_SUBSCRIPTION', '订阅格式无效')
+          }
+          return importOk(body as ImportSubscriptionRequest | undefined)
+        },
+      }))
+
+      setUrl(1, 'https://example.com/ok')
+      fireEvent.click(within(guide()).getByRole('button', { name: /添加链接/ }))
+      setUrl(2, 'https://example.com/fail')
+
+      fireEvent.click(nextButton())
+      await waitFor(() => screen.getByTestId('guide-skip-prompt'))
+
+      const modal = screen.getByRole('dialog', { name: '部分订阅没有导入成功' })
+      const closeButton = within(modal).getByRole('button', { name: '关闭' })
+      expect(closeButton).toBeTruthy()
+      expect(closeButton.getAttribute('aria-label')).toBe('关闭')
+    })
+  })
+
+  describe('UI-S02: 首检范围确认', () => {
+    it('导入成功后显示范围确认屏，确认后才发起检查', async () => {
+      let createRunCalled = 0
+      await openFirstRun(routes({
+        nodes: NODES, // 确保有节点
+        createRun: () => {
+          createRunCalled += 1
+          return json(runningJob())
+        },
+        events: () => sseBody([
+          { id: 1, type: 'progress', job: runningJob({ completed: 1 }) },
+          { id: 2, type: 'finished', job: DONE_JOB },
+        ]),
+      }))
+
+      setUrl(1, `https://example.com/api/v1/client/subscribe?token=${TOKEN}`)
+
+      fireEvent.click(nextButton())
+
+      // 等待导入完成和范围确认屏出现（导入 -> 刷新节点 -> 显示范围确认屏）
+      await waitFor(() => screen.getByTestId('guide-scope-confirm'), { timeout: 5000 })
+      expect(createRunCalled).toBe(0)
+
+      // 验证范围信息显示
+      expect(screen.getByText('即将开始检查')).toBeTruthy()
+      expect(screen.getByText('全部可用节点')).toBeTruthy()
+      expect(screen.getByText('2 个')).toBeTruthy()
+      expect(screen.getByText('AI 服务、流媒体、纯净度')).toBeTruthy()
+      expect(screen.getByText('关闭')).toBeTruthy()
+      expect(screen.getByText('增量模式')).toBeTruthy()
+
+      // 验证有暂缓、返回和开始体检按钮
+      const deferButton = screen.getByRole('button', { name: /暂缓/ })
+      const backButton = screen.getByRole('button', { name: '返回' })
+      const startButton = screen.getByRole('button', { name: /开始体检/ })
+      expect(deferButton).toBeTruthy()
+      expect(backButton).toBeTruthy()
+      expect(startButton).toBeTruthy()
+
+      // 点击开始体检才发起检查
+      fireEvent.click(startButton)
+      await waitFor(() => expect(createRunCalled).toBeGreaterThan(0))
+    })
+
+    it('范围确认屏可以返回继续编辑', async () => {
+      await openFirstRun(routes({ nodes: NODES })) // 确保有节点
+
+      setUrl(1, `https://example.com/api/v1/client/subscribe?token=${TOKEN}`)
+
+      fireEvent.click(nextButton())
+      // 等待导入完成和范围确认屏出现
+      await waitFor(() => screen.getByTestId('guide-scope-confirm'), { timeout: 5000 })
+
+      // 点击返回应回到导入页
+      fireEvent.click(screen.getByRole('button', { name: '返回' }))
+      await waitFor(() => screen.getByTestId('guide-import'))
+      expect(screen.queryByTestId('guide-scope-confirm')).toBeNull()
+    })
   })
 })

@@ -1,0 +1,2325 @@
+{
+  "method": "Electron app:// with sandbox defaults; synthetic loopback fixture; CDP real input; DOM read-only during formal checks",
+  "mode": "fresh profile and GUI first-run",
+  "startedAt": "2026-12-01T18:48:39.239Z",
+  "profile": "ipcheck-ui-profile-KxBPfY",
+  "files": {
+    "desktop/dist/main/index.cjs": "7ced9ffa94cd96327432fa811c98a226cbcf5287c82111e9a3ce158b65402cca",
+    "desktop/dist/preload/index.cjs": "1d24e517faff4b5fa6eece65568487f2b20471a4291324abd0782e6b78786539",
+    "frontend/dist/index.html": "08ea5dac21e3663eee868dcb2ecd7d3cf3dd2c57f7b8b024ecc16cd186f0e6c1",
+    "frontend/dist/assets/index-BkqBHHOz.js": "b15c9c260e5c6d0142581e8063f642b7e373fb4ac606bb8b32b3289725a04e19",
+    "frontend/dist/assets/index-C3_F-3Ce.css": "1809fbfafa5ac8b7678283afbc34699c5dda9d99e9c63f9ae90a85481d5f858c"
+  },
+  "notes": {
+    "nativeDefault": {
+      "bounds": {
+        "x": 512,
+        "y": 47,
+        "width": 1280,
+        "height": 800
+      },
+      "content": {
+        "x": 520,
+        "y": 104,
+        "width": 1264,
+        "height": 735
+      },
+      "minimum": [
+        1024,
+        680
+      ],
+      "platform": "win32",
+      "electron": "45.2.2",
+      "sandboxDefault": true,
+      "scaleFactor": 1,
+      "workArea": {
+        "width": 2304,
+        "height": 894
+      }
+    },
+    "guideOuterFocus": [
+      {
+        "key": "initial",
+        "focus": {
+          "tag": "H2",
+          "name": "开始前导入节点",
+          "cls": "app-guide__title",
+          "inTopModal": true,
+          "inGuide": true,
+          "focusVisible": true
+        }
+      },
+      {
+        "key": "Shift+Tab",
+        "focus": {
+          "tag": "BUTTON",
+          "name": "下一步",
+          "cls": "ant-btn css-nsjaak css-var-_r_0_ ant-btn-primary ant-btn-color-primary ant-btn-variant-solid ant-btn-lg",
+          "inTopModal": true,
+          "inGuide": true,
+          "focusVisible": true
+        }
+      },
+      {
+        "key": "Tab",
+        "focus": {
+          "tag": "DIV",
+          "name": "Tab 1 of 3订阅链接",
+          "cls": "ant-tabs-tab-btn",
+          "inTopModal": true,
+          "inGuide": true,
+          "focusVisible": true
+        }
+      },
+      {
+        "key": "Tab",
+        "focus": {
+          "tag": "DIV",
+          "name": "添加链接每行一条 http(s) 订阅链接，逐条提交；失败的链接可以单独重试或删除。",
+          "cls": "ant-tabs-content ant-tabs-content-active",
+          "inTopModal": true,
+          "inGuide": true,
+          "focusVisible": true
+        }
+      },
+      {
+        "key": "Escape",
+        "focus": {
+          "tag": "DIV",
+          "name": "添加链接每行一条 http(s) 订阅链接，逐条提交；失败的链接可以单独重试或删除。",
+          "cls": "ant-tabs-content ant-tabs-content-active",
+          "inTopModal": true,
+          "inGuide": true,
+          "focusVisible": true
+        }
+      }
+    ],
+    "partialAx": [
+      {
+        "name": "部分订阅没有导入成功",
+        "role": "dialog"
+      },
+      {
+        "name": "Close",
+        "role": "button"
+      },
+      {
+        "name": "Close",
+        "role": "generic"
+      },
+      {
+        "name": "部分订阅没有导入成功",
+        "role": "StaticText"
+      },
+      {
+        "name": "重新编辑",
+        "role": "button"
+      },
+      {
+        "name": "略过失败项，继续检查",
+        "role": "button",
+        "focused": true
+      },
+      {
+        "name": "部分订阅没有导入成功",
+        "role": "InlineTextBox"
+      },
+      {
+        "name": "重新编辑",
+        "role": "StaticText"
+      },
+      {
+        "name": "略过失败项，继续检查",
+        "role": "StaticText"
+      },
+      {
+        "name": "重新编辑",
+        "role": "InlineTextBox"
+      },
+      {
+        "name": "略过失败项，继续检查",
+        "role": "InlineTextBox"
+      }
+    ],
+    "guidePartialFocus": [
+      {
+        "key": "initial",
+        "focus": {
+          "tag": "BUTTON",
+          "name": "Close",
+          "cls": "ant-modal-close",
+          "inTopModal": true,
+          "inGuide": false,
+          "focusVisible": false
+        }
+      },
+      {
+        "key": "Tab",
+        "focus": {
+          "tag": "BUTTON",
+          "name": "Close",
+          "cls": "ant-modal-close",
+          "inTopModal": true,
+          "inGuide": false,
+          "focusVisible": true
+        }
+      },
+      {
+        "key": "Tab",
+        "focus": {
+          "tag": "BUTTON",
+          "name": "Close",
+          "cls": "ant-modal-close",
+          "inTopModal": true,
+          "inGuide": false,
+          "focusVisible": true
+        }
+      },
+      {
+        "key": "Tab",
+        "focus": {
+          "tag": "BUTTON",
+          "name": "Close",
+          "cls": "ant-modal-close",
+          "inTopModal": true,
+          "inGuide": false,
+          "focusVisible": true
+        }
+      },
+      {
+        "key": "Shift+Tab",
+        "focus": {
+          "tag": "BUTTON",
+          "name": "略过失败项，继续检查",
+          "cls": "ant-btn css-nsjaak css-var-_r_0_ ant-btn-primary ant-btn-color-primary ant-btn-variant-solid",
+          "inTopModal": true,
+          "inGuide": false,
+          "focusVisible": true
+        }
+      }
+    ],
+    "guidePartialEscape": {
+      "escaped": true,
+      "focus": {
+        "tag": "BODY",
+        "name": "",
+        "cls": "",
+        "inTopModal": false,
+        "inGuide": false,
+        "focusVisible": false
+      }
+    },
+    "guideCancelFocus": [
+      {
+        "key": "initial",
+        "focus": {
+          "tag": "BUTTON",
+          "name": "继续检查",
+          "cls": "ant-btn css-nsjaak css-var-_r_0_ ant-btn-default ant-btn-color-default ant-btn-variant-outlined",
+          "inTopModal": true,
+          "inGuide": true,
+          "focusVisible": false
+        }
+      },
+      {
+        "key": "Tab",
+        "focus": {
+          "tag": "BUTTON",
+          "name": "确认中止",
+          "cls": "ant-btn css-nsjaak css-var-_r_0_ ant-btn-primary ant-btn-dangerous ant-btn-color-dangerous ant-btn-variant-solid",
+          "inTopModal": true,
+          "inGuide": true,
+          "focusVisible": true
+        }
+      },
+      {
+        "key": "Tab",
+        "focus": {
+          "tag": "BUTTON",
+          "name": "继续检查",
+          "cls": "ant-btn css-nsjaak css-var-_r_0_ ant-btn-default ant-btn-color-default ant-btn-variant-outlined",
+          "inTopModal": true,
+          "inGuide": true,
+          "focusVisible": true
+        }
+      },
+      {
+        "key": "Shift+Tab",
+        "focus": {
+          "tag": "BUTTON",
+          "name": "确认中止",
+          "cls": "ant-btn css-nsjaak css-var-_r_0_ ant-btn-primary ant-btn-dangerous ant-btn-color-dangerous ant-btn-variant-solid",
+          "inTopModal": true,
+          "inGuide": true,
+          "focusVisible": true
+        }
+      },
+      {
+        "key": "Escape",
+        "focus": {
+          "tag": "BODY",
+          "name": "",
+          "cls": "",
+          "inTopModal": false,
+          "inGuide": false,
+          "focusVisible": false
+        }
+      }
+    ],
+    "guideCancelAfterTransition": {
+      "tag": "BODY",
+      "name": "",
+      "cls": "",
+      "inTopModal": false,
+      "inGuide": false,
+      "focusVisible": false
+    },
+    "drawerPostEscapeTab": {
+      "tag": "A",
+      "name": "跳到主要内容",
+      "cls": "app-skip-link",
+      "inTopModal": false,
+      "inGuide": false,
+      "focusVisible": true
+    },
+    "exit": {
+      "code": 0,
+      "signal": null
+    }
+  },
+  "shots": {
+    "focus-g01-fresh-guide.png": {
+      "path": "/overview",
+      "query": "",
+      "theme": "light",
+      "guideState": null,
+      "viewport": [
+        1264,
+        735,
+        1
+      ],
+      "scroll": 0,
+      "root": {
+        "x": 0,
+        "y": 0,
+        "w": 1264,
+        "h": 735,
+        "scrollWidth": 1264,
+        "clientWidth": 1264,
+        "scrollHeight": 735,
+        "clientHeight": 735
+      },
+      "main": {
+        "x": 224,
+        "y": 52,
+        "w": 1040,
+        "h": 683,
+        "scrollWidth": 1040,
+        "clientWidth": 1040,
+        "scrollHeight": 683,
+        "clientHeight": 683
+      },
+      "pane": {
+        "x": 224,
+        "y": 52,
+        "w": 1040,
+        "h": 615,
+        "scrollWidth": 1040,
+        "clientWidth": 1040,
+        "scrollHeight": 615,
+        "clientHeight": 615
+      },
+      "headings": [],
+      "dialogs": [
+        "开始前导入节点\n1\n导入\n2\n检查\n3\n系统\n订阅链接\n粘贴内容\n本地 YAML\n添加链接\n\n每行一条 http(s) 订阅链接，逐条提交；失败的链接可以单独重试或删除。\n\n关闭窗口\n下一步"
+      ],
+      "guideOverlay": true,
+      "navActive": "概览",
+      "visibleNav": false,
+      "bodyText": "跳到主要内容\n概览\n自动\n浅色\n深色\nIPCheck\n节点体检台\n概览\n节点管理\n检查任务\n趋势分析\n节点推荐\n配置导出\n设置\n新建检查\n引擎已就绪\n0.1.0-fixture\n\nwindows · amd64 · 本地回环\n\n概览\n刷新数据\n开始第一次节点体检\n\n三步走完导入 → 检查 → 系统：体检只针对你自己的订阅节点，数据留在本机。\n\n开始首检\n稍后再说\n节点总数\n0\n个节点\n节点目录尚未就绪\n查看节点管理（清空筛选）\nAI 全可用节点\n—\n节点目录尚未就绪\n查看节点管理中的 AI 全可用筛选\n平均 Google 延迟\n—\n节点目录尚未就绪\n查看趋势分析\n优质推荐节点\n—\n节点目录尚未就绪\n查看节点推荐\n近 7 天平均延迟趋势\n\n正在加载运行历史…\n\n地区可用节点分布\n\n正在加载节点地区与检查结果…\n\nGoogle 与 AI 服务可用矩阵\n刷新\n\n正在加载检查结果…\n\n推荐节点 Top 3\n查看完整列表\n\n正在加载推荐结果…\n\n最近检查运行记录\n全部任务\n\n正在加载运行记录…\n\n开始前导入节点\n1\n导入\n2\n检查\n3\n系统\n订阅链接\n粘贴内容\n本地 YAML\n添加链接\n\n每行一条 http(s) 订阅链接，逐条提交；失败的链接可以单独重试或删除。\n\n关闭窗口\n下一步",
+      "focus": {
+        "tag": "H2",
+        "name": "开始前导入节点",
+        "cls": "app-guide__title",
+        "inTopModal": true,
+        "inGuide": true,
+        "focusVisible": true
+      },
+      "table": null,
+      "columns": [],
+      "firstRowAction": null
+    },
+    "focus-g02-escape-stays.png": {
+      "path": "/overview",
+      "query": "",
+      "theme": "light",
+      "guideState": null,
+      "viewport": [
+        1264,
+        735,
+        1
+      ],
+      "scroll": 0,
+      "root": {
+        "x": 0,
+        "y": 0,
+        "w": 1264,
+        "h": 735,
+        "scrollWidth": 1264,
+        "clientWidth": 1264,
+        "scrollHeight": 735,
+        "clientHeight": 735
+      },
+      "main": {
+        "x": 224,
+        "y": 52,
+        "w": 1040,
+        "h": 683,
+        "scrollWidth": 1025,
+        "clientWidth": 1025,
+        "scrollHeight": 1010,
+        "clientHeight": 683
+      },
+      "pane": {
+        "x": 224,
+        "y": 52,
+        "w": 1025,
+        "h": 1010,
+        "scrollWidth": 1025,
+        "clientWidth": 1025,
+        "scrollHeight": 1010,
+        "clientHeight": 1010
+      },
+      "headings": [],
+      "dialogs": [
+        "开始前导入节点\n1\n导入\n2\n检查\n3\n系统\n订阅链接\n粘贴内容\n本地 YAML\n添加链接\n\n每行一条 http(s) 订阅链接，逐条提交；失败的链接可以单独重试或删除。\n\n关闭窗口\n下一步"
+      ],
+      "guideOverlay": true,
+      "navActive": "概览",
+      "visibleNav": false,
+      "bodyText": "跳到主要内容\n概览\n自动\n浅色\n深色\nIPCheck\n节点体检台\n概览\n节点管理\n检查任务\n趋势分析\n节点推荐\n配置导出\n设置\n新建检查\n引擎已就绪\n0.1.0-fixture\n\nwindows · amd64 · 本地回环\n\n概览\n刷新数据\n开始第一次节点体检\n\n三步走完导入 → 检查 → 系统：体检只针对你自己的订阅节点，数据留在本机。\n\n开始首检\n稍后再说\n节点总数\n0\n个节点\n0 个订阅\n查看节点管理（清空筛选）\nAI 全可用节点\n—\n完成检查后统计\n查看节点管理中的 AI 全可用筛选\n平均 Google 延迟\n—\n完成检查后统计\n查看趋势分析\n优质推荐节点\n—\n完成检查后统计\n查看节点推荐\n近 7 天平均延迟趋势\n暂无可绘制的数据点\n地区可用节点分布\n\n「—」还没有可归属地区的检查结果。\n\n离岸骨干链路接入率需先完成检查\n\nGoogle 与 AI 服务可用矩阵\n刷新\n还没有检查结果\n\n完成一次检查后，这里会显示四项服务的可用率、均值延迟与受限/缺证情况。\n\n查看检查任务\n推荐节点 Top 3\n查看完整列表\n还没有推荐结果\n\n完成一次检查并通过门槛后，这里会显示 Top 3 与四维评分拆解。\n\n打开节点推荐\n最近检查运行记录\n全部任务\n还没有检查记录\n\n检查任务完成后，这里会列出最近三次的运行摘要。\n\n○\n等待首次检查\n开始前导入节点\n1\n导入\n2\n检查\n3\n系统\n订阅链接\n粘贴内容\n本地 YAML\n添加链接\n\n每行一条 http(s) 订阅链接，逐条提交；失败的链接可以单独重试或删除。\n\n关闭窗口\n下一步",
+      "focus": {
+        "tag": "DIV",
+        "name": "添加链接每行一条 http(s) 订阅链接，逐条提交；失败的链接可以单独重试或删除。",
+        "cls": "ant-tabs-content ant-tabs-content-active",
+        "inTopModal": true,
+        "inGuide": true,
+        "focusVisible": true
+      },
+      "table": null,
+      "columns": [],
+      "firstRowAction": null
+    },
+    "focus-g03-empty-validation.png": {
+      "path": "/overview",
+      "query": "",
+      "theme": "light",
+      "guideState": null,
+      "viewport": [
+        1264,
+        735,
+        1
+      ],
+      "scroll": 0,
+      "root": {
+        "x": 0,
+        "y": 0,
+        "w": 1264,
+        "h": 735,
+        "scrollWidth": 1264,
+        "clientWidth": 1264,
+        "scrollHeight": 735,
+        "clientHeight": 735
+      },
+      "main": {
+        "x": 224,
+        "y": 52,
+        "w": 1040,
+        "h": 683,
+        "scrollWidth": 1025,
+        "clientWidth": 1025,
+        "scrollHeight": 1010,
+        "clientHeight": 683
+      },
+      "pane": {
+        "x": 224,
+        "y": 52,
+        "w": 1025,
+        "h": 1010,
+        "scrollWidth": 1025,
+        "clientWidth": 1025,
+        "scrollHeight": 1010,
+        "clientHeight": 1010
+      },
+      "headings": [],
+      "dialogs": [
+        "开始前导入节点\n1\n导入\n2\n检查\n3\n系统\n订阅链接\n粘贴内容\n本地 YAML\n添加链接\n\n每行一条 http(s) 订阅链接，逐条提交；失败的链接可以单独重试或删除。\n\n请先填写至少一条订阅链接。\n关闭窗口\n下一步"
+      ],
+      "guideOverlay": true,
+      "navActive": "概览",
+      "visibleNav": false,
+      "bodyText": "跳到主要内容\n概览\n自动\n浅色\n深色\nIPCheck\n节点体检台\n概览\n节点管理\n检查任务\n趋势分析\n节点推荐\n配置导出\n设置\n新建检查\n引擎已就绪\n0.1.0-fixture\n\nwindows · amd64 · 本地回环\n\n概览\n刷新数据\n开始第一次节点体检\n\n三步走完导入 → 检查 → 系统：体检只针对你自己的订阅节点，数据留在本机。\n\n开始首检\n稍后再说\n节点总数\n0\n个节点\n0 个订阅\n查看节点管理（清空筛选）\nAI 全可用节点\n—\n完成检查后统计\n查看节点管理中的 AI 全可用筛选\n平均 Google 延迟\n—\n完成检查后统计\n查看趋势分析\n优质推荐节点\n—\n完成检查后统计\n查看节点推荐\n近 7 天平均延迟趋势\n暂无可绘制的数据点\n地区可用节点分布\n\n「—」还没有可归属地区的检查结果。\n\n离岸骨干链路接入率需先完成检查\n\nGoogle 与 AI 服务可用矩阵\n刷新\n还没有检查结果\n\n完成一次检查后，这里会显示四项服务的可用率、均值延迟与受限/缺证情况。\n\n查看检查任务\n推荐节点 Top 3\n查看完整列表\n还没有推荐结果\n\n完成一次检查并通过门槛后，这里会显示 Top 3 与四维评分拆解。\n\n打开节点推荐\n最近检查运行记录\n全部任务\n还没有检查记录\n\n检查任务完成后，这里会列出最近三次的运行摘要。\n\n○\n等待首次检查\n开始前导入节点\n1\n导入\n2\n检查\n3\n系统\n订阅链接\n粘贴内容\n本地 YAML\n添加链接\n\n每行一条 http(s) 订阅链接，逐条提交；失败的链接可以单独重试或删除。\n\n请先填写至少一条订阅链接。\n关闭窗口\n下一步",
+      "focus": {
+        "tag": "BUTTON",
+        "name": "下一步",
+        "cls": "ant-btn css-nsjaak css-var-_r_0_ ant-btn-primary ant-btn-color-primary ant-btn-variant-solid ant-btn-lg",
+        "inTopModal": true,
+        "inGuide": true,
+        "focusVisible": false
+      },
+      "table": null,
+      "columns": [],
+      "firstRowAction": null
+    },
+    "focus-g04-paste-tab.png": {
+      "path": "/overview",
+      "query": "",
+      "theme": "light",
+      "guideState": null,
+      "viewport": [
+        1264,
+        735,
+        1
+      ],
+      "scroll": 0,
+      "root": {
+        "x": 0,
+        "y": 0,
+        "w": 1264,
+        "h": 735,
+        "scrollWidth": 1264,
+        "clientWidth": 1264,
+        "scrollHeight": 735,
+        "clientHeight": 735
+      },
+      "main": {
+        "x": 224,
+        "y": 52,
+        "w": 1040,
+        "h": 683,
+        "scrollWidth": 1025,
+        "clientWidth": 1025,
+        "scrollHeight": 1010,
+        "clientHeight": 683
+      },
+      "pane": {
+        "x": 224,
+        "y": 52,
+        "w": 1025,
+        "h": 1010,
+        "scrollWidth": 1025,
+        "clientWidth": 1025,
+        "scrollHeight": 1010,
+        "clientHeight": 1010
+      },
+      "headings": [],
+      "dialogs": [
+        "开始前导入节点\n1\n导入\n2\n检查\n3\n系统\n订阅链接\n粘贴内容\n本地 YAML\n\n支持链接列表、base64 订阅或 Clash / mihomo YAML；单次不超过 4 MiB。\n\n关闭窗口\n下一步"
+      ],
+      "guideOverlay": true,
+      "navActive": "概览",
+      "visibleNav": false,
+      "bodyText": "跳到主要内容\n概览\n自动\n浅色\n深色\nIPCheck\n节点体检台\n概览\n节点管理\n检查任务\n趋势分析\n节点推荐\n配置导出\n设置\n新建检查\n引擎已就绪\n0.1.0-fixture\n\nwindows · amd64 · 本地回环\n\n概览\n刷新数据\n开始第一次节点体检\n\n三步走完导入 → 检查 → 系统：体检只针对你自己的订阅节点，数据留在本机。\n\n开始首检\n稍后再说\n节点总数\n0\n个节点\n0 个订阅\n查看节点管理（清空筛选）\nAI 全可用节点\n—\n完成检查后统计\n查看节点管理中的 AI 全可用筛选\n平均 Google 延迟\n—\n完成检查后统计\n查看趋势分析\n优质推荐节点\n—\n完成检查后统计\n查看节点推荐\n近 7 天平均延迟趋势\n暂无可绘制的数据点\n地区可用节点分布\n\n「—」还没有可归属地区的检查结果。\n\n离岸骨干链路接入率需先完成检查\n\nGoogle 与 AI 服务可用矩阵\n刷新\n还没有检查结果\n\n完成一次检查后，这里会显示四项服务的可用率、均值延迟与受限/缺证情况。\n\n查看检查任务\n推荐节点 Top 3\n查看完整列表\n还没有推荐结果\n\n完成一次检查并通过门槛后，这里会显示 Top 3 与四维评分拆解。\n\n打开节点推荐\n最近检查运行记录\n全部任务\n还没有检查记录\n\n检查任务完成后，这里会列出最近三次的运行摘要。\n\n○\n等待首次检查\n开始前导入节点\n1\n导入\n2\n检查\n3\n系统\n订阅链接\n粘贴内容\n本地 YAML\n\n支持链接列表、base64 订阅或 Clash / mihomo YAML；单次不超过 4 MiB。\n\n关闭窗口\n下一步",
+      "focus": {
+        "tag": "DIV",
+        "name": "粘贴内容",
+        "cls": "ant-tabs-tab-btn",
+        "inTopModal": true,
+        "inGuide": true,
+        "focusVisible": false
+      },
+      "table": null,
+      "columns": [],
+      "firstRowAction": null
+    },
+    "focus-g05-file-tab.png": {
+      "path": "/overview",
+      "query": "",
+      "theme": "light",
+      "guideState": null,
+      "viewport": [
+        1264,
+        735,
+        1
+      ],
+      "scroll": 0,
+      "root": {
+        "x": 0,
+        "y": 0,
+        "w": 1264,
+        "h": 735,
+        "scrollWidth": 1264,
+        "clientWidth": 1264,
+        "scrollHeight": 735,
+        "clientHeight": 735
+      },
+      "main": {
+        "x": 224,
+        "y": 52,
+        "w": 1040,
+        "h": 683,
+        "scrollWidth": 1025,
+        "clientWidth": 1025,
+        "scrollHeight": 1010,
+        "clientHeight": 683
+      },
+      "pane": {
+        "x": 224,
+        "y": 52,
+        "w": 1025,
+        "h": 1010,
+        "scrollWidth": 1025,
+        "clientWidth": 1025,
+        "scrollHeight": 1010,
+        "clientHeight": 1010
+      },
+      "headings": [],
+      "dialogs": [
+        "开始前导入节点\n1\n导入\n2\n检查\n3\n系统\n订阅链接\n粘贴内容\n本地 YAML\n选择本地 YAML\n可一次多选；订阅名使用完整文件名。\n\n尚未选择文件\n\n支持 .txt / .conf / .yaml / .yml：链接列表、base64 订阅或 Clash / mihomo YAML；单个文件不超过 4 MiB。\n\n关闭窗口\n下一步"
+      ],
+      "guideOverlay": true,
+      "navActive": "概览",
+      "visibleNav": false,
+      "bodyText": "跳到主要内容\n概览\n自动\n浅色\n深色\nIPCheck\n节点体检台\n概览\n节点管理\n检查任务\n趋势分析\n节点推荐\n配置导出\n设置\n新建检查\n引擎已就绪\n0.1.0-fixture\n\nwindows · amd64 · 本地回环\n\n概览\n刷新数据\n开始第一次节点体检\n\n三步走完导入 → 检查 → 系统：体检只针对你自己的订阅节点，数据留在本机。\n\n开始首检\n稍后再说\n节点总数\n0\n个节点\n0 个订阅\n查看节点管理（清空筛选）\nAI 全可用节点\n—\n完成检查后统计\n查看节点管理中的 AI 全可用筛选\n平均 Google 延迟\n—\n完成检查后统计\n查看趋势分析\n优质推荐节点\n—\n完成检查后统计\n查看节点推荐\n近 7 天平均延迟趋势\n暂无可绘制的数据点\n地区可用节点分布\n\n「—」还没有可归属地区的检查结果。\n\n离岸骨干链路接入率需先完成检查\n\nGoogle 与 AI 服务可用矩阵\n刷新\n还没有检查结果\n\n完成一次检查后，这里会显示四项服务的可用率、均值延迟与受限/缺证情况。\n\n查看检查任务\n推荐节点 Top 3\n查看完整列表\n还没有推荐结果\n\n完成一次检查并通过门槛后，这里会显示 Top 3 与四维评分拆解。\n\n打开节点推荐\n最近检查运行记录\n全部任务\n还没有检查记录\n\n检查任务完成后，这里会列出最近三次的运行摘要。\n\n○\n等待首次检查\n开始前导入节点\n1\n导入\n2\n检查\n3\n系统\n订阅链接\n粘贴内容\n本地 YAML\n选择本地 YAML\n可一次多选；订阅名使用完整文件名。\n\n尚未选择文件\n\n支持 .txt / .conf / .yaml / .yml：链接列表、base64 订阅或 Clash / mihomo YAML；单个文件不超过 4 MiB。\n\n关闭窗口\n下一步",
+      "focus": {
+        "tag": "DIV",
+        "name": "本地 YAML",
+        "cls": "ant-tabs-tab-btn",
+        "inTopModal": true,
+        "inGuide": true,
+        "focusVisible": false
+      },
+      "table": null,
+      "columns": [],
+      "firstRowAction": null
+    },
+    "focus-g06-before-import-submit.png": {
+      "path": "/overview",
+      "query": "",
+      "theme": "light",
+      "guideState": null,
+      "viewport": [
+        1264,
+        735,
+        1
+      ],
+      "scroll": 0,
+      "root": {
+        "x": 0,
+        "y": 0,
+        "w": 1264,
+        "h": 735,
+        "scrollWidth": 1264,
+        "clientWidth": 1264,
+        "scrollHeight": 735,
+        "clientHeight": 735
+      },
+      "main": {
+        "x": 224,
+        "y": 52,
+        "w": 1040,
+        "h": 683,
+        "scrollWidth": 1025,
+        "clientWidth": 1025,
+        "scrollHeight": 1010,
+        "clientHeight": 683
+      },
+      "pane": {
+        "x": 224,
+        "y": 52,
+        "w": 1025,
+        "h": 1010,
+        "scrollWidth": 1025,
+        "clientWidth": 1025,
+        "scrollHeight": 1010,
+        "clientHeight": 1010
+      },
+      "headings": [],
+      "dialogs": [
+        "开始前导入节点\n1\n导入\n2\n检查\n3\n系统\n订阅链接\n粘贴内容\n本地 YAML\n添加链接\n\n每行一条 http(s) 订阅链接，逐条提交；失败的链接可以单独重试或删除。\n\n关闭窗口\n下一步"
+      ],
+      "guideOverlay": true,
+      "navActive": "概览",
+      "visibleNav": false,
+      "bodyText": "跳到主要内容\n概览\n自动\n浅色\n深色\nIPCheck\n节点体检台\n概览\n节点管理\n检查任务\n趋势分析\n节点推荐\n配置导出\n设置\n新建检查\n引擎已就绪\n0.1.0-fixture\n\nwindows · amd64 · 本地回环\n\n概览\n刷新数据\n开始第一次节点体检\n\n三步走完导入 → 检查 → 系统：体检只针对你自己的订阅节点，数据留在本机。\n\n开始首检\n稍后再说\n节点总数\n0\n个节点\n0 个订阅\n查看节点管理（清空筛选）\nAI 全可用节点\n—\n完成检查后统计\n查看节点管理中的 AI 全可用筛选\n平均 Google 延迟\n—\n完成检查后统计\n查看趋势分析\n优质推荐节点\n—\n完成检查后统计\n查看节点推荐\n近 7 天平均延迟趋势\n暂无可绘制的数据点\n地区可用节点分布\n\n「—」还没有可归属地区的检查结果。\n\n离岸骨干链路接入率需先完成检查\n\nGoogle 与 AI 服务可用矩阵\n刷新\n还没有检查结果\n\n完成一次检查后，这里会显示四项服务的可用率、均值延迟与受限/缺证情况。\n\n查看检查任务\n推荐节点 Top 3\n查看完整列表\n还没有推荐结果\n\n完成一次检查并通过门槛后，这里会显示 Top 3 与四维评分拆解。\n\n打开节点推荐\n最近检查运行记录\n全部任务\n还没有检查记录\n\n检查任务完成后，这里会列出最近三次的运行摘要。\n\n○\n等待首次检查\n开始前导入节点\n1\n导入\n2\n检查\n3\n系统\n订阅链接\n粘贴内容\n本地 YAML\n添加链接\n\n每行一条 http(s) 订阅链接，逐条提交；失败的链接可以单独重试或删除。\n\n关闭窗口\n下一步",
+      "focus": {
+        "tag": "INPUT",
+        "name": "订阅链接 2",
+        "cls": "ant-input css-nsjaak ant-input-outlined app-guide-row__input css-var-_r_0_ ant-input-css-var",
+        "inTopModal": true,
+        "inGuide": true,
+        "focusVisible": true
+      },
+      "table": null,
+      "columns": [],
+      "firstRowAction": null
+    },
+    "focus-g07-partial-modal.png": {
+      "path": "/overview",
+      "query": "",
+      "theme": "light",
+      "guideState": null,
+      "viewport": [
+        1264,
+        735,
+        1
+      ],
+      "scroll": 0,
+      "root": {
+        "x": 0,
+        "y": 0,
+        "w": 1264,
+        "h": 735,
+        "scrollWidth": 1264,
+        "clientWidth": 1264,
+        "scrollHeight": 735,
+        "clientHeight": 735
+      },
+      "main": {
+        "x": 224,
+        "y": 52,
+        "w": 1040,
+        "h": 683,
+        "scrollWidth": 1025,
+        "clientWidth": 1025,
+        "scrollHeight": 1046,
+        "clientHeight": 683
+      },
+      "pane": {
+        "x": 224,
+        "y": 52,
+        "w": 1025,
+        "h": 1046,
+        "scrollWidth": 1025,
+        "clientWidth": 1025,
+        "scrollHeight": 1046,
+        "clientHeight": 1046
+      },
+      "headings": [],
+      "dialogs": [
+        "开始前导入节点\n1\n导入\n2\n检查\n3\n系统\n订阅链接\n粘贴内容\n本地 YAML\n\n已导入「合成订阅 · UI 验收」：源 6 条：导入 6 · 重复 0 · 跳过 0\n\n订阅源返回的不是订阅内容\n\n合成订阅返回了无法解析的内容\n\n下一步：检查链接后重试\n\n添加链接\n\n每行一条 http(s) 订阅链接，逐条提交；失败的链接可以单独重试或删除。\n\n本机已有 6 个节点：当前方式没有新的输入时，直接点「下一步」会用这些节点检查。\n\n1 项导入失败：https://qa.invalid/***（订阅源返回的不是订阅内容）；已导入的 1 项已保留，不会重复提交。可重试失败项，或删除后继续。\n关闭窗口\n下一步",
+        "部分订阅没有导入成功\n\n1 项导入失败：https://qa.invalid/***（订阅源返回的不是订阅内容）；已导入的 1 项已保留，不会重复提交。可重试失败项，或删除后继续。\n\n可以回去修改失败的链接，或略过它们，用已经导入的节点进入下一环节。\n\n重新编辑\n略过失败项，继续检查"
+      ],
+      "guideOverlay": true,
+      "navActive": "概览",
+      "visibleNav": false,
+      "bodyText": "跳到主要内容\n概览\n自动\n浅色\n深色\nIPCheck\n节点体检台\n概览\n节点管理\n检查任务\n趋势分析\n节点推荐\n配置导出\n设置\n新建检查\n引擎已就绪\n0.1.0-fixture\n\nwindows · amd64 · 本地回环\n\n概览\n刷新数据\n开始第一次节点体检\n\n三步走完导入 → 检查 → 系统：体检只针对你自己的订阅节点，数据留在本机。\n\n开始首检\n稍后再说\n节点总数\n6\n个节点\n可用 0 · 异常 0 · 跳过 0 · 未检测 6\n查看节点管理（清空筛选）\nAI 全可用节点\n—\n完成检查后统计\n查看节点管理中的 AI 全可用筛选\n平均 Google 延迟\n—\n完成检查后统计\n查看趋势分析\n优质推荐节点\n—\n完成检查后统计\n查看节点推荐\n近 7 天平均延迟趋势\n暂无可绘制的数据点\n地区可用节点分布\n\n「—」还没有可归属地区的检查结果。\n\n离岸骨干链路接入率 0%（可用 0 ÷ 节点总数 6）\n\nGoogle 与 AI 服务可用矩阵\n刷新\nGoogle 全球\n—\n未测（缺证）\nChatGPT / Web\n—\n未测（缺证）\nAnthropic Claude\n—\n未测（缺证）\nGoogle Gemini\n—\n未测（缺证）\n推荐节点 Top 3\n查看完整列表\n还没有推荐结果\n\n完成一次检查并通过门槛后，这里会显示 Top 3 与四维评分拆解。\n\n打开节点推荐\n最近检查运行记录\n全部任务\n还没有检查记录\n\n检查任务完成后，这里会列出最近三次的运行摘要。\n\n○\n等待首次检查\n开始前导入节点\n1\n导入\n2\n检查\n3\n系统\n订阅链接\n粘贴内容\n本地 YAML\n\n已导入「合成订阅 · UI 验收」：源 6 条：导入 6 · 重复 0 · 跳过 0\n\n订阅源返回的不是订阅内容\n\n合成订阅返回了无法解析的内容\n\n下一步：检查链接后重试\n\n添加链接\n\n每行一条 http(s) 订阅链接，逐条提交；失败的链接可以单独重试或删除。\n\n本机已有 6 个节点：当前方式没有新的输入时，直接点「下一步」会用这些节点检查。\n\n1 项导入失败：https://qa.invalid/***（订阅源返回的不是订阅内容）；已导入的 1 项已保留，不会重复提交。可重试失败项，或删除后继续。\n关闭窗口\n下一步\n部分订阅没有导入成功\n\n1 项导入失败：https://qa.invalid/***（订阅源返回的不是订阅内容）；已导入的 1 项已保留，不会重复提交。可重试失败项，或删除后继续。\n\n可以回去修改失败的链接，或略过它们，用已经导入的节点进入下一环节。\n\n重新编辑\n略过失败项，继续检查",
+      "focus": {
+        "tag": "BUTTON",
+        "name": "Close",
+        "cls": "ant-modal-close",
+        "inTopModal": true,
+        "inGuide": false,
+        "focusVisible": false
+      },
+      "table": null,
+      "columns": [],
+      "firstRowAction": null
+    },
+    "focus-g08a-forward-focus-close.png": {
+      "path": "/overview",
+      "query": "",
+      "theme": "light",
+      "guideState": null,
+      "viewport": [
+        1264,
+        735,
+        1
+      ],
+      "scroll": 0,
+      "root": {
+        "x": 0,
+        "y": 0,
+        "w": 1264,
+        "h": 735,
+        "scrollWidth": 1264,
+        "clientWidth": 1264,
+        "scrollHeight": 735,
+        "clientHeight": 735
+      },
+      "main": {
+        "x": 224,
+        "y": 52,
+        "w": 1040,
+        "h": 683,
+        "scrollWidth": 1025,
+        "clientWidth": 1025,
+        "scrollHeight": 1046,
+        "clientHeight": 683
+      },
+      "pane": {
+        "x": 224,
+        "y": 52,
+        "w": 1025,
+        "h": 1046,
+        "scrollWidth": 1025,
+        "clientWidth": 1025,
+        "scrollHeight": 1046,
+        "clientHeight": 1046
+      },
+      "headings": [],
+      "dialogs": [
+        "开始前导入节点\n1\n导入\n2\n检查\n3\n系统\n订阅链接\n粘贴内容\n本地 YAML\n\n已导入「合成订阅 · UI 验收」：源 6 条：导入 6 · 重复 0 · 跳过 0\n\n订阅源返回的不是订阅内容\n\n合成订阅返回了无法解析的内容\n\n下一步：检查链接后重试\n\n添加链接\n\n每行一条 http(s) 订阅链接，逐条提交；失败的链接可以单独重试或删除。\n\n本机已有 6 个节点：当前方式没有新的输入时，直接点「下一步」会用这些节点检查。\n\n1 项导入失败：https://qa.invalid/***（订阅源返回的不是订阅内容）；已导入的 1 项已保留，不会重复提交。可重试失败项，或删除后继续。\n关闭窗口\n下一步",
+        "部分订阅没有导入成功\n\n1 项导入失败：https://qa.invalid/***（订阅源返回的不是订阅内容）；已导入的 1 项已保留，不会重复提交。可重试失败项，或删除后继续。\n\n可以回去修改失败的链接，或略过它们，用已经导入的节点进入下一环节。\n\n重新编辑\n略过失败项，继续检查"
+      ],
+      "guideOverlay": true,
+      "navActive": "概览",
+      "visibleNav": false,
+      "bodyText": "跳到主要内容\n概览\n自动\n浅色\n深色\nIPCheck\n节点体检台\n概览\n节点管理\n检查任务\n趋势分析\n节点推荐\n配置导出\n设置\n新建检查\n引擎已就绪\n0.1.0-fixture\n\nwindows · amd64 · 本地回环\n\n概览\n刷新数据\n开始第一次节点体检\n\n三步走完导入 → 检查 → 系统：体检只针对你自己的订阅节点，数据留在本机。\n\n开始首检\n稍后再说\n节点总数\n6\n个节点\n可用 0 · 异常 0 · 跳过 0 · 未检测 6\n查看节点管理（清空筛选）\nAI 全可用节点\n—\n完成检查后统计\n查看节点管理中的 AI 全可用筛选\n平均 Google 延迟\n—\n完成检查后统计\n查看趋势分析\n优质推荐节点\n—\n完成检查后统计\n查看节点推荐\n近 7 天平均延迟趋势\n暂无可绘制的数据点\n地区可用节点分布\n\n「—」还没有可归属地区的检查结果。\n\n离岸骨干链路接入率 0%（可用 0 ÷ 节点总数 6）\n\nGoogle 与 AI 服务可用矩阵\n刷新\nGoogle 全球\n—\n未测（缺证）\nChatGPT / Web\n—\n未测（缺证）\nAnthropic Claude\n—\n未测（缺证）\nGoogle Gemini\n—\n未测（缺证）\n推荐节点 Top 3\n查看完整列表\n还没有推荐结果\n\n完成一次检查并通过门槛后，这里会显示 Top 3 与四维评分拆解。\n\n打开节点推荐\n最近检查运行记录\n全部任务\n还没有检查记录\n\n检查任务完成后，这里会列出最近三次的运行摘要。\n\n○\n等待首次检查\n开始前导入节点\n1\n导入\n2\n检查\n3\n系统\n订阅链接\n粘贴内容\n本地 YAML\n\n已导入「合成订阅 · UI 验收」：源 6 条：导入 6 · 重复 0 · 跳过 0\n\n订阅源返回的不是订阅内容\n\n合成订阅返回了无法解析的内容\n\n下一步：检查链接后重试\n\n添加链接\n\n每行一条 http(s) 订阅链接，逐条提交；失败的链接可以单独重试或删除。\n\n本机已有 6 个节点：当前方式没有新的输入时，直接点「下一步」会用这些节点检查。\n\n1 项导入失败：https://qa.invalid/***（订阅源返回的不是订阅内容）；已导入的 1 项已保留，不会重复提交。可重试失败项，或删除后继续。\n关闭窗口\n下一步\n部分订阅没有导入成功\n\n1 项导入失败：https://qa.invalid/***（订阅源返回的不是订阅内容）；已导入的 1 项已保留，不会重复提交。可重试失败项，或删除后继续。\n\n可以回去修改失败的链接，或略过它们，用已经导入的节点进入下一环节。\n\n重新编辑\n略过失败项，继续检查",
+      "focus": {
+        "tag": "BUTTON",
+        "name": "Close",
+        "cls": "ant-modal-close",
+        "inTopModal": true,
+        "inGuide": false,
+        "focusVisible": true
+      },
+      "table": null,
+      "columns": [],
+      "firstRowAction": null
+    },
+    "focus-g08-partial-after-tabs.png": {
+      "path": "/overview",
+      "query": "",
+      "theme": "light",
+      "guideState": null,
+      "viewport": [
+        1264,
+        735,
+        1
+      ],
+      "scroll": 0,
+      "root": {
+        "x": 0,
+        "y": 0,
+        "w": 1264,
+        "h": 735,
+        "scrollWidth": 1264,
+        "clientWidth": 1264,
+        "scrollHeight": 735,
+        "clientHeight": 735
+      },
+      "main": {
+        "x": 224,
+        "y": 52,
+        "w": 1040,
+        "h": 683,
+        "scrollWidth": 1025,
+        "clientWidth": 1025,
+        "scrollHeight": 1046,
+        "clientHeight": 683
+      },
+      "pane": {
+        "x": 224,
+        "y": 52,
+        "w": 1025,
+        "h": 1046,
+        "scrollWidth": 1025,
+        "clientWidth": 1025,
+        "scrollHeight": 1046,
+        "clientHeight": 1046
+      },
+      "headings": [],
+      "dialogs": [
+        "开始前导入节点\n1\n导入\n2\n检查\n3\n系统\n订阅链接\n粘贴内容\n本地 YAML\n\n已导入「合成订阅 · UI 验收」：源 6 条：导入 6 · 重复 0 · 跳过 0\n\n订阅源返回的不是订阅内容\n\n合成订阅返回了无法解析的内容\n\n下一步：检查链接后重试\n\n添加链接\n\n每行一条 http(s) 订阅链接，逐条提交；失败的链接可以单独重试或删除。\n\n本机已有 6 个节点：当前方式没有新的输入时，直接点「下一步」会用这些节点检查。\n\n1 项导入失败：https://qa.invalid/***（订阅源返回的不是订阅内容）；已导入的 1 项已保留，不会重复提交。可重试失败项，或删除后继续。\n关闭窗口\n下一步",
+        "部分订阅没有导入成功\n\n1 项导入失败：https://qa.invalid/***（订阅源返回的不是订阅内容）；已导入的 1 项已保留，不会重复提交。可重试失败项，或删除后继续。\n\n可以回去修改失败的链接，或略过它们，用已经导入的节点进入下一环节。\n\n重新编辑\n略过失败项，继续检查"
+      ],
+      "guideOverlay": true,
+      "navActive": "概览",
+      "visibleNav": false,
+      "bodyText": "跳到主要内容\n概览\n自动\n浅色\n深色\nIPCheck\n节点体检台\n概览\n节点管理\n检查任务\n趋势分析\n节点推荐\n配置导出\n设置\n新建检查\n引擎已就绪\n0.1.0-fixture\n\nwindows · amd64 · 本地回环\n\n概览\n刷新数据\n开始第一次节点体检\n\n三步走完导入 → 检查 → 系统：体检只针对你自己的订阅节点，数据留在本机。\n\n开始首检\n稍后再说\n节点总数\n6\n个节点\n可用 0 · 异常 0 · 跳过 0 · 未检测 6\n查看节点管理（清空筛选）\nAI 全可用节点\n—\n完成检查后统计\n查看节点管理中的 AI 全可用筛选\n平均 Google 延迟\n—\n完成检查后统计\n查看趋势分析\n优质推荐节点\n—\n完成检查后统计\n查看节点推荐\n近 7 天平均延迟趋势\n暂无可绘制的数据点\n地区可用节点分布\n\n「—」还没有可归属地区的检查结果。\n\n离岸骨干链路接入率 0%（可用 0 ÷ 节点总数 6）\n\nGoogle 与 AI 服务可用矩阵\n刷新\nGoogle 全球\n—\n未测（缺证）\nChatGPT / Web\n—\n未测（缺证）\nAnthropic Claude\n—\n未测（缺证）\nGoogle Gemini\n—\n未测（缺证）\n推荐节点 Top 3\n查看完整列表\n还没有推荐结果\n\n完成一次检查并通过门槛后，这里会显示 Top 3 与四维评分拆解。\n\n打开节点推荐\n最近检查运行记录\n全部任务\n还没有检查记录\n\n检查任务完成后，这里会列出最近三次的运行摘要。\n\n○\n等待首次检查\n开始前导入节点\n1\n导入\n2\n检查\n3\n系统\n订阅链接\n粘贴内容\n本地 YAML\n\n已导入「合成订阅 · UI 验收」：源 6 条：导入 6 · 重复 0 · 跳过 0\n\n订阅源返回的不是订阅内容\n\n合成订阅返回了无法解析的内容\n\n下一步：检查链接后重试\n\n添加链接\n\n每行一条 http(s) 订阅链接，逐条提交；失败的链接可以单独重试或删除。\n\n本机已有 6 个节点：当前方式没有新的输入时，直接点「下一步」会用这些节点检查。\n\n1 项导入失败：https://qa.invalid/***（订阅源返回的不是订阅内容）；已导入的 1 项已保留，不会重复提交。可重试失败项，或删除后继续。\n关闭窗口\n下一步\n部分订阅没有导入成功\n\n1 项导入失败：https://qa.invalid/***（订阅源返回的不是订阅内容）；已导入的 1 项已保留，不会重复提交。可重试失败项，或删除后继续。\n\n可以回去修改失败的链接，或略过它们，用已经导入的节点进入下一环节。\n\n重新编辑\n略过失败项，继续检查",
+      "focus": {
+        "tag": "BUTTON",
+        "name": "Close",
+        "cls": "ant-modal-close",
+        "inTopModal": true,
+        "inGuide": false,
+        "focusVisible": true
+      },
+      "table": null,
+      "columns": [],
+      "firstRowAction": null
+    },
+    "focus-g09-partial-escape-closed.png": {
+      "path": "/overview",
+      "query": "",
+      "theme": "light",
+      "guideState": null,
+      "viewport": [
+        1264,
+        735,
+        1
+      ],
+      "scroll": 0,
+      "root": {
+        "x": 0,
+        "y": 0,
+        "w": 1264,
+        "h": 735,
+        "scrollWidth": 1264,
+        "clientWidth": 1264,
+        "scrollHeight": 735,
+        "clientHeight": 735
+      },
+      "main": {
+        "x": 224,
+        "y": 52,
+        "w": 1040,
+        "h": 683,
+        "scrollWidth": 1025,
+        "clientWidth": 1025,
+        "scrollHeight": 1046,
+        "clientHeight": 683
+      },
+      "pane": {
+        "x": 224,
+        "y": 52,
+        "w": 1025,
+        "h": 1046,
+        "scrollWidth": 1025,
+        "clientWidth": 1025,
+        "scrollHeight": 1046,
+        "clientHeight": 1046
+      },
+      "headings": [],
+      "dialogs": [
+        "开始前导入节点\n1\n导入\n2\n检查\n3\n系统\n订阅链接\n粘贴内容\n本地 YAML\n\n已导入「合成订阅 · UI 验收」：源 6 条：导入 6 · 重复 0 · 跳过 0\n\n订阅源返回的不是订阅内容\n\n合成订阅返回了无法解析的内容\n\n下一步：检查链接后重试\n\n添加链接\n\n每行一条 http(s) 订阅链接，逐条提交；失败的链接可以单独重试或删除。\n\n本机已有 6 个节点：当前方式没有新的输入时，直接点「下一步」会用这些节点检查。\n\n1 项导入失败：https://qa.invalid/***（订阅源返回的不是订阅内容）；已导入的 1 项已保留，不会重复提交。可重试失败项，或删除后继续。\n关闭窗口\n下一步"
+      ],
+      "guideOverlay": true,
+      "navActive": "概览",
+      "visibleNav": false,
+      "bodyText": "跳到主要内容\n概览\n自动\n浅色\n深色\nIPCheck\n节点体检台\n概览\n节点管理\n检查任务\n趋势分析\n节点推荐\n配置导出\n设置\n新建检查\n引擎已就绪\n0.1.0-fixture\n\nwindows · amd64 · 本地回环\n\n概览\n刷新数据\n开始第一次节点体检\n\n三步走完导入 → 检查 → 系统：体检只针对你自己的订阅节点，数据留在本机。\n\n开始首检\n稍后再说\n节点总数\n6\n个节点\n可用 0 · 异常 0 · 跳过 0 · 未检测 6\n查看节点管理（清空筛选）\nAI 全可用节点\n—\n完成检查后统计\n查看节点管理中的 AI 全可用筛选\n平均 Google 延迟\n—\n完成检查后统计\n查看趋势分析\n优质推荐节点\n—\n完成检查后统计\n查看节点推荐\n近 7 天平均延迟趋势\n暂无可绘制的数据点\n地区可用节点分布\n\n「—」还没有可归属地区的检查结果。\n\n离岸骨干链路接入率 0%（可用 0 ÷ 节点总数 6）\n\nGoogle 与 AI 服务可用矩阵\n刷新\nGoogle 全球\n—\n未测（缺证）\nChatGPT / Web\n—\n未测（缺证）\nAnthropic Claude\n—\n未测（缺证）\nGoogle Gemini\n—\n未测（缺证）\n推荐节点 Top 3\n查看完整列表\n还没有推荐结果\n\n完成一次检查并通过门槛后，这里会显示 Top 3 与四维评分拆解。\n\n打开节点推荐\n最近检查运行记录\n全部任务\n还没有检查记录\n\n检查任务完成后，这里会列出最近三次的运行摘要。\n\n○\n等待首次检查\n开始前导入节点\n1\n导入\n2\n检查\n3\n系统\n订阅链接\n粘贴内容\n本地 YAML\n\n已导入「合成订阅 · UI 验收」：源 6 条：导入 6 · 重复 0 · 跳过 0\n\n订阅源返回的不是订阅内容\n\n合成订阅返回了无法解析的内容\n\n下一步：检查链接后重试\n\n添加链接\n\n每行一条 http(s) 订阅链接，逐条提交；失败的链接可以单独重试或删除。\n\n本机已有 6 个节点：当前方式没有新的输入时，直接点「下一步」会用这些节点检查。\n\n1 项导入失败：https://qa.invalid/***（订阅源返回的不是订阅内容）；已导入的 1 项已保留，不会重复提交。可重试失败项，或删除后继续。\n关闭窗口\n下一步",
+      "focus": {
+        "tag": "BODY",
+        "name": "",
+        "cls": "",
+        "inTopModal": false,
+        "inGuide": false,
+        "focusVisible": false
+      },
+      "table": null,
+      "columns": [],
+      "firstRowAction": null
+    },
+    "focus-g10-guide-progress.png": {
+      "path": "/overview",
+      "query": "",
+      "theme": "light",
+      "guideState": null,
+      "viewport": [
+        1264,
+        735,
+        1
+      ],
+      "scroll": 0,
+      "root": {
+        "x": 0,
+        "y": 0,
+        "w": 1264,
+        "h": 735,
+        "scrollWidth": 1264,
+        "clientWidth": 1264,
+        "scrollHeight": 735,
+        "clientHeight": 735
+      },
+      "main": {
+        "x": 224,
+        "y": 52,
+        "w": 1040,
+        "h": 683,
+        "scrollWidth": 1025,
+        "clientWidth": 1025,
+        "scrollHeight": 1046,
+        "clientHeight": 683
+      },
+      "pane": {
+        "x": 224,
+        "y": 52,
+        "w": 1025,
+        "h": 1046,
+        "scrollWidth": 1025,
+        "clientWidth": 1025,
+        "scrollHeight": 1046,
+        "clientHeight": 1046
+      },
+      "headings": [],
+      "dialogs": [
+        "正在检查节点\n导入\n（已完成）\n2\n检查\n3\n系统\n\n检查已提交，正在等待进度回报…\n\n默认检查：全部可用节点 · AI 服务 · 流媒体 · 纯净度 · 不测速 · 增量模式\n\n中止检查"
+      ],
+      "guideOverlay": true,
+      "navActive": "概览",
+      "visibleNav": false,
+      "bodyText": "跳到主要内容\n概览\n自动\n浅色\n深色\nIPCheck\n节点体检台\n概览\n节点管理\n检查任务\n趋势分析\n节点推荐\n配置导出\n设置\n新建检查\n引擎已就绪\n0.1.0-fixture\n\nwindows · amd64 · 本地回环\n\n概览\n刷新数据\n开始第一次节点体检\n\n三步走完导入 → 检查 → 系统：体检只针对你自己的订阅节点，数据留在本机。\n\n开始首检\n稍后再说\n节点总数\n6\n个节点\n可用 0 · 异常 0 · 跳过 0 · 未检测 6\n查看节点管理（清空筛选）\nAI 全可用节点\n—\n完成检查后统计\n查看节点管理中的 AI 全可用筛选\n平均 Google 延迟\n—\n完成检查后统计\n查看趋势分析\n优质推荐节点\n—\n完成检查后统计\n查看节点推荐\n近 7 天平均延迟趋势\n暂无可绘制的数据点\n地区可用节点分布\n\n「—」还没有可归属地区的检查结果。\n\n离岸骨干链路接入率 0%（可用 0 ÷ 节点总数 6）\n\nGoogle 与 AI 服务可用矩阵\n刷新\nGoogle 全球\n—\n未测（缺证）\nChatGPT / Web\n—\n未测（缺证）\nAnthropic Claude\n—\n未测（缺证）\nGoogle Gemini\n—\n未测（缺证）\n推荐节点 Top 3\n查看完整列表\n还没有推荐结果\n\n完成一次检查并通过门槛后，这里会显示 Top 3 与四维评分拆解。\n\n打开节点推荐\n最近检查运行记录\n全部任务\n还没有检查记录\n\n检查任务完成后，这里会列出最近三次的运行摘要。\n\n○\n等待首次检查\n正在检查节点\n导入\n（已完成）\n2\n检查\n3\n系统\n\n检查已提交，正在等待进度回报…\n\n默认检查：全部可用节点 · AI 服务 · 流媒体 · 纯净度 · 不测速 · 增量模式\n\n中止检查",
+      "focus": {
+        "tag": "H2",
+        "name": "正在检查节点",
+        "cls": "app-guide__title",
+        "inTopModal": true,
+        "inGuide": true,
+        "focusVisible": false
+      },
+      "table": null,
+      "columns": [],
+      "firstRowAction": null
+    },
+    "focus-g11-cancel-confirm.png": {
+      "path": "/overview",
+      "query": "",
+      "theme": "light",
+      "guideState": null,
+      "viewport": [
+        1264,
+        735,
+        1
+      ],
+      "scroll": 0,
+      "root": {
+        "x": 0,
+        "y": 0,
+        "w": 1264,
+        "h": 735,
+        "scrollWidth": 1264,
+        "clientWidth": 1264,
+        "scrollHeight": 735,
+        "clientHeight": 735
+      },
+      "main": {
+        "x": 224,
+        "y": 52,
+        "w": 1040,
+        "h": 683,
+        "scrollWidth": 1025,
+        "clientWidth": 1025,
+        "scrollHeight": 1046,
+        "clientHeight": 683
+      },
+      "pane": {
+        "x": 224,
+        "y": 52,
+        "w": 1025,
+        "h": 1046,
+        "scrollWidth": 1025,
+        "clientWidth": 1025,
+        "scrollHeight": 1046,
+        "clientHeight": 1046
+      },
+      "headings": [],
+      "dialogs": [
+        "正在检查节点\n导入\n（已完成）\n2\n检查\n3\n系统\n\n正在检查节点，结果按节点逐个回填\n已完成 0 / 共 6 个节点\n\n默认检查：全部可用节点 · AI 服务 · 流媒体 · 纯净度 · 不测速 · 增量模式\n\n中止检查",
+        "中止本次检查？\n\n已完成 0 个节点的结果会保留；剩余节点不会继续检查，本次运行不可续跑。中止后停留在这一步，可以重新检查或返回导入。\n\n继续检查\n确认中止"
+      ],
+      "guideOverlay": true,
+      "navActive": "概览",
+      "visibleNav": false,
+      "bodyText": "跳到主要内容\n概览\n自动\n浅色\n深色\nIPCheck\n节点体检台\n概览\n节点管理\n检查任务\n趋势分析\n节点推荐\n配置导出\n设置\n新建检查\n引擎已就绪\n0.1.0-fixture\n\nwindows · amd64 · 本地回环\n\n概览\n刷新数据\n开始第一次节点体检\n\n三步走完导入 → 检查 → 系统：体检只针对你自己的订阅节点，数据留在本机。\n\n开始首检\n稍后再说\n节点总数\n6\n个节点\n可用 0 · 异常 0 · 跳过 0 · 未检测 6\n查看节点管理（清空筛选）\nAI 全可用节点\n—\n完成检查后统计\n查看节点管理中的 AI 全可用筛选\n平均 Google 延迟\n—\n完成检查后统计\n查看趋势分析\n优质推荐节点\n—\n完成检查后统计\n查看节点推荐\n近 7 天平均延迟趋势\n暂无可绘制的数据点\n地区可用节点分布\n\n「—」还没有可归属地区的检查结果。\n\n离岸骨干链路接入率 0%（可用 0 ÷ 节点总数 6）\n\nGoogle 与 AI 服务可用矩阵\n刷新\nGoogle 全球\n—\n未测（缺证）\nChatGPT / Web\n—\n未测（缺证）\nAnthropic Claude\n—\n未测（缺证）\nGoogle Gemini\n—\n未测（缺证）\n推荐节点 Top 3\n查看完整列表\n还没有推荐结果\n\n完成一次检查并通过门槛后，这里会显示 Top 3 与四维评分拆解。\n\n打开节点推荐\n最近检查运行记录\n全部任务\n还没有检查记录\n\n检查任务完成后，这里会列出最近三次的运行摘要。\n\n○\n等待首次检查\n正在检查节点\n导入\n（已完成）\n2\n检查\n3\n系统\n\n正在检查节点，结果按节点逐个回填\n已完成 0 / 共 6 个节点\n\n默认检查：全部可用节点 · AI 服务 · 流媒体 · 纯净度 · 不测速 · 增量模式\n\n中止检查\n中止本次检查？\n\n已完成 0 个节点的结果会保留；剩余节点不会继续检查，本次运行不可续跑。中止后停留在这一步，可以重新检查或返回导入。\n\n继续检查\n确认中止",
+      "focus": {
+        "tag": "BUTTON",
+        "name": "继续检查",
+        "cls": "ant-btn css-nsjaak css-var-_r_0_ ant-btn-default ant-btn-color-default ant-btn-variant-outlined",
+        "inTopModal": true,
+        "inGuide": true,
+        "focusVisible": false
+      },
+      "table": null,
+      "columns": [],
+      "firstRowAction": null
+    },
+    "focus-g12-cancel-escape-return.png": {
+      "path": "/overview",
+      "query": "",
+      "theme": "light",
+      "guideState": null,
+      "viewport": [
+        1264,
+        735,
+        1
+      ],
+      "scroll": 0,
+      "root": {
+        "x": 0,
+        "y": 0,
+        "w": 1264,
+        "h": 735,
+        "scrollWidth": 1264,
+        "clientWidth": 1264,
+        "scrollHeight": 735,
+        "clientHeight": 735
+      },
+      "main": {
+        "x": 224,
+        "y": 52,
+        "w": 1040,
+        "h": 683,
+        "scrollWidth": 1025,
+        "clientWidth": 1025,
+        "scrollHeight": 1046,
+        "clientHeight": 683
+      },
+      "pane": {
+        "x": 224,
+        "y": 52,
+        "w": 1025,
+        "h": 1046,
+        "scrollWidth": 1025,
+        "clientWidth": 1025,
+        "scrollHeight": 1046,
+        "clientHeight": 1046
+      },
+      "headings": [],
+      "dialogs": [
+        "正在检查节点\n导入\n（已完成）\n2\n检查\n3\n系统\n\n正在检查节点，结果按节点逐个回填\n已完成 0 / 共 6 个节点\n\n默认检查：全部可用节点 · AI 服务 · 流媒体 · 纯净度 · 不测速 · 增量模式\n\n中止检查"
+      ],
+      "guideOverlay": true,
+      "navActive": "概览",
+      "visibleNav": false,
+      "bodyText": "跳到主要内容\n概览\n自动\n浅色\n深色\nIPCheck\n节点体检台\n概览\n节点管理\n检查任务\n趋势分析\n节点推荐\n配置导出\n设置\n新建检查\n引擎已就绪\n0.1.0-fixture\n\nwindows · amd64 · 本地回环\n\n概览\n刷新数据\n开始第一次节点体检\n\n三步走完导入 → 检查 → 系统：体检只针对你自己的订阅节点，数据留在本机。\n\n开始首检\n稍后再说\n节点总数\n6\n个节点\n可用 0 · 异常 0 · 跳过 0 · 未检测 6\n查看节点管理（清空筛选）\nAI 全可用节点\n—\n完成检查后统计\n查看节点管理中的 AI 全可用筛选\n平均 Google 延迟\n—\n完成检查后统计\n查看趋势分析\n优质推荐节点\n—\n完成检查后统计\n查看节点推荐\n近 7 天平均延迟趋势\n暂无可绘制的数据点\n地区可用节点分布\n\n「—」还没有可归属地区的检查结果。\n\n离岸骨干链路接入率 0%（可用 0 ÷ 节点总数 6）\n\nGoogle 与 AI 服务可用矩阵\n刷新\nGoogle 全球\n—\n未测（缺证）\nChatGPT / Web\n—\n未测（缺证）\nAnthropic Claude\n—\n未测（缺证）\nGoogle Gemini\n—\n未测（缺证）\n推荐节点 Top 3\n查看完整列表\n还没有推荐结果\n\n完成一次检查并通过门槛后，这里会显示 Top 3 与四维评分拆解。\n\n打开节点推荐\n最近检查运行记录\n全部任务\n还没有检查记录\n\n检查任务完成后，这里会列出最近三次的运行摘要。\n\n○\n等待首次检查\n正在检查节点\n导入\n（已完成）\n2\n检查\n3\n系统\n\n正在检查节点，结果按节点逐个回填\n已完成 0 / 共 6 个节点\n\n默认检查：全部可用节点 · AI 服务 · 流媒体 · 纯净度 · 不测速 · 增量模式\n\n中止检查",
+      "focus": {
+        "tag": "BODY",
+        "name": "",
+        "cls": "",
+        "inTopModal": false,
+        "inGuide": false,
+        "focusVisible": false
+      },
+      "table": null,
+      "columns": [],
+      "firstRowAction": null
+    },
+    "focus-g13-guide-result.png": {
+      "path": "/overview",
+      "query": "",
+      "theme": "light",
+      "guideState": null,
+      "viewport": [
+        1264,
+        735,
+        1
+      ],
+      "scroll": 0,
+      "root": {
+        "x": 0,
+        "y": 0,
+        "w": 1264,
+        "h": 735,
+        "scrollWidth": 1264,
+        "clientWidth": 1264,
+        "scrollHeight": 735,
+        "clientHeight": 735
+      },
+      "main": {
+        "x": 224,
+        "y": 52,
+        "w": 1040,
+        "h": 683,
+        "scrollWidth": 1025,
+        "clientWidth": 1025,
+        "scrollHeight": 937,
+        "clientHeight": 683
+      },
+      "pane": {
+        "x": 224,
+        "y": 52,
+        "w": 1025,
+        "h": 937,
+        "scrollWidth": 1025,
+        "clientWidth": 1025,
+        "scrollHeight": 937,
+        "clientHeight": 937
+      },
+      "headings": [],
+      "dialogs": [
+        "检查已完成\n导入\n（已完成）\n检查\n（已完成）\n3\n系统\n\n本次检查了 6 个节点\n\n正常\n4\n受限\n1\n拦截\n0\n无法判定\n1\n\n按当前门槛可推荐 4 个节点，进入系统后在「推荐」页查看。\n\n进入系统"
+      ],
+      "guideOverlay": true,
+      "navActive": "概览",
+      "visibleNav": false,
+      "bodyText": "跳到主要内容\n概览\n自动\n浅色\n深色\nIPCheck\n节点体检台\n概览\n节点管理\n检查任务\n趋势分析\n节点推荐\n配置导出\n设置\n新建检查\n引擎已就绪\n0.1.0-fixture\n\nwindows · amd64 · 本地回环\n\n概览\n刷新数据\n节点总数\n6\n个节点\n可用 0 · 异常 0 · 跳过 0 · 未检测 6\n查看节点管理（清空筛选）\nAI 全可用节点\n—\n完成检查后统计\n查看节点管理中的 AI 全可用筛选\n平均 Google 延迟\n—\n完成检查后统计\n查看趋势分析\n优质推荐节点\n—\n完成检查后统计\n查看节点推荐\n近 7 天平均延迟趋势\n暂无可绘制的数据点\n地区可用节点分布\n\n「—」还没有可归属地区的检查结果。\n\n离岸骨干链路接入率 0%（可用 0 ÷ 节点总数 6）\n\nGoogle 与 AI 服务可用矩阵\n刷新\nGoogle 全球\n—\n未测（缺证）\nChatGPT / Web\n—\n未测（缺证）\nAnthropic Claude\n—\n未测（缺证）\nGoogle Gemini\n—\n未测（缺证）\n推荐节点 Top 3\n查看完整列表\n还没有推荐结果\n\n完成一次检查并通过门槛后，这里会显示 Top 3 与四维评分拆解。\n\n打开节点推荐\n最近检查运行记录\n全部任务\n还没有检查记录\n\n检查任务完成后，这里会列出最近三次的运行摘要。\n\n○\n等待首次检查\n检查已完成\n导入\n（已完成）\n检查\n（已完成）\n3\n系统\n\n本次检查了 6 个节点\n\n正常\n4\n受限\n1\n拦截\n0\n无法判定\n1\n\n按当前门槛可推荐 4 个节点，进入系统后在「推荐」页查看。\n\n进入系统",
+      "focus": {
+        "tag": "H2",
+        "name": "检查已完成",
+        "cls": "app-guide__title",
+        "inTopModal": true,
+        "inGuide": true,
+        "focusVisible": true
+      },
+      "table": null,
+      "columns": [],
+      "firstRowAction": null
+    },
+    "focus-g14-enter-system.png": {
+      "path": "/overview",
+      "query": "",
+      "theme": "light",
+      "guideState": "completed",
+      "viewport": [
+        1264,
+        735,
+        1
+      ],
+      "scroll": 0,
+      "root": {
+        "x": 0,
+        "y": 0,
+        "w": 1264,
+        "h": 735,
+        "scrollWidth": 1264,
+        "clientWidth": 1264,
+        "scrollHeight": 735,
+        "clientHeight": 735
+      },
+      "main": {
+        "x": 224,
+        "y": 52,
+        "w": 1040,
+        "h": 683,
+        "scrollWidth": 1025,
+        "clientWidth": 1025,
+        "scrollHeight": 937,
+        "clientHeight": 683
+      },
+      "pane": {
+        "x": 224,
+        "y": 52,
+        "w": 1025,
+        "h": 937,
+        "scrollWidth": 1025,
+        "clientWidth": 1025,
+        "scrollHeight": 937,
+        "clientHeight": 937
+      },
+      "headings": [
+        "概览",
+        "近 7 天平均延迟趋势",
+        "地区可用节点分布",
+        "Google 与 AI 服务可用矩阵",
+        "推荐节点 Top 3",
+        "还没有推荐结果",
+        "最近检查运行记录",
+        "还没有检查记录"
+      ],
+      "dialogs": [],
+      "guideOverlay": false,
+      "navActive": "概览",
+      "visibleNav": true,
+      "bodyText": "跳到主要内容\n概览\n自动\n浅色\n深色\nIPCheck\n节点体检台\n概览\n节点管理\n检查任务\n趋势分析\n节点推荐\n配置导出\n设置\n新建检查\n引擎已就绪\n0.1.0-fixture\n\nwindows · amd64 · 本地回环\n\n概览\n刷新数据\n节点总数\n6\n个节点\n可用 0 · 异常 0 · 跳过 0 · 未检测 6\n查看节点管理（清空筛选）\nAI 全可用节点\n—\n完成检查后统计\n查看节点管理中的 AI 全可用筛选\n平均 Google 延迟\n—\n完成检查后统计\n查看趋势分析\n优质推荐节点\n—\n完成检查后统计\n查看节点推荐\n近 7 天平均延迟趋势\n暂无可绘制的数据点\n地区可用节点分布\n\n「—」还没有可归属地区的检查结果。\n\n离岸骨干链路接入率 0%（可用 0 ÷ 节点总数 6）\n\nGoogle 与 AI 服务可用矩阵\n刷新\nGoogle 全球\n—\n未测（缺证）\nChatGPT / Web\n—\n未测（缺证）\nAnthropic Claude\n—\n未测（缺证）\nGoogle Gemini\n—\n未测（缺证）\n推荐节点 Top 3\n查看完整列表\n还没有推荐结果\n\n完成一次检查并通过门槛后，这里会显示 Top 3 与四维评分拆解。\n\n打开节点推荐\n最近检查运行记录\n全部任务\n还没有检查记录\n\n检查任务完成后，这里会列出最近三次的运行摘要。\n\n○\n等待首次检查",
+      "focus": {
+        "tag": "BODY",
+        "name": "",
+        "cls": "",
+        "inTopModal": false,
+        "inGuide": false,
+        "focusVisible": false
+      },
+      "table": null,
+      "columns": [],
+      "firstRowAction": null
+    },
+    "focus-g15-overview-after-wait.png": {
+      "path": "/overview",
+      "query": "",
+      "theme": "light",
+      "guideState": "completed",
+      "viewport": [
+        1264,
+        735,
+        1
+      ],
+      "scroll": 0,
+      "root": {
+        "x": 0,
+        "y": 0,
+        "w": 1264,
+        "h": 735,
+        "scrollWidth": 1264,
+        "clientWidth": 1264,
+        "scrollHeight": 735,
+        "clientHeight": 735
+      },
+      "main": {
+        "x": 224,
+        "y": 52,
+        "w": 1040,
+        "h": 683,
+        "scrollWidth": 1025,
+        "clientWidth": 1025,
+        "scrollHeight": 937,
+        "clientHeight": 683
+      },
+      "pane": {
+        "x": 224,
+        "y": 52,
+        "w": 1025,
+        "h": 937,
+        "scrollWidth": 1025,
+        "clientWidth": 1025,
+        "scrollHeight": 937,
+        "clientHeight": 937
+      },
+      "headings": [
+        "概览",
+        "近 7 天平均延迟趋势",
+        "地区可用节点分布",
+        "Google 与 AI 服务可用矩阵",
+        "推荐节点 Top 3",
+        "还没有推荐结果",
+        "最近检查运行记录",
+        "还没有检查记录"
+      ],
+      "dialogs": [],
+      "guideOverlay": false,
+      "navActive": "概览",
+      "visibleNav": true,
+      "bodyText": "跳到主要内容\n概览\n自动\n浅色\n深色\nIPCheck\n节点体检台\n概览\n节点管理\n检查任务\n趋势分析\n节点推荐\n配置导出\n设置\n新建检查\n引擎已就绪\n0.1.0-fixture\n\nwindows · amd64 · 本地回环\n\n概览\n刷新数据\n节点总数\n6\n个节点\n可用 0 · 异常 0 · 跳过 0 · 未检测 6\n查看节点管理（清空筛选）\nAI 全可用节点\n—\n完成检查后统计\n查看节点管理中的 AI 全可用筛选\n平均 Google 延迟\n—\n完成检查后统计\n查看趋势分析\n优质推荐节点\n—\n完成检查后统计\n查看节点推荐\n近 7 天平均延迟趋势\n暂无可绘制的数据点\n地区可用节点分布\n\n「—」还没有可归属地区的检查结果。\n\n离岸骨干链路接入率 0%（可用 0 ÷ 节点总数 6）\n\nGoogle 与 AI 服务可用矩阵\n刷新\nGoogle 全球\n—\n未测（缺证）\nChatGPT / Web\n—\n未测（缺证）\nAnthropic Claude\n—\n未测（缺证）\nGoogle Gemini\n—\n未测（缺证）\n推荐节点 Top 3\n查看完整列表\n还没有推荐结果\n\n完成一次检查并通过门槛后，这里会显示 Top 3 与四维评分拆解。\n\n打开节点推荐\n最近检查运行记录\n全部任务\n还没有检查记录\n\n检查任务完成后，这里会列出最近三次的运行摘要。\n\n○\n等待首次检查",
+      "focus": {
+        "tag": "BODY",
+        "name": "",
+        "cls": "",
+        "inTopModal": false,
+        "inGuide": false,
+        "focusVisible": false
+      },
+      "table": null,
+      "columns": [],
+      "firstRowAction": null
+    },
+    "focus-g16-overview-after-refresh.png": {
+      "path": "/overview",
+      "query": "",
+      "theme": "light",
+      "guideState": "completed",
+      "viewport": [
+        1264,
+        735,
+        1
+      ],
+      "scroll": 0,
+      "root": {
+        "x": 0,
+        "y": 0,
+        "w": 1264,
+        "h": 735,
+        "scrollWidth": 1264,
+        "clientWidth": 1264,
+        "scrollHeight": 735,
+        "clientHeight": 735
+      },
+      "main": {
+        "x": 224,
+        "y": 52,
+        "w": 1040,
+        "h": 683,
+        "scrollWidth": 1025,
+        "clientWidth": 1025,
+        "scrollHeight": 1056,
+        "clientHeight": 683
+      },
+      "pane": {
+        "x": 224,
+        "y": 52,
+        "w": 1025,
+        "h": 1056,
+        "scrollWidth": 1025,
+        "clientWidth": 1025,
+        "scrollHeight": 1056,
+        "clientHeight": 1056
+      },
+      "headings": [
+        "概览",
+        "近 7 天平均延迟趋势",
+        "地区可用节点分布",
+        "Google 与 AI 服务可用矩阵",
+        "推荐节点 Top 3",
+        "最近检查运行记录"
+      ],
+      "dialogs": [],
+      "guideOverlay": false,
+      "navActive": "概览",
+      "visibleNav": true,
+      "bodyText": "跳到主要内容\n概览\n自动\n浅色\n深色\nIPCheck\n节点体检台\n概览\n节点管理\n检查任务\n趋势分析\n节点推荐\n配置导出\n设置\n新建检查\n引擎已就绪\n0.1.0-fixture\n\nwindows · amd64 · 本地回环\n\n概览\n刷新数据\n节点总数\n6\n个节点\n可用 4 · 异常 2 · 跳过 0 · 未检测 0\n查看节点管理（清空筛选）\nAI 全可用节点\n4\n个\n已测 AI 6/6 · 缺证 Claude\n查看节点管理中的 AI 全可用筛选\n平均 Google 延迟\n97\nms\n↓ 9 ms · 较 2026/12/01 02:49:01 同范围 4 个节点 · P95: 131 ms\n查看趋势分析\n优质推荐节点\n4\n个达标\n通过当前推荐门槛\n查看节点推荐\n近 7 天平均延迟趋势\n当前 120 ms\n0\n87\n174\n11-26\n11-29\n12-01\n12-02\n全量节点平均\n全量节点平均\n近 7 天平均延迟趋势。全量节点平均：4 个点，120–174ms\n地区可用节点分布\n中国香港\n1/1\nJP\n1/1\nUS\n1/1\nSG\n1/1\n中国台湾\n0/1\nDE\n0/1\n\n离岸骨干链路接入率 67%（可用 4 ÷ 节点总数 6）\n\nGoogle 与 AI 服务可用矩阵\n刷新\nGoogle 全球\n100%\n稳定 · 均 120 ms\nChatGPT / Web\n100%\n稳定 · 均 120 ms\nAnthropic Claude\n80%\n受限 1 · 缺证 1 · 均 108 ms\nGoogle Gemini\n100%\n稳定 · 均 120 ms\n推荐节点 Top 3\n查看完整列表\n1\n香港 01 · 超长中文节点名称用于核对最小窗口中的截断和查看详情能力\n2001:db8:1234:abcd:1234:abcd:1234:ab12 · SS\n综合 83 · 62 ms\n2\n日本 02 · 东京\n203.0.113.32 · VLESS\n综合 83 · 85 ms\n3\n美国 03 · 西雅图\n203.0.113.33 · TROJAN\n综合 83 · 108 ms\n最近检查运行记录\n全部任务\nqa-run-1\n手动发起\n通过率 67%\n16.2s\n详情\nqa-history-1\n手动发起\n通过率 67%\n0ms\n详情\nqa-history-2\n手动发起\n通过率 67%\n0ms\n详情",
+      "focus": {
+        "tag": "BODY",
+        "name": "",
+        "cls": "",
+        "inTopModal": false,
+        "inGuide": false,
+        "focusVisible": false
+      },
+      "table": null,
+      "columns": [],
+      "firstRowAction": null
+    },
+    "focus-t03-drawer-escape-settled.png": {
+      "path": "/nodes",
+      "query": "",
+      "theme": "dark",
+      "guideState": "completed",
+      "viewport": [
+        1008,
+        615,
+        1
+      ],
+      "scroll": 0,
+      "root": {
+        "x": 0,
+        "y": 0,
+        "w": 1008,
+        "h": 615,
+        "scrollWidth": 1008,
+        "clientWidth": 1008,
+        "scrollHeight": 615,
+        "clientHeight": 615
+      },
+      "main": {
+        "x": 224,
+        "y": 52,
+        "w": 784,
+        "h": 563,
+        "scrollWidth": 769,
+        "clientWidth": 769,
+        "scrollHeight": 591,
+        "clientHeight": 563
+      },
+      "pane": {
+        "x": 224,
+        "y": 52,
+        "w": 769,
+        "h": 591,
+        "scrollWidth": 769,
+        "clientWidth": 769,
+        "scrollHeight": 591,
+        "clientHeight": 591
+      },
+      "headings": [
+        "节点管理"
+      ],
+      "dialogs": [],
+      "guideOverlay": false,
+      "navActive": "节点管理",
+      "visibleNav": true,
+      "bodyText": "跳到主要内容\n节点管理\n自动\n浅色\n深色\nIPCheck\n节点体检台\n概览\n节点管理\n检查任务\n趋势分析\n节点推荐\n配置导出\n设置\n新建检查\n引擎已就绪\n0.1.0-fixture\n\nwindows · amd64 · 本地回环\n\n节点管理\n订阅管理\n导入订阅\n搜索节点\n全部订阅\n合成订阅 · UI 验收\n全部协议\nSS\nVMess\nTrojan\nVLESS\nHysteria2\n全部地区\nDE\nHK\nJP\nSG\nTW\nUS\n未知地区\n🏠 本地\n全部 AI 状态\nAI 全可用\nChatGPT 可用\nClaude 可用\nGemini 可用\n含区域受限\n共 6 个节点 · 1 个订阅\n勾选\n节点\n协议\n出口 IP\nGoogle\n↕\nAI 可用\n纯净分\n↕\n速度\n↕\n状态\n操作\n合成订阅 · UI 验收\n6 个节点\n更新于 2026/12/02 02:48:39\n拉取\n检查本组\n🇭🇰 香港 01 · 超长中文节点名称用于核对最小窗口中的截断和查看详情能力\nvery-long-name-for-ui-layout.qa.invalid:10080\nSS\n2001:db8:1234:abcd:1234:abcd:1234:ab12\n62 ms\nGPT\nCLD\nGEM\n92\n—\n可用\n详情 ›\n🇯🇵 日本 02 · 东京\njp.qa.invalid:10081\nVLESS\n203.0.113.32\n85 ms\nGPT\nCLD\nGEM\n87\n—\n可用\n详情 ›\n🇺🇸 美国 03 · 西雅图\nus.qa.invalid:10082\nTrojan\n203.0.113.33\n108 ms\nGPT\nCLD\nGEM\n82\n—\n可用\n详情 ›\n🇸🇬 新加坡 04 · 转接\nsg.qa.invalid:10083\nVMess\n203.0.113.34\n131 ms\nGPT\nCLD\nGEM\n77\n—\n可用\n详情 ›\n🇹🇼 中国台湾 05 · 测试\ntw.qa.invalid:10084\nHysteria2\n203.0.113.35\n154 ms\nGPT\nCLD\nGEM\n72\n—\n超时\n详情 ›\n🇩🇪 德国 06 · 测试\nde.qa.invalid:10085\nSS\n203.0.113.36\n177 ms\nGPT\nCLD\nGEM\n67\n—\n超时\n详情 ›",
+      "focus": {
+        "tag": "BODY",
+        "name": "",
+        "cls": "",
+        "inTopModal": false,
+        "inGuide": false,
+        "focusVisible": false
+      },
+      "table": {
+        "x": 248,
+        "y": 218,
+        "w": 721,
+        "h": 401,
+        "scrollWidth": 1024,
+        "clientWidth": 719,
+        "scrollHeight": 384,
+        "clientHeight": 384
+      },
+      "columns": [
+        {
+          "text": "勾选",
+          "display": "block",
+          "x": 261,
+          "y": 224,
+          "w": 32,
+          "h": 17,
+          "scrollWidth": 32,
+          "clientWidth": 32,
+          "scrollHeight": 17,
+          "clientHeight": 17
+        },
+        {
+          "text": "节点",
+          "display": "block",
+          "x": 301,
+          "y": 224,
+          "w": 190,
+          "h": 17,
+          "scrollWidth": 190,
+          "clientWidth": 190,
+          "scrollHeight": 17,
+          "clientHeight": 17
+        },
+        {
+          "text": "协议",
+          "display": "block",
+          "x": 499,
+          "y": 224,
+          "w": 56,
+          "h": 17,
+          "scrollWidth": 56,
+          "clientWidth": 56,
+          "scrollHeight": 17,
+          "clientHeight": 17
+        },
+        {
+          "text": "出口 IP",
+          "display": "block",
+          "x": 563,
+          "y": 224,
+          "w": 106,
+          "h": 17,
+          "scrollWidth": 106,
+          "clientWidth": 106,
+          "scrollHeight": 17,
+          "clientHeight": 17
+        },
+        {
+          "text": "Google\n↕",
+          "display": "block",
+          "x": 677,
+          "y": 224,
+          "w": 68,
+          "h": 17,
+          "scrollWidth": 68,
+          "clientWidth": 68,
+          "scrollHeight": 17,
+          "clientHeight": 17
+        },
+        {
+          "text": "AI 可用",
+          "display": "block",
+          "x": 753,
+          "y": 224,
+          "w": 128,
+          "h": 17,
+          "scrollWidth": 128,
+          "clientWidth": 128,
+          "scrollHeight": 17,
+          "clientHeight": 17
+        },
+        {
+          "text": "纯净分\n↕",
+          "display": "block",
+          "x": 889,
+          "y": 224,
+          "w": 92,
+          "h": 17,
+          "scrollWidth": 92,
+          "clientWidth": 92,
+          "scrollHeight": 17,
+          "clientHeight": 17
+        },
+        {
+          "text": "速度\n↕",
+          "display": "block",
+          "x": 989,
+          "y": 224,
+          "w": 76,
+          "h": 17,
+          "scrollWidth": 76,
+          "clientWidth": 76,
+          "scrollHeight": 17,
+          "clientHeight": 17
+        },
+        {
+          "text": "状态",
+          "display": "block",
+          "x": 1073,
+          "y": 224,
+          "w": 76,
+          "h": 17,
+          "scrollWidth": 76,
+          "clientWidth": 76,
+          "scrollHeight": 17,
+          "clientHeight": 17
+        },
+        {
+          "text": "操作",
+          "display": "flex",
+          "x": 864,
+          "y": 219,
+          "w": 104,
+          "h": 27,
+          "scrollWidth": 104,
+          "clientWidth": 104,
+          "scrollHeight": 27,
+          "clientHeight": 27
+        }
+      ],
+      "firstRowAction": {
+        "x": 904,
+        "y": 303,
+        "w": 56,
+        "h": 26,
+        "scrollWidth": 54,
+        "clientWidth": 54,
+        "scrollHeight": 24,
+        "clientHeight": 24
+      }
+    },
+    "focus-t04-schedule-empty.png": {
+      "path": "/settings/schedule",
+      "query": "",
+      "theme": "dark",
+      "guideState": "completed",
+      "viewport": [
+        1008,
+        615,
+        1
+      ],
+      "scroll": 0,
+      "root": {
+        "x": 0,
+        "y": 0,
+        "w": 1008,
+        "h": 615,
+        "scrollWidth": 1008,
+        "clientWidth": 1008,
+        "scrollHeight": 615,
+        "clientHeight": 615
+      },
+      "main": {
+        "x": 224,
+        "y": 52,
+        "w": 784,
+        "h": 563,
+        "scrollWidth": 769,
+        "clientWidth": 769,
+        "scrollHeight": 832,
+        "clientHeight": 563
+      },
+      "pane": {
+        "x": 224,
+        "y": 52,
+        "w": 769,
+        "h": 832,
+        "scrollWidth": 769,
+        "clientWidth": 769,
+        "scrollHeight": 832,
+        "clientHeight": 832
+      },
+      "headings": [
+        "设置",
+        "定时任务",
+        "还没有定时任务"
+      ],
+      "dialogs": [],
+      "guideOverlay": false,
+      "navActive": "设置",
+      "visibleNav": true,
+      "bodyText": "跳到主要内容\n设置\n自动\n浅色\n深色\nIPCheck\n节点体检台\n概览\n节点管理\n检查任务\n趋势分析\n节点推荐\n配置导出\n设置\n新建检查\n引擎已就绪\n0.1.0-fixture\n\nwindows · amd64 · 本地回环\n\n设置\n●\n守护循环活跃\n打开日志目录\n订阅管理\n定时任务\n运行参数\n检查端点\n评分与推荐\n缓存与数据\n安全\n定时任务\n系统时区 Asia/Shanghai\n新建同步规则\n新建定时检查\n检查任务调度 0\n订阅更新调度 1\n调度器\n●\n守护循环活跃\n检查队列\n0 个启用 · 0 个排队\n订阅队列\n0 个自动更新 · 下次 —\n下次运行\n—\n健康巡检定时队列\n还没有定时任务\n\n新建一条定时检查后，这里会按 Cron 显示真实的下次运行时间与上次结果。\n\n订阅自动更新调度\n合成订阅 · UI 验收\n○\n已暂停\n仅手动更新 · 下次 —\n关联体检 否 · 6 节点\n手动拉取\n编辑\n单队列互斥与休眠合并机制\n\n所有定时任务与手动检查共用全局串行队列，运行中的触发自动排队；休眠错过的多次触发唤醒后合并为一次执行， 绝不重复轰炸外部探测端点。订阅更新与检查任务共用同一份调度配置，两边同步生效。\n\n调度器防重放守护: 正常\n休眠恢复合并策略: MisfireGraceTime = 3600s",
+      "focus": {
+        "tag": "BUTTON",
+        "name": "定时任务",
+        "cls": "ui-segmented__item is-selected",
+        "inTopModal": false,
+        "inGuide": false,
+        "focusVisible": false
+      },
+      "table": null,
+      "columns": [],
+      "firstRowAction": null
+    },
+    "focus-t05-runtime.png": {
+      "path": "/settings/runtime",
+      "query": "",
+      "theme": "dark",
+      "guideState": "completed",
+      "viewport": [
+        1008,
+        615,
+        1
+      ],
+      "scroll": 0,
+      "root": {
+        "x": 0,
+        "y": 0,
+        "w": 1008,
+        "h": 615,
+        "scrollWidth": 1008,
+        "clientWidth": 1008,
+        "scrollHeight": 615,
+        "clientHeight": 615
+      },
+      "main": {
+        "x": 224,
+        "y": 52,
+        "w": 784,
+        "h": 563,
+        "scrollWidth": 769,
+        "clientWidth": 769,
+        "scrollHeight": 703,
+        "clientHeight": 563
+      },
+      "pane": {
+        "x": 224,
+        "y": 52,
+        "w": 769,
+        "h": 703,
+        "scrollWidth": 769,
+        "clientWidth": 769,
+        "scrollHeight": 703,
+        "clientHeight": 703
+      },
+      "headings": [
+        "设置",
+        "运行参数"
+      ],
+      "dialogs": [],
+      "guideOverlay": false,
+      "navActive": "设置",
+      "visibleNav": true,
+      "bodyText": "跳到主要内容\n设置\n自动\n浅色\n深色\nIPCheck\n节点体检台\n概览\n节点管理\n检查任务\n趋势分析\n节点推荐\n配置导出\n设置\n新建检查\n引擎已就绪\n0.1.0-fixture\n\nwindows · amd64 · 本地回环\n\n设置\n●\n守护循环活跃\n打开日志目录\n订阅管理\n定时任务\n运行参数\n检查端点\n评分与推荐\n缓存与数据\n安全\n运行参数\n下一次任务开始时生效\nmihomo 路径\n测试实例端口\n监听端口起始\n节点并发\n1–32\n连接超时（秒）\n请求超时（秒）\n数据目录\nC:\\Users\\Admin\\AppData\\Local\\Temp\\opencode\\ipcheck-ui-profile-KxBPfY\\engine-fixture\n日志目录\nC:\\Users\\Admin\\AppData\\Local\\Temp\\opencode\\ipcheck-ui-profile-KxBPfY\\logs\n引擎模式\n开发态外部引擎\n引擎版本\n0.1.0-fixture\n运行参数生效时机\n保存\n撤销修改",
+      "focus": {
+        "tag": "BUTTON",
+        "name": "运行参数",
+        "cls": "ui-segmented__item is-selected",
+        "inTopModal": false,
+        "inGuide": false,
+        "focusVisible": false
+      },
+      "table": null,
+      "columns": [],
+      "firstRowAction": null
+    },
+    "focus-t06-endpoints.png": {
+      "path": "/settings/endpoints",
+      "query": "",
+      "theme": "dark",
+      "guideState": "completed",
+      "viewport": [
+        1008,
+        615,
+        1
+      ],
+      "scroll": 0,
+      "root": {
+        "x": 0,
+        "y": 0,
+        "w": 1008,
+        "h": 615,
+        "scrollWidth": 1008,
+        "clientWidth": 1008,
+        "scrollHeight": 615,
+        "clientHeight": 615
+      },
+      "main": {
+        "x": 224,
+        "y": 52,
+        "w": 784,
+        "h": 563,
+        "scrollWidth": 769,
+        "clientWidth": 769,
+        "scrollHeight": 761,
+        "clientHeight": 563
+      },
+      "pane": {
+        "x": 224,
+        "y": 52,
+        "w": 769,
+        "h": 761,
+        "scrollWidth": 769,
+        "clientWidth": 769,
+        "scrollHeight": 761,
+        "clientHeight": 761
+      },
+      "headings": [
+        "设置",
+        "检查端点"
+      ],
+      "dialogs": [],
+      "guideOverlay": false,
+      "navActive": "设置",
+      "visibleNav": true,
+      "bodyText": "跳到主要内容\n设置\n自动\n浅色\n深色\nIPCheck\n节点体检台\n概览\n节点管理\n检查任务\n趋势分析\n节点推荐\n配置导出\n设置\n新建检查\n引擎已就绪\n0.1.0-fixture\n\nwindows · amd64 · 本地回环\n\n设置\n●\n守护循环活跃\n打开日志目录\n订阅管理\n定时任务\n运行参数\n检查端点\n评分与推荐\n缓存与数据\n安全\n检查端点\n判定列为引擎只读口径\n服务\n端点\n判定\nGoogle\nHTTP 204\nChatGPT\n401 可用 · 403 区域受限\nClaude\n400/401 可用\nGemini\nHTTP 200\n测速\n下载 10 MB 计时\n恢复默认\n端点与判定口径说明\n保存\n撤销修改",
+      "focus": {
+        "tag": "BUTTON",
+        "name": "检查端点",
+        "cls": "ui-segmented__item is-selected",
+        "inTopModal": false,
+        "inGuide": false,
+        "focusVisible": false
+      },
+      "table": null,
+      "columns": [],
+      "firstRowAction": null
+    },
+    "focus-t07-scoring.png": {
+      "path": "/settings/scoring",
+      "query": "",
+      "theme": "dark",
+      "guideState": "completed",
+      "viewport": [
+        1008,
+        615,
+        1
+      ],
+      "scroll": 0,
+      "root": {
+        "x": 0,
+        "y": 0,
+        "w": 1008,
+        "h": 615,
+        "scrollWidth": 1008,
+        "clientWidth": 1008,
+        "scrollHeight": 615,
+        "clientHeight": 615
+      },
+      "main": {
+        "x": 224,
+        "y": 52,
+        "w": 784,
+        "h": 563,
+        "scrollWidth": 769,
+        "clientWidth": 769,
+        "scrollHeight": 794,
+        "clientHeight": 563
+      },
+      "pane": {
+        "x": 224,
+        "y": 52,
+        "w": 769,
+        "h": 794,
+        "scrollWidth": 769,
+        "clientWidth": 769,
+        "scrollHeight": 794,
+        "clientHeight": 794
+      },
+      "headings": [
+        "设置",
+        "评分与推荐",
+        "推荐门槛",
+        "权重（合计 100）"
+      ],
+      "dialogs": [],
+      "guideOverlay": false,
+      "navActive": "设置",
+      "visibleNav": true,
+      "bodyText": "跳到主要内容\n设置\n自动\n浅色\n深色\nIPCheck\n节点体检台\n概览\n节点管理\n检查任务\n趋势分析\n节点推荐\n配置导出\n设置\n新建检查\n引擎已就绪\n0.1.0-fixture\n\nwindows · amd64 · 本地回环\n\n设置\n●\n守护循环活跃\n打开日志目录\n订阅管理\n定时任务\n运行参数\n检查端点\n评分与推荐\n缓存与数据\n安全\n评分与推荐\n权重合计须为 100\n推荐门槛\nAI 可用数 ≥\n延迟 ≤（ms）\n纯净分 ≥\n速度 ≥（Mbps）\n\n门槛即时生效：节点推荐、节点表的「通过门槛」标记、配置导出的「全部通过门槛」预设与分发服务 结果使用同一份门槛。\n\n权重（合计 100）\nAI 可用性\n延迟\n纯净度\n速度\n合计\n当前合计：100\n评分折算规则\n保存\n撤销修改",
+      "focus": {
+        "tag": "BUTTON",
+        "name": "评分与推荐",
+        "cls": "ui-segmented__item is-selected",
+        "inTopModal": false,
+        "inGuide": false,
+        "focusVisible": false
+      },
+      "table": null,
+      "columns": [],
+      "firstRowAction": null
+    },
+    "focus-t08-cache.png": {
+      "path": "/settings/cache",
+      "query": "",
+      "theme": "dark",
+      "guideState": "completed",
+      "viewport": [
+        1008,
+        615,
+        1
+      ],
+      "scroll": 0,
+      "root": {
+        "x": 0,
+        "y": 0,
+        "w": 1008,
+        "h": 615,
+        "scrollWidth": 1008,
+        "clientWidth": 1008,
+        "scrollHeight": 615,
+        "clientHeight": 615
+      },
+      "main": {
+        "x": 224,
+        "y": 52,
+        "w": 784,
+        "h": 563,
+        "scrollWidth": 769,
+        "clientWidth": 769,
+        "scrollHeight": 862,
+        "clientHeight": 563
+      },
+      "pane": {
+        "x": 224,
+        "y": 52,
+        "w": 769,
+        "h": 862,
+        "scrollWidth": 769,
+        "clientWidth": 769,
+        "scrollHeight": 862,
+        "clientHeight": 862
+      },
+      "headings": [
+        "设置",
+        "缓存与数据"
+      ],
+      "dialogs": [],
+      "guideOverlay": false,
+      "navActive": "设置",
+      "visibleNav": true,
+      "bodyText": "跳到主要内容\n设置\n自动\n浅色\n深色\nIPCheck\n节点体检台\n概览\n节点管理\n检查任务\n趋势分析\n节点推荐\n配置导出\n设置\n新建检查\n引擎已就绪\n0.1.0-fixture\n\nwindows · amd64 · 本地回环\n\n设置\n●\n守护循环活跃\n打开日志目录\n订阅管理\n定时任务\n运行参数\n检查端点\n评分与推荐\n缓存与数据\n安全\n缓存与数据\n\n所有数据保存在本机；备份默认不含导出目录与真实凭据\n\nSQLite 已启用\n节点数\n6\nIP 画像缓存\n0 条\n数据库大小\n0 B\n历史运行\n4\nIP 画像缓存有效期\n天\nTor 名单更新周期\n小时\n首检引导状态\n已完成\n\n引导会带着走完「导入 → 检查 → 系统」三步；未完成（首次启动会自动弹出）时全窗打开， 只能走完三步（「进入系统」记为已完成），或点「关闭窗口」退出应用、下次启动继续。 已跳过的历史状态在概览页顶部保留入口；「不再提示」关闭自动弹出策略，恢复自动提示会立即重新打开引导。 重新打开引导只显示引导，不会改变状态或清空节点；检查在引导里点「下一步」后才发起。\n\n重新打开引导\n不再提示\n清理 IP 画像\n备份数据库\n恢复备份\n备份与恢复范围（恢复前请阅读）\n保存\n撤销修改",
+      "focus": {
+        "tag": "BUTTON",
+        "name": "缓存与数据",
+        "cls": "ui-segmented__item is-selected",
+        "inTopModal": false,
+        "inGuide": false,
+        "focusVisible": false
+      },
+      "table": null,
+      "columns": [],
+      "firstRowAction": null
+    },
+    "focus-t09-security.png": {
+      "path": "/settings/security",
+      "query": "",
+      "theme": "dark",
+      "guideState": "completed",
+      "viewport": [
+        1008,
+        615,
+        1
+      ],
+      "scroll": 0,
+      "root": {
+        "x": 0,
+        "y": 0,
+        "w": 1008,
+        "h": 615,
+        "scrollWidth": 1008,
+        "clientWidth": 1008,
+        "scrollHeight": 615,
+        "clientHeight": 615
+      },
+      "main": {
+        "x": 224,
+        "y": 52,
+        "w": 784,
+        "h": 563,
+        "scrollWidth": 769,
+        "clientWidth": 769,
+        "scrollHeight": 567,
+        "clientHeight": 563
+      },
+      "pane": {
+        "x": 224,
+        "y": 52,
+        "w": 769,
+        "h": 567,
+        "scrollWidth": 769,
+        "clientWidth": 769,
+        "scrollHeight": 567,
+        "clientHeight": 567
+      },
+      "headings": [
+        "设置",
+        "安全"
+      ],
+      "dialogs": [],
+      "guideOverlay": false,
+      "navActive": "设置",
+      "visibleNav": true,
+      "bodyText": "跳到主要内容\n设置\n自动\n浅色\n深色\nIPCheck\n节点体检台\n概览\n节点管理\n检查任务\n趋势分析\n节点推荐\n配置导出\n设置\n新建检查\n引擎已就绪\n0.1.0-fixture\n\nwindows · amd64 · 本地回环\n\n设置\n●\n守护循环活跃\n打开日志目录\n订阅管理\n定时任务\n运行参数\n检查端点\n评分与推荐\n缓存与数据\n安全\n安全\n监听地址\n127.0.0.1只读\n局域网访问\n已关闭（只监听 127.0.0.1）\n引擎当前仅本机监听\n访问令牌\n显示\nHost 校验\n只接受 127.0.0.1 / localhost / ::1 且端口匹配\n渲染进程\nChromium sandbox · contextIsolation · nodeIntegration=false\n\n导出文件包含代理凭据，默认写入占位符；请勿将 exports 目录同步到公共位置。\n\n合成夹具\n\n系统代理\n不接管系统代理、路由与 DNS；不占用 7890 / 9090\n日志\n令牌、密码、订阅地址统一脱敏\nIPC\npreload 白名单方法，不暴露 ipcRenderer 本体\n保存\n撤销修改",
+      "focus": {
+        "tag": "BUTTON",
+        "name": "安全",
+        "cls": "ui-segmented__item is-selected",
+        "inTopModal": false,
+        "inGuide": false,
+        "focusVisible": false
+      },
+      "table": null,
+      "columns": [],
+      "firstRowAction": null
+    }
+  },
+  "checks": [
+    {
+      "id": "guide-flow",
+      "status": "observed",
+      "info": {
+        "initialVisibleNav": false,
+        "runCountBeforeImport": 0,
+        "runCountBeforeContinue": 0,
+        "requestCountAfterContinue": 1,
+        "request": {
+          "scope": {
+            "kind": "all"
+          },
+          "checkItems": [
+            "ai",
+            "streaming",
+            "purity"
+          ],
+          "speedTest": false,
+          "runMode": "incremental",
+          "hasRequestId": true
+        },
+        "focusInModalAfterTabs": true
+      }
+    },
+    {
+      "id": "focus-return-and-settings",
+      "status": "observed",
+      "info": {
+        "drawerPostEscape": {
+          "tag": "BODY",
+          "name": "",
+          "cls": "",
+          "inTopModal": false,
+          "inGuide": false,
+          "focusVisible": false
+        }
+      }
+    }
+  ],
+  "errors": [],
+  "outboundBlocked": [],
+  "launchFlags": [
+    "--inspect=127.0.0.1:<ephemeral>",
+    "--remote-debugging-address=127.0.0.1",
+    "--remote-debugging-port=0",
+    "--disable-background-networking",
+    "--no-proxy-server",
+    "."
+  ],
+  "trace": [
+    {
+      "at": "2026-12-01T18:48:40.198Z",
+      "method": "GET",
+      "path": "/api/v1/distribution",
+      "status": 200
+    },
+    {
+      "at": "2026-12-01T18:48:40.200Z",
+      "method": "GET",
+      "path": "/api/v1/runs",
+      "status": 200
+    },
+    {
+      "at": "2026-12-01T18:48:40.536Z",
+      "method": "GET",
+      "path": "/api/v1/meta",
+      "status": 200
+    },
+    {
+      "at": "2026-12-01T18:48:40.596Z",
+      "method": "GET",
+      "path": "/api/v1/nodes/latest-results",
+      "status": 200
+    },
+    {
+      "at": "2026-12-01T18:48:40.597Z",
+      "method": "GET",
+      "path": "/api/v1/nodes",
+      "status": 200
+    },
+    {
+      "at": "2026-12-01T18:48:40.599Z",
+      "method": "GET",
+      "path": "/api/v1/recommendations",
+      "status": 200
+    },
+    {
+      "at": "2026-12-01T18:48:40.600Z",
+      "method": "GET",
+      "path": "/api/v1/runs",
+      "status": 200
+    },
+    {
+      "at": "2026-12-01T18:48:40.605Z",
+      "method": "GET",
+      "path": "/api/v1/nodes",
+      "status": 200
+    },
+    {
+      "at": "2026-12-01T18:48:41.453Z",
+      "method": "GET",
+      "path": "/api/v1/nodes",
+      "status": 200
+    },
+    {
+      "at": "2026-12-01T18:48:41.454Z",
+      "method": "GET",
+      "path": "/api/v1/meta",
+      "status": 200
+    },
+    {
+      "at": "2026-12-01T18:48:41.456Z",
+      "method": "GET",
+      "path": "/api/v1/nodes",
+      "status": 200
+    },
+    {
+      "at": "2026-12-01T18:48:42.866Z",
+      "method": "POST",
+      "path": "/api/v1/subscriptions",
+      "input": {
+        "kind": "url",
+        "scenario": "accepted"
+      },
+      "status": 201
+    },
+    {
+      "at": "2026-12-01T18:48:42.882Z",
+      "method": "POST",
+      "path": "/api/v1/subscriptions",
+      "input": {
+        "kind": "url",
+        "scenario": "rejected"
+      },
+      "status": 422
+    },
+    {
+      "at": "2026-12-01T18:48:42.910Z",
+      "method": "GET",
+      "path": "/api/v1/nodes",
+      "status": 200
+    },
+    {
+      "at": "2026-12-01T18:48:42.911Z",
+      "method": "GET",
+      "path": "/api/v1/meta",
+      "status": 200
+    },
+    {
+      "at": "2026-12-01T18:48:42.911Z",
+      "method": "GET",
+      "path": "/api/v1/nodes",
+      "status": 200
+    },
+    {
+      "at": "2026-12-01T18:48:44.800Z",
+      "method": "POST",
+      "path": "/api/v1/subscriptions",
+      "input": {
+        "kind": "url",
+        "scenario": "rejected"
+      },
+      "status": 422
+    },
+    {
+      "at": "2026-12-01T18:48:44.813Z",
+      "method": "GET",
+      "path": "/api/v1/nodes",
+      "status": 200
+    },
+    {
+      "at": "2026-12-01T18:48:44.814Z",
+      "method": "GET",
+      "path": "/api/v1/meta",
+      "status": 200
+    },
+    {
+      "at": "2026-12-01T18:48:44.814Z",
+      "method": "GET",
+      "path": "/api/v1/nodes",
+      "status": 200
+    },
+    {
+      "at": "2026-12-01T18:48:45.016Z",
+      "method": "POST",
+      "path": "/api/v1/runs",
+      "input": {
+        "scope": {
+          "kind": "all"
+        },
+        "checkItems": [
+          "ai",
+          "streaming",
+          "purity"
+        ],
+        "speedTest": false,
+        "runMode": "incremental",
+        "hasRequestId": true
+      },
+      "status": 202
+    },
+    {
+      "at": "2026-12-01T18:48:45.043Z",
+      "method": "GET",
+      "path": "/api/v1/runs/qa-run-1/events",
+      "status": 200
+    },
+    {
+      "at": "2026-12-01T18:48:45.175Z",
+      "method": "GET",
+      "path": "/api/v1/runs",
+      "status": 200
+    },
+    {
+      "at": "2026-12-01T18:48:45.175Z",
+      "method": "GET",
+      "path": "/api/v1/distribution",
+      "status": 200
+    },
+    {
+      "at": "2026-12-01T18:48:50.180Z",
+      "method": "GET",
+      "path": "/api/v1/runs",
+      "status": 200
+    },
+    {
+      "at": "2026-12-01T18:48:50.180Z",
+      "method": "GET",
+      "path": "/api/v1/distribution",
+      "status": 200
+    },
+    {
+      "at": "2026-12-01T18:48:55.192Z",
+      "method": "GET",
+      "path": "/api/v1/runs",
+      "status": 200
+    },
+    {
+      "at": "2026-12-01T18:48:55.193Z",
+      "method": "GET",
+      "path": "/api/v1/distribution",
+      "status": 200
+    },
+    {
+      "at": "2026-12-01T18:48:59.825Z",
+      "method": "GET",
+      "path": "/api/v1/meta",
+      "status": 200
+    },
+    {
+      "at": "2026-12-01T18:49:00.204Z",
+      "method": "GET",
+      "path": "/api/v1/runs",
+      "status": 200
+    },
+    {
+      "at": "2026-12-01T18:49:00.204Z",
+      "method": "GET",
+      "path": "/api/v1/distribution",
+      "status": 200
+    },
+    {
+      "at": "2026-12-01T18:49:01.240Z",
+      "event": "run-finished",
+      "id": "qa-run-1",
+      "status": "done",
+      "completed": 6
+    },
+    {
+      "at": "2026-12-01T18:49:01.264Z",
+      "method": "GET",
+      "path": "/api/v1/recommendations",
+      "status": 200
+    },
+    {
+      "at": "2026-12-01T18:49:04.009Z",
+      "method": "GET",
+      "path": "/api/v1/meta",
+      "status": 200
+    },
+    {
+      "at": "2026-12-01T18:49:04.010Z",
+      "method": "GET",
+      "path": "/api/v1/nodes",
+      "status": 200
+    },
+    {
+      "at": "2026-12-01T18:49:04.011Z",
+      "method": "GET",
+      "path": "/api/v1/nodes/latest-results",
+      "status": 200
+    },
+    {
+      "at": "2026-12-01T18:49:04.018Z",
+      "method": "GET",
+      "path": "/api/v1/recommendations",
+      "status": 200
+    },
+    {
+      "at": "2026-12-01T18:49:04.019Z",
+      "method": "GET",
+      "path": "/api/v1/runs",
+      "status": 200
+    },
+    {
+      "at": "2026-12-01T18:49:04.441Z",
+      "method": "GET",
+      "path": "/api/v1/nodes",
+      "status": 200
+    },
+    {
+      "at": "2026-12-01T18:49:04.441Z",
+      "method": "GET",
+      "path": "/api/v1/nodes/latest-results",
+      "status": 200
+    },
+    {
+      "at": "2026-12-01T18:49:04.442Z",
+      "method": "GET",
+      "path": "/api/v1/recommendations",
+      "status": 200
+    },
+    {
+      "at": "2026-12-01T18:49:04.443Z",
+      "method": "GET",
+      "path": "/api/v1/runs",
+      "status": 200
+    },
+    {
+      "at": "2026-12-01T18:49:04.447Z",
+      "method": "GET",
+      "path": "/api/v1/subscriptions",
+      "status": 200
+    },
+    {
+      "at": "2026-12-01T18:49:04.771Z",
+      "method": "GET",
+      "path": "/api/v1/nodes/qa-node-hk/exit-history",
+      "status": 200
+    },
+    {
+      "at": "2026-12-01T18:49:04.772Z",
+      "method": "GET",
+      "path": "/api/v1/nodes/qa-node-hk",
+      "status": 200
+    },
+    {
+      "at": "2026-12-01T18:49:05.213Z",
+      "method": "GET",
+      "path": "/api/v1/runs",
+      "status": 200
+    },
+    {
+      "at": "2026-12-01T18:49:05.214Z",
+      "method": "GET",
+      "path": "/api/v1/distribution",
+      "status": 200
+    },
+    {
+      "at": "2026-12-01T18:49:05.913Z",
+      "method": "GET",
+      "path": "/api/v1/subscriptions",
+      "status": 200
+    },
+    {
+      "at": "2026-12-01T18:49:05.916Z",
+      "method": "GET",
+      "path": "/api/v1/settings",
+      "status": 200
+    },
+    {
+      "at": "2026-12-01T18:49:06.094Z",
+      "method": "GET",
+      "path": "/api/v1/subscriptions",
+      "status": 200
+    },
+    {
+      "at": "2026-12-01T18:49:06.098Z",
+      "method": "GET",
+      "path": "/api/v1/schedules",
+      "status": 200
+    },
+    {
+      "at": "2026-12-01T18:49:08.566Z",
+      "method": "GET",
+      "path": "/api/v1/runs",
+      "status": 200
+    },
+    {
+      "at": "2026-12-01T18:49:08.567Z",
+      "method": "GET",
+      "path": "/api/v1/distribution",
+      "status": 200
+    }
+  ],
+  "stderr": "Debugger listening on ws://127.0.0.1:<ephemeral>/<redacted>\r\nFor help, see: https://nodejs.org/learn/getting-started/debugging\r\n\r\nDevTools listening on ws://127.0.0.1:<ephemeral>/<redacted>\r\nDebugger attached.\r\nDebugger ending on ws://127.0.0.1:<ephemeral>/<redacted>\r\nFor help, see: https://nodejs.org/learn/getting-started/debugging\r\n",
+  "finishedAt": "2026-12-01T18:49:08.730Z"
+}

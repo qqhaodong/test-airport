@@ -11,6 +11,8 @@
 package export
 
 import (
+	"crypto/rand"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"os"
@@ -619,16 +621,32 @@ func FileName(now time.Time) string {
 	return "ipcheck-" + now.Format("20060102-1504") + ".yaml"
 }
 
-// WriteFile 把配置写到 dir/name，权限 0600（目录 0700）。
+// WriteFile 把配置写到 dir/name，访问控制限于当前用户（目录：仅当前用户；文件：仅当前用户）。
 // 先写临时文件再 rename，避免半写文件被客户端读到。
 //
-// os.MkdirAll 对**已存在**的目录是 no-op：既有 0755 导出目录不会被收紧。
-// 因此这里显式 chmod(0700) 并 Stat 核验，核验不过直接报错而不是带着
-// 过宽的权限继续写（0700 是本包对外的硬承诺，不是首次创建时的巧合）。
-func WriteFile(dir, name, content string) (string, error) {
+// 权限策略由平台实现决定：
+//   - POSIX（macOS/Linux）：chmod 0700（目录）/ 0600（文件），Stat 核验 mode bits；
+//   - Windows：通过 NTFS ACL 设置「仅当前用户」私有 DACL，读回 ACL 核验，
+//     os.Chmod/Mode().Perm() 在 Windows 上不能反映 NTFS ACL，故不用来判断。
+//
+// os.MkdirAll 对已存在的目录是 no-op，因此这里在创建后明确收紧访问控制，
+// 核验不过直接报错而不是带着过宽权限继续写。
+func WriteFile(dir, name, content string) (finalPath string, err error) {
+	return writeFileWithPublisher(dir, name, content, atomicPublish)
+}
+
+// writeFileWithPublisher 是 WriteFile 的通用实现，允许注入自定义发布函数（用于测试）。
+// publisher(tempPath, finalPath) 负责原子发布；若目标已存在应失败。
+func writeFileWithPublisher(dir, name, content string, publisher func(tempPath, finalPath string) error) (finalPath string, err error) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return "", fmt.Errorf("创建导出目录失败: %w", err)
 	}
+
+	// 检查路径中的所有组件，拒绝符号链接或重解析点。
+	if err := checkNoReparsePoints(dir); err != nil {
+		return "", err
+	}
+
 	linkInfo, err := os.Lstat(dir)
 	if err != nil {
 		return "", fmt.Errorf("核验导出目录失败: %w", err)
@@ -636,33 +654,94 @@ func WriteFile(dir, name, content string) (string, error) {
 	if linkInfo.Mode()&os.ModeSymlink != 0 {
 		return "", fmt.Errorf("导出目录不能是符号链接: %s", dir)
 	}
-	if err := os.Chmod(dir, 0o700); err != nil {
-		return "", fmt.Errorf("收紧导出目录权限失败: %w", err)
+	// Windows: 拒绝 junction（os.ModeIrregular）。
+	if linkInfo.Mode()&os.ModeIrregular != 0 {
+		return "", fmt.Errorf("导出目录不能是 junction 或重解析点: %s", dir)
 	}
-	dirInfo, err := os.Stat(dir)
-	if err != nil {
-		return "", fmt.Errorf("核验导出目录失败: %w", err)
+	// 条件性收紧目录访问控制：仅在权限宽松时设置。
+	// 如果目录包含权限不安全的既有文件，报错而不是批量修改它们的 ACL。
+	if err := secureDirIfNeeded(dir); err != nil {
+		return "", err
 	}
-	if !dirInfo.IsDir() {
-		return "", fmt.Errorf("导出路径不是目录: %s", dir)
-	}
-	if dirInfo.Mode().Perm() != 0o700 {
-		return "", fmt.Errorf("导出目录权限应为 0700，实际 %o", dirInfo.Mode().Perm())
+	// 核验目录访问控制确实已经收紧。
+	if err := checkDirSecure(dir); err != nil {
+		return "", err
 	}
 	if strings.ContainsAny(name, `/\`) || strings.HasPrefix(name, ".") {
 		return "", fmt.Errorf("非法文件名 %q", name)
 	}
-	path := filepath.Join(dir, name)
+
+	// 生成唯一文件名：原名称（精确到分钟）+ 16 字符随机后缀。
+	uniqueName, err := makeUniqueFileName(name)
+	if err != nil {
+		return "", err
+	}
+	finalPath = filepath.Join(dir, uniqueName)
+
+	// 创建临时文件。
 	temp, err := os.CreateTemp(dir, ".export-*")
 	if err != nil {
 		return "", fmt.Errorf("创建临时导出文件失败: %w", err)
 	}
 	tempPath := temp.Name()
-	defer func() { _ = os.Remove(tempPath) }()
-	if err := temp.Chmod(0o600); err != nil {
-		_ = temp.Close()
-		return "", fmt.Errorf("设置导出文件权限失败: %w", err)
+
+	// 确保所有失败路径都清理临时文件。
+	cleanupDone := false
+	defer func() {
+		if !cleanupDone {
+			_ = temp.Close()
+			if removeErr := os.Remove(tempPath); removeErr != nil && !os.IsNotExist(removeErr) {
+				// 清理失败：追加到返回错误中。
+				if err != nil {
+					err = fmt.Errorf("%w（清理临时文件也失败: %v）", err, removeErr)
+				} else {
+					// 不应该到这里，但为安全起见。
+					err = fmt.Errorf("清理临时文件失败: %v", removeErr)
+				}
+			}
+		}
+	}()
+
+	// 安全关键：在写入敏感内容前先设置访问控制。
+	// 注意：必须先 Close() 句柄，然后按路径设置 ACL（文件所有者有权限），
+	// 避免句柄操作需要 WRITE_DAC 权限的问题。
+
+	// 保存文件身份信息（用于 TOCTOU 缓解）。
+	fileIDBefore, err := getFileIdentity(tempPath)
+	if err != nil {
+		return "", fmt.Errorf("读取临时文件身份失败: %w", err)
 	}
+
+	if err := temp.Close(); err != nil {
+		return "", fmt.Errorf("关闭临时文件句柄失败: %w", err)
+	}
+	if err := secureFile(tempPath); err != nil {
+		return "", fmt.Errorf("设置文件访问控制失败: %w", err)
+	}
+	// 核验访问控制确实已生效，失败则不写入敏感内容（防御性深度）。
+	if err := checkFileSecure(tempPath); err != nil {
+		return "", fmt.Errorf("临时文件访问控制核验失败，拒绝写入: %w", err)
+	}
+
+	// 重新打开文件写入内容（此时文件已受保护）。
+	// 使用 O_WRONLY|O_TRUNC 而非 O_RDWR，限制权限。
+	temp, err = os.OpenFile(tempPath, os.O_WRONLY|os.O_TRUNC, 0o600)
+	if err != nil {
+		return "", fmt.Errorf("重新打开临时文件失败: %w", err)
+	}
+
+	// TOCTOU 缓解：验证文件身份未变（相同 inode/file ID）。
+	fileIDAfter, err := getFileIdentityByHandle(temp)
+	if err != nil {
+		_ = temp.Close()
+		return "", fmt.Errorf("验证临时文件身份失败: %w", err)
+	}
+	if fileIDBefore != fileIDAfter {
+		_ = temp.Close()
+		return "", fmt.Errorf("临时文件在权限设置期间被替换（TOCTOU 攻击）")
+	}
+
+	// 写入内容（文件已受保护且身份已验证）。
 	if _, err := temp.WriteString(content); err != nil {
 		_ = temp.Close()
 		return "", fmt.Errorf("写入导出文件失败: %w", err)
@@ -674,10 +753,80 @@ func WriteFile(dir, name, content string) (string, error) {
 	if err := temp.Close(); err != nil {
 		return "", fmt.Errorf("关闭导出文件失败: %w", err)
 	}
-	if err := os.Rename(tempPath, path); err != nil {
-		return "", fmt.Errorf("落盘导出文件失败: %w", err)
+
+	// 原子 no-clobber 发布：使用提供的发布函数。
+	// 若目标已存在（包括占位被替换的情况），publisher 失败。
+	if err := publisher(tempPath, finalPath); err != nil {
+		return "", fmt.Errorf("原子发布失败: %w", err)
 	}
-	return path, nil
+
+	// 发布成功：立即禁用延迟清理（tempPath 已不存在或已移动）。
+	cleanupDone = true
+
+	return finalPath, nil
+}
+
+// makeUniqueFileName 在原名称基础上添加 16 字符随机后缀，确保唯一性。
+// 使用 8 字节随机数（16 字符十六进制），碰撞概率约 1/2^64（实际不可能）。
+// 输入: "ipcheck-export-2026-12-02-0251.yaml"
+// 输出: "ipcheck-export-2026-12-02-0251-a3f9d2e4b1c8f7a9.yaml"
+func makeUniqueFileName(baseName string) (string, error) {
+	ext := filepath.Ext(baseName)
+	nameWithoutExt := strings.TrimSuffix(baseName, ext)
+
+	var randomBytes [8]byte
+	if _, err := rand.Read(randomBytes[:]); err != nil {
+		return "", fmt.Errorf("生成随机文件名失败: %w", err)
+	}
+	suffix := hex.EncodeToString(randomBytes[:])
+
+	return nameWithoutExt + "-" + suffix + ext, nil
+}
+
+// checkNoReparsePoints 检查路径中所有组件，拒绝符号链接或重解析点。
+// 在 Windows 上检测 junction（ModeIrregular），在所有平台检测符号链接（ModeSymlink）。
+func checkNoReparsePoints(path string) error {
+	// 转换为绝对路径（统一处理）。
+	absPath, err := filepath.Abs(path)
+	if err != nil {
+		return fmt.Errorf("转换为绝对路径失败: %w", err)
+	}
+
+	// 从目标路径向上检查，直到根目录或卷标。
+	current := absPath
+	for {
+		parent := filepath.Dir(current)
+		// 已到根目录或卷标（parent == current，如 "D:\" 或 "/"），停止。
+		if parent == current {
+			break
+		}
+
+		info, err := os.Lstat(current)
+		if err != nil {
+			if os.IsNotExist(err) {
+				// 组件不存在，继续检查父级。
+				current = parent
+				continue
+			}
+			return fmt.Errorf("检查路径组件 %s 失败: %w", current, err)
+		}
+
+		// 检查符号链接。
+		if info.Mode()&os.ModeSymlink != 0 {
+			return fmt.Errorf("路径 %s 包含符号链接: %s", absPath, current)
+		}
+
+		// 检查 junction 或其他重解析点（Windows）。
+		// 注意：不检查根目录本身，因为驱动器卷标可能有 ModeIrregular。
+		if info.Mode()&os.ModeIrregular != 0 {
+			return fmt.Errorf("路径 %s 包含 junction 或重解析点: %s", absPath, current)
+		}
+
+		// 移动到父目录。
+		current = parent
+	}
+
+	return nil
 }
 
 // CredentialMode 返回凭据口径的枚举值（记录与界面共用）。

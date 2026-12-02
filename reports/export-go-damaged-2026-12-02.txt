@@ -1,0 +1,207 @@
+package export
+
+import (
+	"crypto/rand"
+	"encoding/hex"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+)
+
+// WriteFile 以私有权限将内容写入指定目录，返回绝对路径。
+//
+// 安全保障：
+//  1. 目录及其祖先不能是符号链接或重解析点；
+//  2. 目录权限收紧为仅当前用户访问（POSIX 0700 / Windows owner-only ACL）；
+//  3. 文件在首字节写入前已设置私有权限（POSIX 0600 / Windows owner-only ACL）；
+//  4. 使用文件句柄而非路径操作，确保从设置权限到写入内容操作同一对象；
+//  5. 文件名包含时间戳和随机后缀，避免分钟级同名覆盖；
+//  6. 任何步骤失败都清理临时文件并返回错误，不遗留半成品。
+//
+// 既有目录兼容性：
+//  - 首次写入时收紧目录权限（secureDir），既有文件不受影响；
+//  - 目录已是私有权限时，secureDir 为空操作；
+//  - Windows 上避免使用 PROTECTED_DACL_SECURITY_INFORMATION 影响既有文件。
+func WriteFile(dir, name, content string) (string, error) {
+	// 检查目录及其祖先路径不包含重解析点。
+	if err := checkNoReparsePoints(dir); err != nil {
+		return "", err
+	}
+
+	// 创建目录（如果不存在）。
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return "", fmt.Errorf("创建导出目录失败: %w", err)
+	}
+
+	// 检查目录本身不是符号链接。
+	linkInfo, err := os.Lstat(dir)
+	if err != nil {
+		return "", fmt.Errorf("核验导出目录失败: %w", err)
+	}
+	if linkInfo.Mode()&os.ModeSymlink != 0 {
+		return "", fmt.Errorf("导出目录不能是符号链接: %s", dir)
+	}
+
+	// 收紧目录权限（首次写入时，或目录权限宽松时）。
+	// 注意：在 Windows 上避免影响既有文件的 DACL。
+	if err := secureDirIfNeeded(dir); err != nil {
+		return "", err
+	}
+
+	// 核验目录权限已收紧。
+	if err := checkDirSecure(dir); err != nil {
+		return "", err
+	}
+
+	// 验证文件名安全。
+	if strings.ContainsAny(name, `/\`) || strings.HasPrefix(name, ".") {
+		return "", fmt.Errorf("非法文件名 %q", name)
+	}
+
+	// 生成唯一文件名：原名称（精确到分钟）+ 随机后缀，避免同一分钟内覆盖。
+	uniqueName, err := makeUniqueName(name)
+	if err != nil {
+		return "", err
+	}
+	finalPath := filepath.Join(dir, uniqueName)
+
+	// 检查目标路径不存在，避免覆盖既有文件。
+	if _, err := os.Lstat(finalPath); err == nil {
+		return "", fmt.Errorf("目标文件已存在（极低概率的随机冲突）: %s", finalPath)
+	} else if !os.IsNotExist(err) {
+		return "", fmt.Errorf("检查目标文件失败: %w", err)
+	}
+
+	// 创建临时文件。
+	temp, err := os.CreateTemp(dir, ".export-*")
+	if err != nil {
+		return "", fmt.Errorf("创建临时导出文件失败: %w", err)
+	}
+	tempPath := temp.Name()
+
+	// 确保所有失败路径都清理临时文件。
+	cleanupDone := false
+	defer func() {
+		if !cleanupDone {
+			_ = temp.Close()
+			if removeErr := os.Remove(tempPath); removeErr != nil && !os.IsNotExist(removeErr) {
+				// 清理失败是严重问题：可能遗留含凭据的临时文件。
+				// 但我们已经在返回错误，这里只能记录（调用方需要日志系统）。
+			}
+		}
+	}()
+
+	// 在写入内容前先设置文件权限（使用文件句柄，确保操作同一对象）。
+	if err := secureFileByHandle(temp); err != nil {
+		return "", fmt.Errorf("设置文件访问控制失败: %w", err)
+	}
+
+	// 核验文件权限已生效。
+	if err := checkFileSecureByHandle(temp); err != nil {
+		return "", fmt.Errorf("文件访问控制核验失败，拒绝写入: %w", err)
+	}
+
+	// 写入内容（文件已受保护）。
+	if _, err := temp.WriteString(content); err != nil {
+		return "", fmt.Errorf("写入导出文件失败: %w", err)
+	}
+
+	// 同步到磁盘。
+	if err := temp.Sync(); err != nil {
+		return "", fmt.Errorf("同步导出文件失败: %w", err)
+	}
+
+	// 关闭文件。
+	if err := temp.Close(); err != nil {
+		return "", fmt.Errorf("关闭导出文件失败: %w", err)
+	}
+
+	// 原子化移动到最终路径（此时临时文件已关闭且持久化）。
+	if err := os.Rename(tempPath, finalPath); err != nil {
+		return "", fmt.Errorf("落盘导出文件失败: %w", err)
+	}
+
+	// 标记清理已完成（临时文件已成功移动到最终路径）。
+	cleanupDone = true
+
+	// 最终核验：确保落盘的文件权限正确（防御性深度）。
+	if err := checkFileSecure(finalPath); err != nil {
+		// 文件已落盘但权限异常，删除并返回错误。
+		_ = os.Remove(finalPath)
+		return "", fmt.Errorf("落盘文件权限核验失败: %w", err)
+	}
+
+	return finalPath, nil
+}
+
+// makeUniqueName 在原名称基础上添加随机后缀，确保唯一性。
+// 输入: "ipcheck-export-2026-12-02-0251.yaml"
+// 输出: "ipcheck-export-2026-12-02-0251-a3f9d2.yaml"
+func makeUniqueName(baseName string) (string, error) {
+	ext := filepath.Ext(baseName)
+	nameWithoutExt := strings.TrimSuffix(baseName, ext)
+
+	var randomBytes [3]byte
+	if _, err := rand.Read(randomBytes[:]); err != nil {
+		return "", fmt.Errorf("生成随机文件名失败: %w", err)
+	}
+	suffix := hex.EncodeToString(randomBytes[:])
+
+	return nameWithoutExt + "-" + suffix + ext, nil
+}
+
+// checkNoReparsePoints 检查目录路径及其所有祖先不包含符号链接或重解析点。
+// 在 Windows 上，reparse point 包括 junction、符号链接等，可能绕过权限检查。
+func checkNoReparsePoints(dir string) error {
+	absDir, err := filepath.Abs(dir)
+	if err != nil {
+		return fmt.Errorf("获取绝对路径失败: %w", err)
+	}
+
+	// 检查从根到目标目录的每一级路径。
+	current := absDir
+	for {
+		info, err := os.Lstat(current)
+		if err != nil {
+			if os.IsNotExist(err) {
+				// 路径不存在是正常的（即将创建），继续检查父目录。
+				parent := filepath.Dir(current)
+				if parent == current {
+					// 已到根目录。
+					break
+				}
+				current = parent
+				continue
+			}
+			return fmt.Errorf("检查路径 %s 失败: %w", current, err)
+		}
+
+		// 检查是否为符号链接或重解析点。
+		if info.Mode()&os.ModeSymlink != 0 {
+			return fmt.Errorf("路径 %s 是符号链接，不允许", current)
+		}
+		// 在 Windows 上，ModeIrregular 标识重解析点（junction 等）。
+		if info.Mode()&os.ModeIrregular != 0 {
+			return fmt.Errorf("路径 %s 是重解析点（junction 等），不允许", current)
+		}
+
+		// 移动到父目录。
+		parent := filepath.Dir(current)
+		if parent == current {
+			// 已到根目录。
+			break
+		}
+		current = parent
+	}
+
+	return nil
+}
+
+// CredentialMode 返回凭据口径的枚举值（记录与界面共用）。
+func CredentialMode(placeholder bool) string {
+	if placeholder {
+		return "placeholder"
+	}
+	return "real"
+}

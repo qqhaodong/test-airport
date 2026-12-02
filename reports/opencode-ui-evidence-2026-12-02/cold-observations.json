@@ -1,0 +1,67 @@
+{
+  "method": "Electron app:// with sandbox defaults; synthetic loopback fixture; CDP real input; DOM read-only during formal checks",
+  "mode": "seeded and preconfigured guide state for independent page checks",
+  "startedAt": "2026-12-01T18:50:24.795Z",
+  "profile": "ipcheck-ui-profile-2WkgPt",
+  "files": {
+    "desktop/dist/main/index.cjs": "7ced9ffa94cd96327432fa811c98a226cbcf5287c82111e9a3ce158b65402cca",
+    "desktop/dist/preload/index.cjs": "1d24e517faff4b5fa6eece65568487f2b20471a4291324abd0782e6b78786539",
+    "frontend/dist/index.html": "08ea5dac21e3663eee868dcb2ecd7d3cf3dd2c57f7b8b024ecc16cd186f0e6c1",
+    "frontend/dist/assets/index-BkqBHHOz.js": "b15c9c260e5c6d0142581e8063f642b7e373fb4ac606bb8b32b3289725a04e19",
+    "frontend/dist/assets/index-C3_F-3Ce.css": "1809fbfafa5ac8b7678283afbc34699c5dda9d99e9c63f9ae90a85481d5f858c"
+  },
+  "notes": {
+    "nativeDefault": {
+      "bounds": {
+        "x": 512,
+        "y": 47,
+        "width": 1280,
+        "height": 800
+      },
+      "content": {
+        "x": 520,
+        "y": 104,
+        "width": 1264,
+        "height": 735
+      },
+      "minimum": [
+        1024,
+        680
+      ],
+      "platform": "win32",
+      "electron": "45.2.2",
+      "sandboxDefault": true,
+      "scaleFactor": 1,
+      "workArea": {
+        "width": 2304,
+        "height": 894
+      }
+    },
+    "quitRequest": "Cannot find context with specified id",
+    "exit": {
+      "code": 1,
+      "signal": null
+    }
+  },
+  "shots": {},
+  "checks": [],
+  "errors": [
+    {
+      "stage": "setup",
+      "source": "harness",
+      "message": "CDP timeout: Runtime.evaluate"
+    }
+  ],
+  "outboundBlocked": [],
+  "launchFlags": [
+    "--inspect=127.0.0.1:<ephemeral>",
+    "--remote-debugging-address=127.0.0.1",
+    "--remote-debugging-port=0",
+    "--disable-background-networking",
+    "--no-proxy-server",
+    "."
+  ],
+  "trace": [],
+  "stderr": "Debugger listening on ws://127.0.0.1:<ephemeral>/<redacted>\r\nFor help, see: https://nodejs.org/learn/getting-started/debugging\r\n\r\nDevTools listening on ws://127.0.0.1:<ephemeral>/<redacted>\r\nDebugger attached.\r\nbootstrap failed [Error: ERR_ABORTED (-3) loading 'app://ipcheck/'] {\n  errno: -3,\n  code: 'ERR_ABORTED',\n  url: 'app://ipcheck/'\n}\nWaiting for the debugger to disconnect...\r\n",
+  "finishedAt": "2026-12-01T18:50:34.434Z"
+}

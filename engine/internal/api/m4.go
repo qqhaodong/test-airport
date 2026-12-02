@@ -156,7 +156,12 @@ func (s *Server) handleRecommendations(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		// 重启回退：内存无终态任务时，取落库里最近一条 done（历史报告/导出候选
 		// 在重启后必须仍然可用，与 ?runId= 的直查回退同口径）。
-		for _, persisted := range s.persistedJobs(r.Context()) {
+		persistedJobs, persistErr := s.persistedJobs(r.Context())
+		if persistErr != nil {
+			s.writeError(w, http.StatusInternalServerError, "HISTORY_UNAVAILABLE", "检查历史读取失败，请重试", nil)
+			return
+		}
+		for _, persisted := range persistedJobs {
 			if persisted.Status == check.StatusDone {
 				s.writeJSON(w, http.StatusOK, s.recommendationReport(r.Context(), persisted))
 				return
@@ -321,12 +326,14 @@ func (s *Server) handleCreateExport(w http.ResponseWriter, r *http.Request) {
 		s.writeError(w, http.StatusInternalServerError, "WRITE_FAILED", err.Error(), nil)
 		return
 	}
+	// WriteFile 返回的 path 包含随机后缀，提取实际文件名用于历史记录。
+	actualFileName := filepath.Base(path)
 	record, err := s.store.CreateExportRecord(r.Context(), store.ExportRecord{
 		CreatedAt:       now,
 		Template:        string(built.template),
 		NodeCount:       len(draft.NodeIDs),
 		CredentialMode:  export.CredentialMode(draft.usePlaceholder()),
-		FileName:        fileName,
+		FileName:        actualFileName,
 		ValidatedAt:     now,
 		NodeIDs:         draft.NodeIDs,
 		MixedPort:       draft.MixedPort,
@@ -334,6 +341,12 @@ func (s *Server) handleCreateExport(w http.ResponseWriter, r *http.Request) {
 		ResolvedNodeIDs: built.nodeIDs,
 	})
 	if err != nil {
+		// 历史入库失败：删除已写入的文件，避免遗留含凭据的文件且无记录追踪。
+		if removeErr := os.Remove(path); removeErr != nil && !os.IsNotExist(removeErr) {
+			s.writeError(w, http.StatusInternalServerError, "STORE_ERROR",
+				fmt.Sprintf("写入导出记录失败: %v（清理导出文件也失败: %v）", err, removeErr), nil)
+			return
+		}
 		s.writeError(w, http.StatusInternalServerError, "STORE_ERROR", "写入导出记录失败", nil)
 		return
 	}
@@ -344,7 +357,7 @@ func (s *Server) handleCreateExport(w http.ResponseWriter, r *http.Request) {
 		s.revokeDistributionGrant()
 	}
 	s.writeJSON(w, http.StatusCreated, map[string]any{
-		"record": record, "content": built.content, "fileName": fileName, "path": path,
+		"record": record, "content": built.content, "fileName": actualFileName, "path": path,
 	})
 }
 
@@ -385,6 +398,8 @@ func (s *Server) handleSaveExport(w http.ResponseWriter, r *http.Request) {
 		s.writeError(w, http.StatusInternalServerError, "WRITE_FAILED", err.Error(), nil)
 		return
 	}
+	// WriteFile 返回的 path 包含随机后缀，提取实际文件名。
+	actualFileName := filepath.Base(path)
 	// 落盘后重新 Stat 核验并回传实际权限，让「仅下载预览」也能被行为测试与
 	// 真实引擎证据直接断言，而不是只靠代码约定。
 	fileMode, dirMode, err := verifyExportModes(path)
@@ -393,29 +408,17 @@ func (s *Server) handleSaveExport(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.writeJSON(w, http.StatusCreated, map[string]any{
-		"path": path, "fileName": fileName, "content": built.content,
+		"path": path, "fileName": actualFileName, "content": built.content,
 		"credential": export.CredentialMode(draft.usePlaceholder()),
 		"fileMode": fileMode, "dirMode": dirMode,
 	})
 }
 
-// verifyExportModes 落盘后重新 Stat；权限不符直接报错，不放过过宽的文件/目录。
+// verifyExportModes 落盘后重新核验访问控制；权限不符直接报错，不放过过宽的文件/目录。
+// 实际核验委托给 export.VerifyModes，它在 POSIX 上比较 mode bits，
+// 在 Windows 上读回 NTFS ACL，返回平台语义串（"0600"/"0700" 或 "owner-only"）。
 func verifyExportModes(path string) (string, string, error) {
-	info, err := os.Stat(path)
-	if err != nil {
-		return "", "", fmt.Errorf("核验导出文件失败: %w", err)
-	}
-	if info.Mode().Perm() != 0o600 {
-		return "", "", fmt.Errorf("导出文件权限应为 0600，实际 %o", info.Mode().Perm())
-	}
-	dirInfo, err := os.Stat(filepath.Dir(path))
-	if err != nil {
-		return "", "", fmt.Errorf("核验导出目录失败: %w", err)
-	}
-	if dirInfo.Mode().Perm() != 0o700 {
-		return "", "", fmt.Errorf("导出目录权限应为 0700，实际 %o", dirInfo.Mode().Perm())
-	}
-	return "0600", "0700", nil
+	return export.VerifyModes(path)
 }
 
 // GET /api/v1/exports

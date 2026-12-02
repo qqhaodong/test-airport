@@ -374,6 +374,9 @@ function FirstRunGuideContent({ onFinish }: { onFinish: () => void }) {
   const cancelDescId = useId()
 
   const [step, setStep] = useState<GuideStep>(0)
+  /** 导入完成后进入范围确认屏，确认后才发起检查 */
+  const [showScopeConfirm, setShowScopeConfirm] = useState(false)
+  const [scopeNodeCount, setScopeNodeCount] = useState(0)
 
   /* ---- 第 1 步：导入（三种方式各自保留草稿） ---- */
   const [kind, setKind] = useState<SubscriptionKind>('url')
@@ -435,6 +438,9 @@ function FirstRunGuideContent({ onFinish }: { onFinish: () => void }) {
   const confirmRef = useRef<HTMLDivElement>(null)
   const keepCheckingRef = useRef<HTMLButtonElement>(null)
   const abortTriggerRef = useRef<HTMLButtonElement>(null)
+  const skipModalRef = useRef<HTMLDivElement>(null)
+  const skipEditButtonRef = useRef<HTMLButtonElement>(null)
+  const nextButtonRef = useRef<HTMLButtonElement>(null)
 
   /* ------------------------------------------------------------------ *
    * 焦点与键盘：打开/切换步骤后焦点到标题；Tab 在最内层对话框内回环；
@@ -461,8 +467,23 @@ function FirstRunGuideContent({ onFinish }: { onFinish: () => void }) {
   }, [cancelConfirmOpen])
 
   useEffect(() => {
+    if (!skipPromptOpen) return
+    // 等 Modal 挂载完成后再 focus；若 afterOpenChange 更早触发则由其负责
+    const id = setTimeout(() => {
+      skipEditButtonRef.current?.focus()
+    }, 0)
+    return () => clearTimeout(id)
+  }, [skipPromptOpen])
+
+  useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
+        // 部分导入失败弹窗优先
+        if (skipPromptOpen) {
+          event.preventDefault()
+          closeSkipPrompt()
+          return
+        }
         if (cancelConfirmOpen && phase !== 'aborting') {
           event.preventDefault()
           setCancelConfirmOpen(false)
@@ -471,7 +492,9 @@ function FirstRunGuideContent({ onFinish }: { onFinish: () => void }) {
         return
       }
       if (event.key !== 'Tab') return
-      const scope = (cancelConfirmOpen ? confirmRef.current : null) ?? dialogRef.current
+      // 部分导入失败弹窗有专门的 Tab 循环处理器（见下方 useEffect）
+      if (skipPromptOpen) return
+      const scope = cancelConfirmOpen ? confirmRef.current ?? dialogRef.current : dialogRef.current
       if (!scope) return
       const items = Array.from(scope.querySelectorAll<HTMLElement>(FOCUSABLE)).filter(
         (node) =>
@@ -500,7 +523,7 @@ function FirstRunGuideContent({ onFinish }: { onFinish: () => void }) {
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [cancelConfirmOpen, phase])
+  }, [cancelConfirmOpen, phase, skipPromptOpen])
 
   /* ------------------------------------------------------------------ *
    * 第 1 步：导入
@@ -776,20 +799,102 @@ function FirstRunGuideContent({ onFinish }: { onFinish: () => void }) {
   }
 
   const enterCheck = () => {
+    setShowScopeConfirm(false)
     setStep(1)
     void startCheck()
+  }
+
+  const confirmScope = () => {
+    // 防止重复点击
+    if (startingRef.current || importing) return
+    enterCheck()
+  }
+
+  const backToImportFromScope = () => {
+    setShowScopeConfirm(false)
+  }
+
+  const deferGuide = () => {
+    // 暂缓首检，记录为未完成状态，可从概览恢复
+    navigate('/overview')
+    // 不调用 onFinish，保持首检未完成状态
   }
 
   /**
    * 「下一步」：一批提交当前方式。没有新输入且本机已有节点时直接检查已有节点；
    * 有失败项就停在导入页（成功项已保留）；全部成功后先刷新节点目录再开始检查。
    */
-  /** 弹窗里选择「略过失败项」：失败项保留在列表里，用已导入的节点开始检查。 */
-  const skipFailedAndContinue = () => {
+  /** 弹窗里选择「略过失败项」：失败项保留在列表里,用已导入的节点开始检查。 */
+  const skipFailedAndContinue = async () => {
     if (importingRef.current) return
     setSkipPromptOpen(false)
-    enterCheck()
+    // 进入范围确认屏，不直接发起检查
+    try {
+      const nodeCount = await refreshNodeCatalog()
+      setScopeNodeCount(nodeCount)
+      setShowScopeConfirm(true)
+    } catch (error) {
+      setImportNotice(`读取节点目录失败：${errorBannerText(error)}`)
+    }
   }
+
+  const handleSkipModalAfterOpen = (open: boolean) => {
+    // 弹窗动画完成后把焦点放到「重新编辑」，避免停留在遮罩
+    if (open) skipEditButtonRef.current?.focus()
+  }
+
+  const closeSkipPrompt = () => {
+    setSkipPromptOpen(false)
+    // 弹窗卸载会重置焦点；等卸载完成后再回到「下一步」按钮
+    setTimeout(() => {
+      nextButtonRef.current?.focus()
+    }, 0)
+  }
+
+  // 焦点陷阱：skip prompt 弹窗打开时，在 document 级别拦截 Tab 键。
+  // 三个操作按钮按 DOM 顺序循环：重新编辑 -> 略过失败项 -> 关闭。
+  // 关闭按钮在 header 中、由 antd 渲染，每次按键时实时查询，不依赖
+  // afterOpenChange 的时机（jsdom / 快速操作下回调可能延迟）。
+  useEffect(() => {
+    if (!skipPromptOpen) return
+
+    const cycleInModal = (): HTMLElement[] => {
+      const editButton = skipEditButtonRef.current
+      const skipButton = skipModalRef.current?.querySelector(
+        'button.ant-btn-primary',
+      ) as HTMLButtonElement | null
+      const closeButton = document.querySelector<HTMLElement>('.ant-modal-close')
+      const cycle: HTMLElement[] = []
+      if (editButton) cycle.push(editButton)
+      if (skipButton) cycle.push(skipButton)
+      if (closeButton) cycle.push(closeButton)
+      return cycle
+    }
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Tab') return
+
+      const cycle = cycleInModal()
+      if (cycle.length === 0) return
+
+      const active = document.activeElement instanceof HTMLElement ? document.activeElement : null
+      // 焦点不在循环内时拉回第一个操作，保证弹窗内 Tab 不逃逸
+      const currentIndex = active ? cycle.indexOf(active) : -1
+      event.preventDefault()
+      const nextIndex =
+        currentIndex === -1
+          ? 0
+          : event.shiftKey
+            ? (currentIndex - 1 + cycle.length) % cycle.length
+            : (currentIndex + 1) % cycle.length
+      cycle[nextIndex]?.focus()
+    }
+
+    document.addEventListener('keydown', handleKeyDown, { capture: true })
+    return () => {
+      document.removeEventListener('keydown', handleKeyDown, { capture: true })
+    }
+  }, [skipPromptOpen])
 
   const handleNext = async () => {
     if (importingRef.current) return
@@ -823,6 +928,7 @@ function FirstRunGuideContent({ onFinish }: { onFinish: () => void }) {
 
     const batch = currentItems.filter(isSubmittable)
     lockImport()
+    let pendingScopeNodeCount = 0
     try {
       if (batch.length > 0) {
         const result = await runBatchWithProgress(batch)
@@ -847,11 +953,17 @@ function FirstRunGuideContent({ onFinish }: { onFinish: () => void }) {
         )
         return
       }
-      enterCheck()
+      // 记录节点数，在 finally 解锁后再显示范围确认屏，确保 importing=false 时按钮可用
+      pendingScopeNodeCount = nodeCount
     } catch (error) {
       setImportNotice(`读取节点目录失败：${errorBannerText(error)}`)
     } finally {
       unlockImport()
+    }
+    // 在 importing=false 之后才显示范围确认屏，避免「开始体检」被 disabled 拦截
+    if (pendingScopeNodeCount > 0) {
+      setScopeNodeCount(pendingScopeNodeCount)
+      setShowScopeConfirm(true)
     }
   }
 
@@ -1230,15 +1342,21 @@ function FirstRunGuideContent({ onFinish }: { onFinish: () => void }) {
         title="部分订阅没有导入成功"
         centered
         maskClosable={false}
-        onCancel={() => setSkipPromptOpen(false)}
-        footer={[
-          <Button key="edit" onClick={() => setSkipPromptOpen(false)} autoInsertSpace={false}>
-            重新编辑
-          </Button>,
-          <Button key="skip" type="primary" onClick={skipFailedAndContinue} autoInsertSpace={false}>
-            略过失败项，继续检查
-          </Button>,
-        ]}
+        closeIcon={<IconClose size={16} aria-hidden="true" />}
+        closable={{ 'aria-label': '关闭' }}
+        onCancel={closeSkipPrompt}
+        afterOpenChange={handleSkipModalAfterOpen}
+        getContainer={() => dialogRef.current ?? document.body}
+        footer={
+          <div ref={skipModalRef}>
+            <Button key="edit" ref={skipEditButtonRef} onClick={closeSkipPrompt} autoInsertSpace={false}>
+              重新编辑
+            </Button>
+            <Button key="skip" type="primary" onClick={skipFailedAndContinue} autoInsertSpace={false}>
+              略过失败项，继续检查
+            </Button>
+          </div>
+        }
       >
         <p data-testid="guide-skip-prompt">{failureSummary}</p>
         <p>可以回去修改失败的链接，或略过它们，用已经导入的节点进入下一环节。</p>
@@ -1261,6 +1379,40 @@ function FirstRunGuideContent({ onFinish }: { onFinish: () => void }) {
           <span>{quitError}</span>
         </div>
       )}
+    </div>
+  )
+
+  const scopeConfirmBody = (
+    <div className="app-guide-scope" data-testid="guide-scope-confirm">
+      {engineNotice}
+      <div className="app-guide-scope-info">
+        <p className="app-guide-scope-info__title">即将开始检查</p>
+        <dl className="app-guide-scope-details">
+          <div>
+            <dt>检查范围</dt>
+            <dd>全部可用节点</dd>
+          </div>
+          <div>
+            <dt>节点数量</dt>
+            <dd>{scopeNodeCount} 个</dd>
+          </div>
+          <div>
+            <dt>检查项目</dt>
+            <dd>AI 服务、流媒体、纯净度</dd>
+          </div>
+          <div>
+            <dt>下载测速</dt>
+            <dd>关闭</dd>
+          </div>
+          <div>
+            <dt>运行模式</dt>
+            <dd>增量模式</dd>
+          </div>
+        </dl>
+        <p className="app-guide-hint">
+          下载测速已关闭，但检测仍会产生少量网络请求（连接性探测、AI服务访问等），实际耗时取决于节点数量和网络状况。进入系统后可在「检查任务」页自定义检查配置。
+        </p>
+      </div>
     </div>
   )
 
@@ -1395,22 +1547,50 @@ function FirstRunGuideContent({ onFinish }: { onFinish: () => void }) {
 
   let footer: ReactNode
   if (step === 0) {
-    footer = (
-      <>
-        <Button size="large" onClick={() => void quitApp()} loading={quitting} disabled={importing}>
-          关闭窗口
-        </Button>
-        <Button
-          size="large"
-          type="primary"
-          onClick={() => void handleNext()}
-          loading={importing}
-          disabled={readingFiles > 0}
-        >
-          下一步
-        </Button>
-      </>
-    )
+    if (showScopeConfirm) {
+      // 范围确认屏的按钮：可以暂缓或继续
+      footer = (
+        <>
+          <Button size="large" onClick={deferGuide} disabled={importing || startingRef.current} autoInsertSpace={false}>
+            暂缓，稍后再说
+          </Button>
+          <Button size="large" onClick={backToImportFromScope} disabled={importing || startingRef.current} autoInsertSpace={false}>
+            返回
+          </Button>
+          <Button
+            size="large"
+            type="primary"
+            onClick={confirmScope}
+            disabled={importing || startingRef.current}
+            loading={startingRef.current}
+            autoInsertSpace={false}
+          >
+            开始体检
+          </Button>
+        </>
+      )
+    } else {
+      footer = (
+        <>
+          <Button size="large" onClick={() => void quitApp()} loading={quitting} disabled={importing} autoInsertSpace={false}>
+            关闭窗口
+          </Button>
+          <Button size="large" onClick={deferGuide} disabled={importing} autoInsertSpace={false}>
+            暂缓，稍后再说
+          </Button>
+          <Button
+            ref={nextButtonRef}
+            size="large"
+            type="primary"
+            onClick={() => void handleNext()}
+            loading={importing}
+            disabled={readingFiles > 0}
+          >
+            下一步
+          </Button>
+        </>
+      )
+    }
   } else if (step === 1 && running) {
     footer = (
       <Button
@@ -1504,7 +1684,13 @@ function FirstRunGuideContent({ onFinish }: { onFinish: () => void }) {
             </div>
           </header>
           <div className="app-guide__body">
-            {step === 0 ? importBody : step === 1 ? checkBody : systemBody}
+            {step === 0 && showScopeConfirm
+              ? scopeConfirmBody
+              : step === 0
+                ? importBody
+                : step === 1
+                  ? checkBody
+                  : systemBody}
           </div>
           <footer className="app-guide__footer">{footer}</footer>
         </section>

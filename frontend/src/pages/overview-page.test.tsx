@@ -1472,14 +1472,17 @@ describe('首检引导与概览入口条（全窗引导改版）', () => {
     ]
   }
 
-  it('首次启动自动打开全窗引导：没有关闭 / 跳过入口，Esc 不关闭，状态保持未完成', async () => {
+  it('首次启动自动打开全窗引导：有暂缓和关闭窗口入口，Esc 不关闭，状态保持未完成', async () => {
     clearGuideState() // 默认 userData：无引导记录 → unfinished，唯一自动弹出态
     mockApi(guideClosedRoutes(), m4Meta({ counts: { subscriptions: 1, nodes: 3, runs: 0 } }))
     installBridge()
     renderRoute('/overview')
 
     const guide = await screen.findByTestId('first-run-guide')
-    expect(within(guide).queryByRole('button', { name: /关闭首检引导|稍后再说|跳过/ })).toBeNull()
+    // 有暂缓和关闭窗口按钮，但没有直接跳过
+    expect(within(guide).getByRole('button', { name: /暂缓/ })).toBeTruthy()
+    expect(within(guide).getByRole('button', { name: /关闭窗口/ })).toBeTruthy()
+    expect(within(guide).queryByRole('button', { name: /跳过/ })).toBeNull()
     fireEvent.keyDown(window, { key: 'Escape' })
     expect(screen.getByTestId('first-run-guide')).toBeTruthy()
     // 入口条在背景里（inert），引导关不掉就点不到

@@ -730,6 +730,7 @@ func (s *Server) aiAvailability(ctx context.Context, candidates []string) ([]str
 
 // aiScopeJobs 合并内存任务与落库历史，按创建时间倒序（最新在前）。
 // 只排序不裁剪：调用方自己决定要回看到哪一条。
+// 读库失败时返回空列表，调用方应检查是否需要报错。
 func (s *Server) aiScopeJobs(ctx context.Context) []check.Job {
 	jobs := make([]check.Job, 0, 32)
 	if s.runs != nil {
@@ -739,7 +740,13 @@ func (s *Server) aiScopeJobs(ctx context.Context) []check.Job {
 	for _, job := range jobs {
 		known[job.ID] = true
 	}
-	for _, job := range s.persistedJobs(ctx) {
+	persistedJobs, persistErr := s.persistedJobs(ctx)
+	if persistErr != nil {
+		// 读库失败，返回内存中的任务（不能冒充有历史）。
+		// 调用方若需明确报错应在上层处理。
+		return jobs
+	}
+	for _, job := range persistedJobs {
 		if !known[job.ID] {
 			jobs = append(jobs, job)
 			known[job.ID] = true
@@ -856,9 +863,11 @@ func (s *Server) handleSaveBackup(w http.ResponseWriter, r *http.Request) {
 		s.writeError(w, http.StatusInternalServerError, "BACKUP_WRITE_FAILED", err.Error(), nil)
 		return
 	}
+	// WriteFile 返回的 savedPath 包含随机后缀，提取实际文件名。
+	actualFileName := filepath.Base(savedPath)
 	s.writeJSON(w, http.StatusCreated, map[string]any{
 		"path":      savedPath,
-		"fileName":  name,
+		"fileName":  actualFileName,
 		"dir":       dir,
 		"bytes":     len(body) + 1,
 		"createdAt": now,

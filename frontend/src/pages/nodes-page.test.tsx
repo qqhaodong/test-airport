@@ -1160,7 +1160,7 @@ describe('节点表列轨与窄窗口策略不变式', () => {
 
   it('10 列轨道一次定义，节点列最小 190px，AI 列 128px 放下三枚徽标，操作列 104px', () => {
     expect(css).toContain(
-      '--app-table-cols: 32px minmax(190px, 1.6fr) 56px minmax(104px, 1fr) 68px 128px 92px 76px 76px 104px;',
+      '--app-table-cols: 32px minmax(190px, 1.6fr) 76px minmax(104px, 1fr) 68px 128px 92px 76px 76px 104px;',
     )
     expect(css).toMatch(/--app-table-min: \d+px;/)
   })

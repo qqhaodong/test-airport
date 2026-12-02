@@ -514,7 +514,13 @@ func (s *Server) handleMeta(w http.ResponseWriter, r *http.Request) {
 			seen[job.ID] = true
 		}
 		total := len(seen)
-		for _, job := range s.persistedJobs(r.Context()) {
+		persistedJobs, persistErr := s.persistedJobs(r.Context())
+		if persistErr != nil {
+			// 历史读取失败，健康检查不能冒充「全在内存」。
+			s.writeError(w, http.StatusInternalServerError, "HISTORY_UNAVAILABLE", "检查历史读取失败", nil)
+			return
+		}
+		for _, job := range persistedJobs {
 			if !seen[job.ID] {
 				seen[job.ID] = true
 				total++

@@ -77,7 +77,7 @@ execFileSync(
     env: {
       ...process.env,
       CGO_ENABLED: '0',
-      GOOS: goos,
+      GOOS: goos === 'win32' ? 'windows' : goos,
       GOARCH: goarch,
     },
   },
@@ -85,5 +85,5 @@ execFileSync(
 
 const crossHint = goos === process.platform && goarch === toGoArch(process.arch) ? '' : '（交叉编译）'
 console.log(
-  `engine 已构建：${path.relative(root, binary)}（GOOS=${goos} GOARCH=${goarch} v${version}）${crossHint}`,
+  `engine 已构建：${path.relative(root, binary)}（GOOS=${goos === 'win32' ? 'windows' : goos} GOARCH=${goarch} v${version}）${crossHint}`,
 )

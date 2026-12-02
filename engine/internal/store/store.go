@@ -13,6 +13,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"net/url"
 	"os"
 	"path/filepath"
 	"sort"
@@ -27,6 +28,24 @@ import (
 
 // ErrNotFound 表示目标记录不存在。
 var ErrNotFound = errors.New("store: not found")
+
+// isSanitizedPlaceholder 检测 URL 中任何查询参数值在 URL 解码后是否恰好为 ***。
+// 不检测子串（如 prefix***suffix 是合法令牌）、不检测 Base64 形式（如 Kioq）。
+func isSanitizedPlaceholder(urlStr string) bool {
+	u, err := url.Parse(urlStr)
+	if err != nil {
+		// 解析失败当作合法 URL，由后端其他校验处理
+		return false
+	}
+	for _, values := range u.Query() {
+		for _, value := range values {
+			if value == "***" {
+				return true
+			}
+		}
+	}
+	return false
+}
 
 // Subscription 是订阅的对外表示（不含任何凭据）。
 type Subscription struct {
@@ -580,18 +599,41 @@ func (s *Store) UpdateSubscription(ctx context.Context, id string, name *string,
 	return s.GetSubscription(ctx, id)
 }
 
-// DeleteSubscription 删除订阅及其节点（外键级联）。
+// DeleteSubscription 删除订阅及其节点（外键级联）和关联的请求配置。
+// 问题 05 修复：在同一个事务中删除订阅本体、节点和 subscription_profile:<id> 设置。
 func (s *Store) DeleteSubscription(ctx context.Context, id string) error {
-	res, err := s.db.ExecContext(ctx, `DELETE FROM subscriptions WHERE id = ?`, id)
+	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
-		return err
+		return fmt.Errorf("store: 开启删除事务失败: %w", err)
+	}
+	rollback := func(cause error) error {
+		_ = tx.Rollback()
+		return cause
+	}
+
+	// 1. 删除订阅（外键会级联删除节点）
+	res, err := tx.ExecContext(ctx, `DELETE FROM subscriptions WHERE id = ?`, id)
+	if err != nil {
+		return rollback(err)
 	}
 	affected, err := res.RowsAffected()
 	if err != nil {
-		return err
+		return rollback(err)
 	}
 	if affected == 0 {
-		return ErrNotFound
+		return rollback(ErrNotFound)
+	}
+
+	// 2. 删除关联的请求配置（subscription_profile:<id>）
+	profileKey := "subscription_profile:" + id
+	_, err = tx.ExecContext(ctx, `DELETE FROM settings WHERE key = ?`, profileKey)
+	if err != nil {
+		return rollback(fmt.Errorf("store: 删除订阅请求配置失败: %w", err))
+	}
+
+	// 3. 提交事务
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("store: 提交删除事务失败: %w", err)
 	}
 	return nil
 }
@@ -648,7 +690,14 @@ func (s *Store) UpdateSubscriptionFull(ctx context.Context, id string, name *str
 		if current.Kind != "url" {
 			return Subscription{}, fmt.Errorf("store: 该订阅没有可更新的地址")
 		}
-		current.URL = strings.TrimSpace(*url)
+		trimmed := strings.TrimSpace(*url)
+		// 问题 01 防御：拒绝脱敏占位符地址，防止把响应中的 token=*** 写回数据库。
+		// 检测规则：URL 解码后，任何查询参数值是否恰好为 ***
+		// 允许：prefix***suffix、Kioq、%2B 等合法令牌
+		if isSanitizedPlaceholder(trimmed) {
+			return Subscription{}, fmt.Errorf("store: 订阅地址不能包含脱敏占位符，请提供完整的真实地址")
+		}
+		current.URL = trimmed
 	}
 	if enabled != nil {
 		current.Enabled = *enabled
@@ -1201,4 +1250,136 @@ func (s *Store) NodeSecret(ctx context.Context, id string) (string, error) {
 		return "", err
 	}
 	return credential, nil
+}
+
+// UpdateSubscriptionWithSettings 在单个事务中同时更新订阅本体和相关设置。
+// 问题 04 修复：确保订阅字段与请求配置（settings 表中的 subscription_profile:<id>）
+// 在同一个事务中提交，避免部分成功导致的不一致状态。
+//
+// settingsUpdates 是 key-value 对的映射，会在同一个事务中写入 settings 表。
+// 如果订阅更新失败，设置也会回滚；如果设置写入失败，整个操作回滚。
+func (s *Store) UpdateSubscriptionWithSettings(
+	ctx context.Context,
+	id string,
+	name, url *string,
+	enabled *bool,
+	updateCron *string,
+	autoCheck *bool,
+	settingsUpdates map[string]string,
+) (Subscription, error) {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return Subscription{}, fmt.Errorf("store: 开启更新事务失败: %w", err)
+	}
+	rollback := func(cause error) (Subscription, error) {
+		_ = tx.Rollback()
+		return Subscription{}, cause
+	}
+
+	// 1. 读取当前订阅
+	var current Subscription
+	var enabledInt, autoCheckInt int
+	var cronValue, createdStr, updatedStr string
+	var lastRefreshedStr, nextUpdateStr sql.NullString
+	var lastError sql.NullString
+	err = tx.QueryRowContext(ctx, `SELECT `+subscriptionColumns+` FROM subscriptions WHERE id = ?`, id).
+		Scan(&current.ID, &current.Name, &current.Kind, &current.URL, &enabledInt, &current.NodeCount,
+			&lastError, &createdStr, &updatedStr, &lastRefreshedStr, &cronValue, &nextUpdateStr, &autoCheckInt)
+	if errors.Is(err, sql.ErrNoRows) {
+		return rollback(ErrNotFound)
+	}
+	if err != nil {
+		return rollback(err)
+	}
+	current.Enabled = enabledInt == 1
+	current.AutoCheck = autoCheckInt == 1
+	current.UpdateCron = cronValue
+	if lastError.Valid {
+		current.LastError = lastError.String
+	}
+	current.CreatedAt = parseTime(createdStr)
+	current.UpdatedAt = parseTime(updatedStr)
+	if lastRefreshedStr.Valid {
+		t := parseTime(lastRefreshedStr.String)
+		current.LastRefreshedAt = &t
+	}
+	if nextUpdateStr.Valid {
+		t := parseTime(nextUpdateStr.String)
+		current.NextUpdateAt = &t
+	}
+
+	// 2. 应用修改
+	if name != nil {
+		current.Name = strings.TrimSpace(*name)
+	}
+	if url != nil {
+		if current.Kind != "url" {
+			return rollback(fmt.Errorf("store: 该订阅没有可更新的地址"))
+		}
+		trimmed := strings.TrimSpace(*url)
+		// 问题 01 防御：拒绝脱敏占位符地址
+		// 检测规则：URL 解码后，任何查询参数值是否恰好为 ***
+		// 允许：prefix***suffix、Kioq、%2B 等合法令牌
+		if isSanitizedPlaceholder(trimmed) {
+			return rollback(fmt.Errorf("store: 订阅地址不能包含脱敏占位符，请提供完整的真实地址"))
+		}
+		current.URL = trimmed
+	}
+	if enabled != nil {
+		current.Enabled = *enabled
+	}
+	if updateCron != nil {
+		current.UpdateCron = strings.TrimSpace(*updateCron)
+	}
+	if autoCheck != nil {
+		current.AutoCheck = *autoCheck
+	}
+
+	// 3. 计算下次更新时间
+	var nextValue any
+	current.NextUpdateAt = nil
+	if current.UpdateCron != "" {
+		spec, parseErr := cron.Parse(current.UpdateCron)
+		if parseErr != nil {
+			return rollback(fmt.Errorf("store: 订阅更新 Cron 不合法: %w", parseErr))
+		}
+		next, nextErr := spec.Next(time.Now(), time.Local)
+		if nextErr != nil {
+			return rollback(fmt.Errorf("store: 计算下次订阅更新时间失败: %w", nextErr))
+		}
+		current.NextUpdateAt = &next
+		nextValue = next.UTC().Format(time.RFC3339Nano)
+	}
+
+	// 4. 更新订阅本体
+	_, err = tx.ExecContext(ctx, `UPDATE subscriptions
+		SET name = ?, url = ?, enabled = ?, update_cron = ?, next_update_at = ?, auto_check = ?, updated_at = ?
+		WHERE id = ?`,
+		current.Name, current.URL, boolToInt(current.Enabled), current.UpdateCron, nextValue,
+		boolToInt(current.AutoCheck), nowText(), id)
+	if err != nil {
+		return rollback(err)
+	}
+
+	// 5. 更新关联设置
+	for key, value := range settingsUpdates {
+		if strings.TrimSpace(key) == "" {
+			return rollback(errors.New("store: 设置键不能为空"))
+		}
+		_, err = tx.ExecContext(ctx,
+			`INSERT INTO settings (key, value, updated_at) VALUES (?, ?, ?)
+			 ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
+			key, value, nowText())
+		if err != nil {
+			return rollback(fmt.Errorf("store: 写入设置 %s 失败: %w", key, err))
+		}
+	}
+
+	// 6. 提交事务
+	if err := tx.Commit(); err != nil {
+		return Subscription{}, fmt.Errorf("store: 提交更新事务失败: %w", err)
+	}
+
+	// 7. 重新读取并返回
+	return s.GetSubscription(ctx, id)
 }

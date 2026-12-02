@@ -11,8 +11,8 @@ func TestDefaultSettingsMatchPRD(t *testing.T) {
 		t.Fatalf("PRD 默认设置必须自洽，实际报错: %v", err)
 	}
 	// 数值直接对齐 PRD 5.1.7（3）（5）（6）（7）的默认值。
-	if defaults.Run.MihomoPath != "/opt/homebrew/bin/mihomo" {
-		t.Fatalf("默认内核路径应为 /opt/homebrew/bin/mihomo，实际 %q", defaults.Run.MihomoPath)
+	if defaults.Run.MihomoPath != defaultMihomoPath() {
+		t.Fatalf("默认内核路径与当前平台不符: %q", defaults.Run.MihomoPath)
 	}
 	if defaults.Run.TestPort != 17890 || defaults.Run.ListenPortStart != 20001 {
 		t.Fatalf("默认端口应为 17890 / 20001，实际 %d / %d", defaults.Run.TestPort, defaults.Run.ListenPortStart)

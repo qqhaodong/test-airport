@@ -78,6 +78,23 @@ export function OverviewPage() {
     ])
   }, [refresh, allNodesQuery, latestQuery, recommendQuery, runsQuery])
 
+  // 监听首检状态变化，完成后自动刷新数据（UI-S03）
+  useEffect(() => {
+    const unsubscribe = onGuideChange((state) => {
+      setGuideState(state)
+      // 首检刚完成时主动刷新概览数据
+      if (state === 'completed' && dataReady) {
+        void Promise.all([
+          allNodesQuery.refetch(),
+          latestQuery.refetch(),
+          recommendQuery.refetch(),
+          runsQuery.refetch(),
+        ])
+      }
+    })
+    return unsubscribe
+  }, [dataReady, allNodesQuery, latestQuery, recommendQuery, runsQuery])
+
   // 查询状态统一分档：meta 未就绪（冷启动） / 能力关闭 / 查询在途 / 查询失败 / 已就绪。
   // 任何一条未就绪或失败的查询都不能掉进「空数据」或「0」 conclusions。
   const canRecommend = hasCapability('recommendations')

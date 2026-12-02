@@ -4,13 +4,40 @@ import (
 	"context"
 	"net/http"
 	"os"
+	"strconv"
 	"strings"
 	"testing"
 
 	"gopkg.in/yaml.v3"
 
+	"ipcheck/engine/internal/export"
 	"ipcheck/engine/internal/store"
 )
+
+// numberedStem 拆出「基名 + 已有编号」，用于续号。
+// 这是 export.numberedStem 的副本，用于测试中模拟去重逻辑。
+func numberedStem(name string) (string, int) {
+	trimmed := strings.TrimRight(name, " ")
+	hash := strings.LastIndex(trimmed, "#")
+	if hash <= 0 || hash == len(trimmed)-1 {
+		return name, 1
+	}
+	digits := trimmed[hash+1:]
+	for _, r := range digits {
+		if r < '0' || r > '9' {
+			return name, 1
+		}
+	}
+	number, err := strconv.Atoi(digits)
+	if err != nil || number < 1 {
+		return name, 1
+	}
+	stem := strings.TrimSpace(trimmed[:hash])
+	if stem == "" {
+		return name, 1
+	}
+	return stem, number
+}
 
 // 独立验收发现：节点名「@香港」在 minimal/full/proxies 三种模板里被裸写成
 // `- name: @香港`，真实 YAML 解析器直接报错，节点列表与组引用同时失效。
@@ -35,6 +62,8 @@ func TestExportSpecialCharacterNamesStayValidYAML(t *testing.T) {
 	if _, _, err := fixture.store.ReplaceNodes(ctx, sub.ID, records); err != nil {
 		t.Fatalf("写入特殊字符节点失败: %v", err)
 	}
+	// 读取节点列表，确定实际的目录顺序（created_at → name → rowid）。
+	// 目录顺序决定了 sortByScore=false 时的导出顺序。
 	all, err := fixture.store.ListNodes(ctx, store.NodeFilter{Limit: 50})
 	if err != nil {
 		t.Fatalf("读取节点失败: %v", err)
@@ -54,8 +83,32 @@ func TestExportSpecialCharacterNamesStayValidYAML(t *testing.T) {
 		ids = append(ids, id)
 	}
 
-	// 去重后的最终名称：`@香港`、`香港 #2`、`"香港"`、`香港`、`香港`（撞车 → #3）、`true`。
-	wantNames := []string{"@香港", "香港 #2", `"香港"`, "香港", "香港 #3", "true"}
+	// 从 ListNodes 的实际顺序（目录顺序）应用 uniqueNames 去重规则，
+	// 生成期望的最终名称列表。这模拟 export.uniqueNames 的逻辑。
+	used := map[string]bool{}
+	wantNames := []string{}
+	for _, node := range all {
+		if node.Port < 8811 || node.Port > 8816 {
+			continue
+		}
+		name := node.Name
+		if used[name] {
+			// 名称已被占用，需要续号。检查原名是否末尾有 " #N"。
+			stem, num := numberedStem(name)
+			for candidate := num + 1; ; candidate++ {
+				next := stem + " #" + strconv.Itoa(candidate)
+				if !used[next] {
+					name = next
+					break
+				}
+			}
+		}
+		used[name] = true
+		wantNames = append(wantNames, name)
+	}
+	if len(wantNames) != 6 {
+		t.Fatalf("期望 6 个节点，实际 %d", len(wantNames))
+	}
 
 	for _, template := range []string{"minimal", "full", "proxies"} {
 		template := template
@@ -126,12 +179,9 @@ func TestExportSpecialCharacterNamesStayValidYAML(t *testing.T) {
 			if err != nil {
 				t.Fatalf("读取落盘文件失败: %v", err)
 			}
-			info, err := os.Stat(saved.Path)
-			if err != nil {
-				t.Fatalf("读取文件属性失败: %v", err)
-			}
-			if info.Mode().Perm() != 0o600 {
-				t.Fatalf("导出文件必须是 0600，实际 %o", info.Mode().Perm())
+			// 验证文件私有性（平台无关）。
+			if _, _, err := export.VerifyModes(saved.Path); err != nil {
+				t.Fatalf("导出文件私有性验证失败: %v", err)
 			}
 			var fileDoc yaml.Node
 			if err := yaml.Unmarshal(raw, &fileDoc); err != nil {

@@ -139,8 +139,8 @@ func run() error {
 	// 启动即打开（而不是首次请求才打开），保证 /api/v1/meta 的计数一开始就是真实值。
 	startupCtx, startupCancel := context.WithTimeout(context.Background(), 10*time.Second)
 	subscriptionStore, storeErr := store.Open(startupCtx, filepath.Join(absDataDir, "ipcheck.db"))
-	startupCancel()
 	if storeErr != nil {
+		startupCancel()
 		return fmt.Errorf("open store: %w", storeErr)
 	}
 	defer func() { _ = subscriptionStore.Close() }()
@@ -156,6 +156,7 @@ func run() error {
 	// 读失败就退回 PRD 默认值并告警——启动不因为设置文件坏了而失败，
 	// 但界面上的 pendingRestart 会把差异如实列出来。
 	bootSettings, _, settingsErr := settings.Load(startupCtx, subscriptionStore)
+	startupCancel()
 	if settingsErr != nil {
 		logger.Warn("读取已保存设置失败，本次使用 PRD 默认值", "error", settingsErr)
 		bootSettings = settings.Default()
@@ -210,7 +211,11 @@ func run() error {
 		}
 	}
 	if kernelBinary == "" {
-		kernelBinary = filepath.Join(absDataDir, "bin", "mihomo")
+		name := "mihomo"
+		if runtime.GOOS == "windows" {
+			name += ".exe"
+		}
+		kernelBinary = filepath.Join(absDataDir, "bin", name)
 	}
 	// 夹具覆盖必须显式开启且只能与 -dev 同时使用：即使 IPCHECK_MIHOMO_BINARY
 	// 指向一个已存在的文件，EnsureBinary 仍会校验安装清单、版本与文件摘要。

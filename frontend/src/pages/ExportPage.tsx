@@ -62,6 +62,66 @@ const TEMPLATES: { value: ExportTemplate; label: string; hint: string }[] = [
 const templateLabel = (template: ExportTemplate): string =>
   TEMPLATES.find((item) => item.value === template)?.label ?? template
 
+/**
+ * 脱敏错误消息：移除凭据、密码、令牌等敏感信息，返回安全的用户友好提示。
+ *
+ * 敏感模式：
+ * - password, pwd, passwd (后跟 :, =, 或空格)
+ * - credential, token, api_key, secret
+ * - URL 认证部分 (http://user:pass@host)
+ *
+ * 返回策略：
+ * - 检测到敏感信息 → 返回通用安全提示
+ * - 已知安全模式 → 原样返回
+ * - 其他错误 → 截断至 200 字符
+ */
+function sanitizeExportError(error: unknown): string {
+  const raw = errorMessage(error)
+
+  // 已知安全的错误模式（可原样展示）
+  const safePatterns = [
+    /磁盘空间不足/,
+    /文件路径无效/,
+    /权限不足/,
+    /网络连接失败/,
+    /操作超时/,
+    /节点数量/,
+    /配置格式/,
+  ]
+
+  if (safePatterns.some((pattern) => pattern.test(raw))) {
+    return raw
+  }
+
+  // 检测敏感信息模式
+  const sensitivePatterns = [
+    /password[:\s=]+[^\s,)}\]]+/i,
+    /passwd[:\s=]+[^\s,)}\]]+/i,
+    /pwd[:\s=]+[^\s,)}\]]+/i,
+    /credential[:\s=]+[^\s,)}\]]+/i,
+    /token[:\s=]+[^\s,)}\]]+/i,
+    /api[_-]?key[:\s=]+[^\s,)}\]]+/i,
+    /secret[:\s=]+[^\s,)}\]]+/i,
+    /https?:\/\/[^@\s]+:[^@\s]+@/i, // URL with auth (http://user:pass@host)
+  ]
+
+  const hasSensitiveInfo = sensitivePatterns.some((pattern) => pattern.test(raw))
+
+  if (hasSensitiveInfo) {
+    // 根据操作类型返回通用安全提示
+    if (/写入|保存|导出|创建/i.test(raw)) {
+      return '导出失败：权限不足或配置错误，请检查后重试'
+    }
+    if (/连接|网络|请求/i.test(raw)) {
+      return '网络请求失败：无法连接到服务，请检查网络后重试'
+    }
+    return '操作失败：请检查配置后重试'
+  }
+
+  // 其他错误：截断过长消息，避免泄露敏感路径等
+  return raw.length > 200 ? raw.substring(0, 200) + '...' : raw
+}
+
 /** 导出页（Stitch 屏 28–40，PRD 5.1.6）：快速导出 / 导出服务 / 导出历史。 */
 export function ExportPage() {
   const { hasCapability } = useEngine()
@@ -276,6 +336,7 @@ export function ExportPage() {
   const [feedback, setFeedback] = useState<string | null>(null)
   const [savedPath, setSavedPath] = useState<string | null>(null)
   const [savingPreview, setSavingPreview] = useState(false)
+  const [exportError, setExportError] = useState<string | null>(null)
   const { confirm, dialog: confirmDialog } = useConfirmDialog()
 
   // 两个下载动作共用同一道确认：关闭占位就一定要用户明确点头。
@@ -307,7 +368,8 @@ export function ExportPage() {
   }
 
   const handleCreate = async () => {
-    setFeedback(null)
+    setExportError(null)
+    setSavedPath(null)
     if (!(await confirmIfRealCredentials('生成并下载'))) return
     try {
       const result = await createExport.mutateAsync({
@@ -315,9 +377,9 @@ export function ExportPage() {
         confirmRealCredentials: draft.placeholder === false,
       })
       setSavedPath(result.path)
-      setFeedback(`已生成 ${result.fileName}（${result.record.nodeCount} 个节点，权限 0600）`)
+      setExportError(null)
     } catch (error) {
-      setFeedback(errorMessage(error))
+      setExportError(sanitizeExportError(error))
     }
   }
 
@@ -334,15 +396,16 @@ export function ExportPage() {
   // 「仅下载预览」也走桌面端可信落盘：引擎的 export.WriteFile 强制 0600/0700，
   // 真实凭据必须先确认；不写导出历史，保持「只是预览」的语义。
   const handleDownload = async () => {
-    setFeedback(null)
+    setExportError(null)
+    setSavedPath(null)
     if (!(await confirmIfRealCredentials('仅下载预览'))) return
     setSavingPreview(true)
     try {
       const result = await saveExport(draft, draft.placeholder === false)
       setSavedPath(result.path)
-      setFeedback(`已保存 ${result.fileName}（权限 ${result.fileMode}，仅下载预览不写入导出历史）`)
+      setExportError(null)
     } catch (error) {
-      setFeedback(errorMessage(error))
+      setExportError(sanitizeExportError(error))
     } finally {
       setSavingPreview(false)
     }
@@ -683,7 +746,24 @@ export function ExportPage() {
                 </Button>
               )}
             </div>
-            {savedPath && <p className="app-muted mono app-note-inline">已保存：{savedPath}</p>}
+            {exportError && (
+              <div aria-live="assertive" aria-atomic="true">
+                <Banner
+                  tone="danger"
+                  title="导出失败"
+                  description={exportError}
+                />
+              </div>
+            )}
+            {savedPath && (
+              <div aria-live="polite" aria-atomic="true">
+                <Banner
+                  tone="success"
+                  title="已保存"
+                  description={`文件位置：${savedPath}`}
+                />
+              </div>
+            )}
             <InlineNote>
               默认写入占位凭据；关闭占位需要二次确认。两个下载动作都由桌面端统一落盘并核验 0600 / 0700；仅下载预览不写入导出历史。
             </InlineNote>

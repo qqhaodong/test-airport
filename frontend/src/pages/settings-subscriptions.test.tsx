@@ -405,8 +405,8 @@ describe('事件86：订阅编辑频率预设下拉与保存同步提示（表29
     expect(Array.from(frequency.options).map((option) => option.value)).toEqual(
       expect.arrayContaining(['', '0 9 * * *', '0 */6 * * *', '0 10 * * 1', '__custom__']),
     )
-    // 仍是统一编辑弹窗：地址、频率、启停、自动检查都在一处。
-    expect(within(dialog).getByLabelText('订阅地址')).toBeTruthy()
+    // 仍是统一编辑弹窗：地址（只读脱敏展示）、频率、启停、自动检查都在一处。
+    expect(within(dialog).getByText('https://example.com/sub?token=***')).toBeTruthy()
     expect(within(dialog).getByLabelText('启用订阅')).toBeTruthy()
     expect(within(dialog).getByLabelText('更新后自动检查')).toBeTruthy()
 

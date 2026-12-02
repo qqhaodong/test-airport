@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { execFileSync } from 'node:child_process'
-import { copyFileSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -33,6 +33,10 @@ function renderIcon(filename, size) {
 try {
   mkdirSync(iconsetDir, { recursive: true })
   mkdirSync(publicDir, { recursive: true })
+  if (process.platform !== 'darwin') {
+    if (!existsSync(path.join(assetsDir, 'icon.png'))) throw new Error('缺少 desktop/assets/icon.png')
+    copyFileSync(sourceSvg, path.join(publicDir, 'icon.svg'))
+  } else {
   renderIcon('icon_16x16.png', 16)
   renderIcon('icon_16x16@2x.png', 32)
   renderIcon('icon_32x32.png', 32)
@@ -53,8 +57,9 @@ try {
   ])
   run('sips', ['-s', 'format', 'png', '-z', '512', '512', sourceSvg, '--out', path.join(assetsDir, 'icon.png')])
   copyFileSync(sourceSvg, path.join(publicDir, 'icon.svg'))
+  }
 } finally {
   rmSync(tempDir, { recursive: true, force: true })
 }
 
-console.log('应用图标已从 desktop/assets/icon.svg 生成：PNG、ICNS、前端 favicon')
+console.log(process.platform === 'darwin' ? '应用图标已生成：PNG、ICNS、前端 favicon' : '使用现有 PNG 图标并更新前端 favicon')

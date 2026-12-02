@@ -43,7 +43,7 @@ if (!Number.isInteger(port) || port <= 0 || port > 65535) {
 // 避免默认启动链写入既有 IPCheck 用户目录或共享 ipcheck-dev-data。
 // 放在参数校验之后：非法端口直接退出时不会先建出无人认领的临时目录。
 const startup = planStartupIsolation(process.env, { root })
-const engineBin = path.join(startup.engineBinDir, 'ipcheck-engine')
+const engineBin = path.join(startup.engineBinDir, process.platform === 'win32' ? 'ipcheck-engine.exe' : 'ipcheck-engine')
 
 if (startup.smoke) {
   console.log('[dev] 冒烟启动：数据目录隔离到本次运行专属位置，不写既有用户目录与共享开发数据')

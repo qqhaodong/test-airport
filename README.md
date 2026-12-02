@@ -51,12 +51,24 @@
 环境要求：Node.js 22 或更高版本、pnpm 9、Go 1.24。
 macOS 图标资源由 `desktop/assets/icon.svg` 自动生成；生成 `.icns` 需要系统自带的 `sips` 和 `iconutil`。
 
+Windows x64 可进行开发启动和构建，使用仓库中现有的 PNG 图标，首次检查时下载并校验 Windows 版 mihomo。Windows 支持仍在适配：导出与备份的 Unix 权限校验尚未替换为 Windows ACL，相关功能当前会拒绝保存；数据库和临时配置的权限依赖目录继承的 ACL，尚未由应用强制验证；进程树清理及部分测试仍依赖 Unix/macOS 行为。请勿将此版本视为完整的 Windows 发布版。
+
+在本机项目目录中使用随初始化准备的工具链，可在 PowerShell 中运行：
+
+```powershell
+cd D:\test-airport\Developer-0.1
+$env:Path = "$PWD\.dev-data\bin;$PWD\.dev-data\tools\go\bin;$env:Path"
+pnpm dev
+```
+
+其他机器应自行安装所需版本的 pnpm 和 Go，然后在项目目录运行 `pnpm install` 与 `pnpm dev`。
+
 ```bash
 pnpm install
 pnpm dev
 ```
 
-应用图标变更后，`pnpm dev` 和 `pnpm build` 会自动更新 Dock、窗口、favicon 与 macOS 打包图标资源。
+在 macOS 上，应用图标变更后 `pnpm dev` 和 `pnpm build` 会自动更新图标；其他平台使用现有 PNG 并更新 favicon。
 
 运行测试：
 

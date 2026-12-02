@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -271,7 +272,8 @@ func verifyInstalledUncached(binaryPath string, lock Lock, goos, goarch string, 
 	if !info.Mode().IsRegular() || info.Size() == 0 {
 		return errors.New("kernel: 已安装内核不是非空普通文件")
 	}
-	if info.Mode().Perm()&0o111 == 0 {
+	// Windows 不使用 Unix 执行位；启动权限由系统 ACL 检查。
+	if runtime.GOOS != "windows" && info.Mode().Perm()&0o111 == 0 {
 		return errors.New("kernel: 已安装内核没有可执行权限")
 	}
 

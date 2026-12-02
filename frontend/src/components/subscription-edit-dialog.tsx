@@ -13,6 +13,25 @@ import { describeCron } from './schedule-panel'
 import { NetworkRequestProfileFields } from './import-subscription-dialog'
 
 /**
+ * 检测脱敏占位符：URL 中任何参数值在 URL 解码后是否恰好为 ***。
+ * 不检测子串（如 prefix***suffix 是合法令牌）、不检测 Base64 形式（如 Kioq）。
+ */
+function isSanitizedPlaceholder(url: string): boolean {
+  try {
+    const urlObj = new URL(url)
+    for (const [, value] of urlObj.searchParams) {
+      if (value === '***') {
+        return true
+      }
+    }
+    return false
+  } catch {
+    // 解析失败当作合法 URL，由后端校验
+    return false
+  }
+}
+
+/**
  * 订阅编辑弹窗（表29「编辑」与表30 订阅更新行「编辑」共用）。
  *
  * 两处入口在 Word 里都指向 5.1.2（3）的编辑模式，所以必须同一套字段：
@@ -62,7 +81,9 @@ function SubscriptionEditDialogContent({
   const initialCron = item.updateCron ?? ''
   const startsCustom = !isPresetCron(initialCron)
   const [name, setName] = useState(item.name)
-  const [url, setUrl] = useState(item.url ?? '')
+  // 问题 01 修复：地址替换采用明确的交互模式
+  const [replaceUrl, setReplaceUrl] = useState(false) // 是否选择替换地址
+  const [newUrl, setNewUrl] = useState('') // 新地址输入（只在替换模式下使用）
   const [presetCron, setPresetCron] = useState(startsCustom ? '' : initialCron)
   const [customCron, setCustomCron] = useState(startsCustom ? initialCron : '')
   const [customMode, setCustomMode] = useState(startsCustom)
@@ -106,9 +127,21 @@ function SubscriptionEditDialogContent({
         patch.customUA = customUA.trim()
       }
     }
-    // 列表里的地址是脱敏值：只有用户真的改了才提交，避免把 *** 写回库。
-    if (item.kind === 'url' && url.trim() !== (item.url ?? '')) {
-      patch.url = url.trim()
+    // 问题 01 修复：只有在明确选择替换地址时才提交 url；
+    // 防止把响应中的脱敏掩码当作真实令牌写回数据库。
+    if (item.kind === 'url' && replaceUrl) {
+      const trimmedNewUrl = newUrl.trim()
+      if (!trimmedNewUrl) {
+        setError('请输入新的订阅地址')
+        return
+      }
+      // 检测脱敏占位符：解码后的参数值是否恰好为 ***
+      // （禁止任意子串匹配，如 prefix***suffix 是合法令牌）
+      if (isSanitizedPlaceholder(trimmedNewUrl)) {
+        setError('订阅地址不能包含脱敏占位符，请输入完整的真实地址（含完整 token）')
+        return
+      }
+      patch.url = trimmedNewUrl
     }
     update.mutate(
       { id: item.id, patch },
@@ -141,19 +174,49 @@ function SubscriptionEditDialogContent({
               />
             </label>
 
-            <label className="app-field">
-              <span className="app-field__label">订阅地址</span>
-              {item.kind === 'url' ? (
-                <input
-                  className="app-input mono"
-                  aria-label="订阅地址"
-                  value={url}
-                  onChange={(event) => setUrl(event.target.value)}
-                />
-              ) : (
+            {/* 问题 01 修复：现有地址只读展示，单独的替换入口 */}
+            {item.kind === 'url' ? (
+              <div className="app-field">
+                <span className="app-field__label">订阅地址</span>
+                <div className="app-input mono" style={{ backgroundColor: '#f5f5f5', cursor: 'not-allowed' }}>
+                  {item.url}
+                </div>
+                <label className="app-check" style={{ marginTop: '8px' }}>
+                  <input
+                    type="checkbox"
+                    checked={replaceUrl}
+                    onChange={(event) => {
+                      setReplaceUrl(event.target.checked)
+                      if (!event.target.checked) {
+                        setNewUrl('') // 取消替换时清空输入
+                      }
+                    }}
+                    aria-label="替换订阅地址"
+                  />
+                  替换为新地址
+                </label>
+                {replaceUrl && (
+                  <>
+                    <input
+                      className="app-input mono"
+                      style={{ marginTop: '8px' }}
+                      placeholder="输入完整的新订阅地址（含完整 token）"
+                      value={newUrl}
+                      onChange={(event) => setNewUrl(event.target.value)}
+                      aria-label="新订阅地址"
+                    />
+                    <span className="app-muted app-edit-form__hint">
+                      请输入完整的真实地址，包含完整的 token 或 key 参数。不要粘贴已脱敏的地址（含 *** 占位符）。
+                    </span>
+                  </>
+                )}
+              </div>
+            ) : (
+              <label className="app-field">
+                <span className="app-field__label">订阅地址</span>
                 <span className="app-muted">该订阅来自粘贴或文件，没有可更新的地址</span>
-              )}
-            </label>
+              </label>
+            )}
 
             {item.kind === 'url' && (
               <NetworkRequestProfileFields

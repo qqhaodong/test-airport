@@ -7,6 +7,7 @@
 package kernel
 
 import (
+	"archive/zip"
 	"bytes"
 	"compress/gzip"
 	"context"
@@ -97,6 +98,12 @@ func DefaultLock() Lock {
 	return Lock{
 		Version: Version,
 		Assets: []Asset{
+			{
+				GOOS: "windows", GOARCH: "amd64",
+				Name:         fmt.Sprintf("mihomo-windows-amd64-v%s.zip", Version),
+				SHA256:       "f90193f8cd47c11ba23c3d4d09f79e287575a8df1c48bf380623c480b1d8c567",
+				BinarySHA256: "a89a46f37d844e479bbb9f9ac332564b8bdd4a080e980b6f6b6660f83e6291b9",
+			},
 			{
 				GOOS:   "darwin",
 				GOARCH: "arm64",
@@ -263,6 +270,12 @@ func InstallArchive(dest string, archive []byte, wantArchive, wantProduct string
 			return err
 		}
 		payload = expanded
+	} else if len(archive) >= 4 && bytes.Equal(archive[:4], []byte{'P', 'K', 3, 4}) {
+		expanded, err := decompressZipExecutable(archive, maxInstalledBytes)
+		if err != nil {
+			return err
+		}
+		payload = expanded
 	} else if strings.HasSuffix(dest, ".gz") {
 		// 资产名声明了 .gz 但内容不是 gzip：宁可失败，也不把压缩包当可执行文件装上去。
 		return ErrNotGzip
@@ -275,6 +288,30 @@ func InstallArchive(dest string, archive []byte, wantArchive, wantProduct string
 		return fmt.Errorf("kernel: 解压产物与可信锁的产物摘要不一致: %w", err)
 	}
 	return writeExecutable(dest, payload)
+}
+
+// Read only a single executable into memory; no archive path is ever extracted.
+func decompressZipExecutable(data []byte, limit int64) ([]byte, error) {
+	archive, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
+	if err != nil {
+		return nil, fmt.Errorf("kernel: ZIP 无法解压: %w", err)
+	}
+	if len(archive.File) != 1 || archive.File[0].FileInfo().IsDir() || !strings.HasSuffix(strings.ToLower(archive.File[0].Name), ".exe") {
+		return nil, errors.New("kernel: ZIP 必须只包含一个可执行文件")
+	}
+	reader, err := archive.File[0].Open()
+	if err != nil {
+		return nil, err
+	}
+	defer reader.Close()
+	payload, err := io.ReadAll(io.LimitReader(reader, limit+1))
+	if err != nil {
+		return nil, err
+	}
+	if int64(len(payload)) > limit {
+		return nil, fmt.Errorf("kernel: 解压后超过 %d 字节上限", limit)
+	}
+	return payload, nil
 }
 
 func writeExecutable(dest string, payload []byte) error {

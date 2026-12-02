@@ -6,7 +6,6 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -15,6 +14,7 @@ import (
 
 	"ipcheck/engine/internal/check"
 	"ipcheck/engine/internal/distribute"
+	"ipcheck/engine/internal/export"
 	"ipcheck/engine/internal/purity"
 	"ipcheck/engine/internal/store"
 )
@@ -326,12 +326,9 @@ func TestExportDefaultsToPlaceholderAndRequiresConfirmForRealCredentials(t *test
 	if payload.Record.CredentialMode != "placeholder" || payload.Record.NodeCount != 2 {
 		t.Fatalf("导出记录口径不对: %+v", payload.Record)
 	}
-	info, err := os.Stat(payload.Path)
-	if err != nil {
-		t.Fatalf("导出文件不存在: %v", err)
-	}
-	if info.Mode().Perm() != 0o600 {
-		t.Fatalf("导出文件权限必须 0600，实际 %o", info.Mode().Perm())
+	// 验证导出文件私有性（平台无关）。
+	if _, _, err := export.VerifyModes(payload.Path); err != nil {
+		t.Fatalf("导出文件私有性验证失败: %v", err)
 	}
 	if !strings.HasPrefix(payload.Path, fixture.exportsDir) {
 		t.Fatalf("导出文件应在 exports 目录: %s", payload.Path)
@@ -929,22 +926,20 @@ func TestSaveExportEnforcesConfirmationPermissionsAndNoHistory(t *testing.T) {
 	if err := json.Unmarshal(saved.Body.Bytes(), &payload); err != nil {
 		t.Fatalf("解析保存响应失败: %v", err)
 	}
-	info, err := os.Stat(payload.Path)
+	// 访问控制验证：通过平台无关的 export.VerifyModes 核验，
+	// 而不是在测试层硬编码 Mode().Perm()（Windows 上总是 0777，不能反映 ACL）。
+	fileMode, dirMode, err := export.VerifyModes(payload.Path)
 	if err != nil {
-		t.Fatalf("保存文件不存在: %v", err)
+		t.Errorf("导出文件/目录私有性验证失败: %v", err)
 	}
-	if info.Mode().Perm() != 0o600 {
-		t.Errorf("保存文件必须 0600，实际 %o", info.Mode().Perm())
+	if fileMode == "" || dirMode == "" {
+		t.Errorf("响应回传的权限标签不能为空，实际 file=%s dir=%s", payload.FileMode, payload.DirMode)
 	}
-	dirInfo, err := os.Stat(filepath.Dir(payload.Path))
-	if err != nil {
-		t.Fatalf("读取导出目录失败: %v", err)
-	}
-	if dirInfo.Mode().Perm() != 0o700 {
-		t.Errorf("导出目录必须 0700，实际 %o", dirInfo.Mode().Perm())
-	}
-	if payload.FileMode != "0600" || payload.DirMode != "0700" {
-		t.Errorf("响应应回传核验过的权限，实际 file=%s dir=%s", payload.FileMode, payload.DirMode)
+	// 响应中的 fileMode/dirMode 应匹配实际核验结果：
+	// POSIX: "0600"/"0700"；Windows: "owner-only"/"owner-only"。
+	if payload.FileMode != fileMode || payload.DirMode != dirMode {
+		t.Errorf("响应权限标签应与核验结果一致：响应 file=%s dir=%s，核验 file=%s dir=%s",
+			payload.FileMode, payload.DirMode, fileMode, dirMode)
 	}
 
 	history := doRequest(f.server, http.MethodGet, "/api/v1/exports", "127.0.0.1:8787", testToken)
@@ -975,12 +970,10 @@ func TestSaveExportEnforcesConfirmationPermissionsAndNoHistory(t *testing.T) {
 		(!strings.Contains(realPayload.Content, "pass-1") && !strings.Contains(realPayload.Content, "pass-2")) {
 		t.Error("确认后应写入真实凭据，且不得仍是占位")
 	}
-	realInfo, err := os.Stat(realPayload.Path)
+	// 真实凭据文件也必须仅当前用户可读（平台无关验证）。
+	_, _, err = export.VerifyModes(realPayload.Path)
 	if err != nil {
-		t.Fatalf("确认保存文件不存在: %v", err)
-	}
-	if realInfo.Mode().Perm() != 0o600 {
-		t.Errorf("真实凭据文件同样必须 0600，实际 %o", realInfo.Mode().Perm())
+		t.Errorf("真实凭据文件私有性验证失败: %v", err)
 	}
 }
 

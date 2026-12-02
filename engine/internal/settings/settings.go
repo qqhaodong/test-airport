@@ -76,7 +76,7 @@ type Security struct {
 func Default() Settings {
 	return Settings{
 		Run: Run{
-			MihomoPath:      "/opt/homebrew/bin/mihomo",
+			MihomoPath:      defaultMihomoPath(),
 			TestPort:        17890,
 			ListenPortStart: 20001,
 			NodeConcurrency: 12,

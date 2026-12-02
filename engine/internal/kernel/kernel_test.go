@@ -428,6 +428,9 @@ func TestPortPoolIgnoresInvalidSettings(t *testing.T) {
 }
 
 func TestProcessStopsWithoutOrphan(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("使用 Unix shell 和进程组")
+	}
 	pool := NewPortPool()
 	port, err := pool.Acquire()
 	if err != nil {

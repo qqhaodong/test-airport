@@ -386,8 +386,7 @@ func (s *Server) handleUpdateSubscription(w http.ResponseWriter, r *http.Request
 		req.URL = &normalized
 	}
 	// 阶段 A：请求配置有任一字段出现时，按「读改写」保存到 KV。
-	// 这里只做校验与归一，落库推迟到订阅本体确认存在之后——否则不存在的
-	// 订阅 id 会先写出一条孤立 subscription_profile:<id> 再返回 404。
+	// 问题 04 修复：使用事务式更新，确保订阅本体与请求配置在同一个事务中提交。
 	var pendingProfile *subscription.RequestProfile
 	if req.NetworkMode != nil || req.RequestProfile != nil || req.CustomUA != nil {
 		current, profileErr := s.loadSubscriptionProfile(r.Context(), id)
@@ -411,21 +410,35 @@ func (s *Server) handleUpdateSubscription(w http.ResponseWriter, r *http.Request
 		}
 		pendingProfile = &normalized
 	}
-	updated, err := s.store.UpdateSubscriptionFull(r.Context(), id, req.Name, req.URL, req.Enabled, req.UpdateCron, req.AutoCheck)
+	// 问题 04 修复：使用事务式更新，将请求配置与订阅本体一起提交。
+	var updated store.Subscription
+	var err error
+	if pendingProfile != nil {
+		payload, marshalErr := json.Marshal(*pendingProfile)
+		if marshalErr != nil {
+			s.writeError(w, http.StatusInternalServerError, "STORE_ERROR", "序列化请求配置失败", nil)
+			return
+		}
+		settingsUpdates := map[string]string{
+			subscriptionProfileKey(id): string(payload),
+		}
+		updated, err = s.store.UpdateSubscriptionWithSettings(r.Context(), id, req.Name, req.URL, req.Enabled, req.UpdateCron, req.AutoCheck, settingsUpdates)
+	} else {
+		updated, err = s.store.UpdateSubscriptionFull(r.Context(), id, req.Name, req.URL, req.Enabled, req.UpdateCron, req.AutoCheck)
+	}
 	if errors.Is(err, store.ErrNotFound) {
 		s.writeError(w, http.StatusNotFound, "NOT_FOUND", "订阅不存在", nil)
 		return
 	}
 	if err != nil {
-		s.writeError(w, http.StatusInternalServerError, "STORE_ERROR", "更新订阅失败", nil)
-		return
-	}
-	// 订阅确认存在后才写请求配置：视图里带的是刚保存的值。
-	if pendingProfile != nil {
-		if saveErr := s.saveSubscriptionProfile(r.Context(), id, *pendingProfile); saveErr != nil {
-			s.writeError(w, http.StatusInternalServerError, "STORE_ERROR", "保存订阅请求配置失败", nil)
+		// 问题 01 相关：如果是掩码拒绝错误，传递具体错误信息而不是通用包装
+		errMsg := err.Error()
+		if strings.Contains(errMsg, "脱敏") || strings.Contains(errMsg, "***") || strings.Contains(errMsg, "编码形式") {
+			s.writeError(w, http.StatusBadRequest, "INVALID_URL", errMsg, nil)
 			return
 		}
+		s.writeError(w, http.StatusInternalServerError, "STORE_ERROR", "更新订阅失败", nil)
+		return
 	}
 	s.writeJSON(w, http.StatusOK, s.subscriptionViewFor(r.Context(), updated))
 }
