@@ -22,13 +22,13 @@ func (e *immediateExecutor) Run(_ context.Context, node check.NodeRef, _ check.O
 // wirePersistence 复刻 main.go 的生产接线：终态钩子把任务快照落库。
 func wirePersistence(t *testing.T, runner *check.Runner, st *store.Store) {
 	t.Helper()
-	runner.SetOnFinished(func(job check.Job) {
+	runner.SetOnFinished(func(job check.Job) error {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 		payload, err := json.Marshal(job)
 		if err != nil {
 			t.Logf("marshal failed: %v", err)
-			return
+			return err
 		}
 		if err := st.SaveCheckRun(ctx, store.CheckRun{
 			ID:              job.ID,
@@ -38,7 +38,9 @@ func wirePersistence(t *testing.T, runner *check.Runner, st *store.Store) {
 			Payload:         payload,
 		}); err != nil {
 			t.Logf("persist failed: %v", err)
+			return err
 		}
+		return nil
 	})
 }
 

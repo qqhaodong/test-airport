@@ -84,13 +84,13 @@ func assembleLifecycleServer(t *testing.T, dbPath, failName string) *lifecycleSe
 	runner := check.NewRunner(lifecycleExecutor{failName: failName})
 	// 与 main.go attachRunPersistence 相同的落库接线：中间态与终态都写，
 	// 重启后 runs 历史才能读回来。
-	save := func(job check.Job) {
+	save := func(job check.Job) error {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 		payload, marshalErr := json.Marshal(job)
 		if marshalErr != nil {
 			t.Logf("marshal check run failed: run_id=%s error=%v", job.ID, marshalErr)
-			return
+			return marshalErr
 		}
 		if saveErr := st.SaveCheckRun(ctx, store.CheckRun{
 			ID:        job.ID,
@@ -99,7 +99,9 @@ func assembleLifecycleServer(t *testing.T, dbPath, failName string) *lifecycleSe
 			Payload:   payload,
 		}); saveErr != nil {
 			t.Logf("persist check run failed: run_id=%s error=%v", job.ID, saveErr)
+			return saveErr
 		}
+		return nil
 	}
 	runner.SetOnStateChange(save)
 	runner.SetOnFinished(save)

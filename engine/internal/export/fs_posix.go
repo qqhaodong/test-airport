@@ -25,8 +25,8 @@ func secureDir(dir string) error {
 //
 // 安全策略：不批量修改既有文件的权限（可能跟随链接、失败后旧文件不可读）。
 // 如果目录需要收紧且包含既有文件，检查既有文件的权限：
-//  - 如果所有文件已经是 0600，说明是我们之前写的，安全（允许继续）
-//  - 如果有文件不是 0600，说明是外来文件，报错（不信任文件名）
+//   - 如果所有文件已经是 0600，说明是我们之前写的，安全（允许继续）
+//   - 如果有文件不是 0600，说明是外来文件，报错（不信任文件名）
 func secureDirIfNeeded(dir string) error {
 	if isDirSecure(dir) {
 		return nil
@@ -121,10 +121,15 @@ func dirModeTag() SecureTag  { return SecureTagDir0700 }
 
 // getFileIdentity 获取文件身份标识（通过路径）。
 // POSIX 使用设备号 + inode 号。
+// 使用 Lstat 不跟随符号链接，拒绝符号链接以防止绕过身份验证。
 func getFileIdentity(path string) (FileIdentity, error) {
-	info, err := os.Stat(path)
+	info, err := os.Lstat(path)
 	if err != nil {
 		return "", fmt.Errorf("获取文件信息失败: %w", err)
+	}
+	// 拒绝符号链接
+	if info.Mode()&os.ModeSymlink != 0 {
+		return "", fmt.Errorf("路径是符号链接，拒绝操作")
 	}
 	stat, ok := info.Sys().(*syscall.Stat_t)
 	if !ok {
@@ -148,13 +153,33 @@ func getFileIdentityByHandle(f *os.File) (FileIdentity, error) {
 	return FileIdentity(identity), nil
 }
 
-// atomicPublish 原子发布文件到目标路径（no-clobber 契约）。
+// atomicPublish 发布文件到目标路径（no-clobber 契约）。
+//
+// no-clobber 保证：若目标已存在，rename 原子失败，不覆盖既有文件。
 // 委托给平台特定实现：
 //   - Linux: renameat2(RENAME_NOREPLACE)
 //   - Darwin: renamex_np(RENAME_EXCL)
 //   - 其他: fail closed（拒绝写入）
-// 若目标已存在则原子失败，不覆盖既有文件；没有竞态窗口。
-func atomicPublish(tempPath, finalPath string) error {
+//
+// 身份验证：在 rename 前验证临时文件身份（使用 Lstat 拒绝符号链接），防止发布替换对象。
+//
+// 残余风险（TOCTOU 窗口）：
+// - 身份验证（getFileIdentity）和 rename 之间有时间窗口（非原子操作）
+// - 窗口大小：预估数微秒（取决于系统负载和代码路径）
+// - 威胁模型：同 UID 本地进程，能监控文件操作并在微秒级窗口替换文件
+// - 平台限制：POSIX rename 接受路径参数而非文件句柄，无法在当前 API 下完全消除窗口
+// - 缓解措施：使用 Lstat 拒绝符号链接，验证紧邻 rename 执行，最小化窗口
+// - 不能称为：原子绑定或完全消除竞态
+func atomicPublish(tempPath, finalPath string, expectedID FileIdentity) error {
+	// 发布前验证：确保发布的是我们创建的文件（使用 Lstat 拒绝符号链接）
+	currentID, err := getFileIdentity(tempPath)
+	if err != nil {
+		return fmt.Errorf("发布前验证文件身份失败: %w", err)
+	}
+	if currentID != expectedID {
+		return fmt.Errorf("发布前验证失败：临时文件已被替换，拒绝发布")
+	}
+
+	// 立即执行 rename（最小化验证与 rename 之间的窗口）
 	return atomicPublishPlatform(tempPath, finalPath)
 }
-

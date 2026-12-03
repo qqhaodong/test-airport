@@ -1,6 +1,6 @@
 import { BrowserWindow, app, ipcMain, shell } from 'electron'
 import type { IpcMainInvokeEvent } from 'electron'
-import { existsSync } from 'node:fs'
+import { existsSync, realpathSync } from 'node:fs'
 import path from 'node:path'
 import type { AppConfig, AppInfo, EngineState } from '@ipcheck/contracts'
 import type { EngineSupervisor } from './engine'
@@ -27,9 +27,15 @@ function assertTrustedSender(event: IpcMainInvokeEvent, devServerUrl?: string): 
 }
 
 function isInside(root: string, target: string): boolean {
-  const resolvedRoot = path.resolve(root)
-  const resolvedTarget = path.resolve(target)
-  return resolvedTarget === resolvedRoot || resolvedTarget.startsWith(resolvedRoot + path.sep)
+  try {
+    // 解析符号链接到真实路径，防止 root 内 symlink 指向外部
+    const realRoot = realpathSync(root)
+    const realTarget = realpathSync(target)
+    return realTarget === realRoot || realTarget.startsWith(realRoot + path.sep)
+  } catch {
+    // 如果路径不存在或无法访问，拒绝（安全默认）
+    return false
+  }
 }
 
 type InvokeListener = (event: IpcMainInvokeEvent, ...args: unknown[]) => unknown

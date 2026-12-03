@@ -838,8 +838,14 @@ func TestWriteFileNoClobberPreservesExisting(t *testing.T) {
 		t.Fatalf("设置临时文件权限失败: %v", err)
 	}
 
+	// 获取临时文件 ID
+	tempID, err := getFileIdentity(tempPath)
+	if err != nil {
+		t.Fatalf("获取临时文件 ID 失败: %v", err)
+	}
+
 	// 调用 atomicPublish（应该失败，target 已存在）。
-	err = atomicPublish(tempPath, targetPath)
+	err = atomicPublish(tempPath, targetPath, tempID)
 	if err == nil {
 		t.Fatal("atomicPublish 应该失败（目标已存在），但成功了")
 	}
@@ -891,8 +897,14 @@ func TestWriteFileNoCleanupAfterSuccessfulPublish(t *testing.T) {
 		t.Fatalf("创建临时文件失败: %v", err)
 	}
 
+	// 获取临时文件 ID
+	tempID, err := getFileIdentity(tempPath)
+	if err != nil {
+		t.Fatalf("获取临时文件 ID 失败: %v", err)
+	}
+
 	// 调用 atomicPublish（应该成功）。
-	if err := atomicPublish(tempPath, targetPath); err != nil {
+	if err := atomicPublish(tempPath, targetPath, tempID); err != nil {
 		t.Fatalf("atomicPublish 失败: %v", err)
 	}
 

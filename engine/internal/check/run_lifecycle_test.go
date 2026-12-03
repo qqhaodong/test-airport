@@ -57,19 +57,19 @@ func openPersistedRunner(t *testing.T, executor Executor) (*persistedRunner, *st
 	}
 	t.Cleanup(func() { _ = st.Close() })
 	pr := &persistedRunner{Runner: NewRunnerWithContext(ctx, executor), st: st, dbPath: dbPath}
-	save := func(job Job) {
+	save := func(job Job) error {
 		payload, err := json.Marshal(job)
 		if err != nil {
 			t.Errorf("marshal job: %v", err)
-			return
+			return err
 		}
-		_ = st.SaveCheckRun(ctx, store.CheckRun{ID: job.ID, Status: string(job.Status), CreatedAt: job.CreatedAt, Payload: payload})
+		return st.SaveCheckRun(ctx, store.CheckRun{ID: job.ID, Status: string(job.Status), CreatedAt: job.CreatedAt, Payload: payload})
 	}
-	pr.SetOnStateChange(func(job Job) {
+	pr.SetOnStateChange(func(job Job) error {
 		if pr.state != nil {
 			pr.state(job)
 		}
-		save(job)
+		return save(job)
 	})
 	pr.SetOnFinished(save)
 	return pr, st
@@ -202,7 +202,6 @@ func TestQ2AcceptedWindowCancelDoesNotResurrect(t *testing.T) {
 	_ = pr.Shutdown(context.Background())
 }
 
-
 // 【Q1·守卫单元验证】beginPersist 的版本复核：过期快照被拒绝、当前快照放行、
 // 释放后可复用。这是「旧 queued 回调不再回退新状态」的核心机制单元。
 func TestQ1BeginPersistRejectsStaleSnapshot(t *testing.T) {
@@ -234,7 +233,7 @@ func TestQ1BeginPersistRejectsStaleSnapshot(t *testing.T) {
 }
 
 // 【Q1·done 载荷】自然完成后 SQLite 必须是 done + completed + 完整 Results
-//（顺序化落库的最终状态断言；屏障式交错由 beginPersist 单元测试覆盖）。
+// （顺序化落库的最终状态断言；屏障式交错由 beginPersist 单元测试覆盖）。
 func TestQ1DonePayloadPersistedCompletely(t *testing.T) {
 	exec := ExecutorFunc(func(ctx context.Context, node NodeRef, options Options) NodeResult {
 		return NodeResult{NodeID: node.ID, NodeName: node.Name, Status: "ok"}
@@ -300,21 +299,21 @@ func TestQ1StaleQueuedCallbackLosesToLaterStates(t *testing.T) {
 				capturedSeq uint64
 				hasCaptured bool
 			)
-			pr.SetOnStateChange(func(job Job) {
+			pr.SetOnStateChange(func(job Job) error {
 				// 注意：这里替换掉了 openPersistedRunner 的默认落库接线，
 				// 因此除 queued 外的每个状态都要自己落库（走真实 save 路径）。
 				if job.Status == StatusQueued {
 					captured = job
 					capturedSeq = job.persistSeq
 					hasCaptured = true
-					return // 模拟：这次落库调用被延迟
+					return nil // 模拟：这次落库调用被延迟
 				}
 				payload, err := json.Marshal(job)
 				if err != nil {
 					t.Errorf("marshal job: %v", err)
-					return
+					return err
 				}
-				_ = pr.st.SaveCheckRun(context.Background(), store.CheckRun{
+				return pr.st.SaveCheckRun(context.Background(), store.CheckRun{
 					ID: job.ID, Status: string(job.Status), CreatedAt: job.CreatedAt, Payload: payload,
 				})
 			})
@@ -506,19 +505,19 @@ func TestQ1ConcurrentStaleReplaysCannotRegressDone(t *testing.T) {
 	var captured Job
 	var capturedSeq uint64
 	capturedOnce := false
-	pr.SetOnStateChange(func(job Job) {
+	pr.SetOnStateChange(func(job Job) error {
 		if job.Status == StatusQueued && !capturedOnce {
 			capturedOnce = true
 			captured = job
 			capturedSeq = job.persistSeq
-			return // 该次落库被「延迟」
+			return nil // 该次落库被「延迟」
 		}
 		payload, err := json.Marshal(job)
 		if err != nil {
 			t.Errorf("marshal job: %v", err)
-			return
+			return err
 		}
-		_ = pr.st.SaveCheckRun(context.Background(), store.CheckRun{
+		return pr.st.SaveCheckRun(context.Background(), store.CheckRun{
 			ID: job.ID, Status: string(job.Status), CreatedAt: job.CreatedAt, Payload: payload,
 		})
 	})

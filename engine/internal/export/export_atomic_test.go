@@ -26,8 +26,14 @@ func TestAtomicPublishRejectsExistingTarget(t *testing.T) {
 		t.Fatalf("创建临时文件失败: %v", err)
 	}
 
+	// 获取临时文件 ID
+	tempID, err := getFileIdentity(tempPath)
+	if err != nil {
+		t.Fatalf("获取临时文件 ID 失败: %v", err)
+	}
+
 	// 3. 尝试 atomicPublish，应该失败。
-	err := atomicPublish(tempPath, finalPath)
+	err = atomicPublish(tempPath, finalPath, tempID)
 	if err == nil {
 		t.Fatal("atomicPublish 应该拒绝覆盖既有文件，但成功了")
 	}
@@ -61,8 +67,14 @@ func TestAtomicPublishPlaceholderNotReplaced(t *testing.T) {
 		t.Fatalf("创建新临时文件失败: %v", err)
 	}
 
+	// 获取临时文件 ID
+	tempID, err := getFileIdentity(tempPath)
+	if err != nil {
+		t.Fatalf("获取临时文件 ID 失败: %v", err)
+	}
+
 	// 3. 尝试发布，应该失败（占位符不被替换）。
-	err := atomicPublish(tempPath, finalPath)
+	err = atomicPublish(tempPath, finalPath, tempID)
 	if err == nil {
 		t.Fatal("atomicPublish 应该拒绝替换占位符文件")
 	}
@@ -86,8 +98,14 @@ func TestAtomicPublishSucceedsWhenTargetAbsent(t *testing.T) {
 		t.Fatalf("创建临时文件失败: %v", err)
 	}
 
+	// 获取临时文件 ID
+	tempID, err := getFileIdentity(tempPath)
+	if err != nil {
+		t.Fatalf("获取临时文件 ID 失败: %v", err)
+	}
+
 	// 2. 发布应该成功。
-	err := atomicPublish(tempPath, finalPath)
+	err = atomicPublish(tempPath, finalPath, tempID)
 	if err != nil {
 		t.Fatalf("atomicPublish 应该成功，实际失败: %v", err)
 	}
@@ -153,13 +171,13 @@ func TestWriteFileTargetConflictDuringPublish(t *testing.T) {
 	content := "proxies:\n  - name: conflict-test\n"
 
 	// 注入一个 publisher 在成功发布前制造目标占位。
-	publisherWithConflict := func(tempPath, finalPath string) error {
+	publisherWithConflict := func(tempPath, finalPath string, expectedID FileIdentity) error {
 		// 在 finalPath 写入占位符（模拟另一进程已先发布）。
 		if err := os.WriteFile(finalPath, []byte("# placeholder by concurrent process\nproxies:\n"), 0o600); err != nil {
 			return fmt.Errorf("模拟占位失败: %w", err)
 		}
 		// 然后调用真实 atomicPublish，应该失败（目标已存在）。
-		return atomicPublish(tempPath, finalPath)
+		return atomicPublish(tempPath, finalPath, expectedID)
 	}
 
 	// 调用 WriteFile 使用注入的 publisher。
@@ -219,11 +237,11 @@ func TestWriteFileTemporaryReoccupiedAfterPublish(t *testing.T) {
 	var tempPathUsed string
 
 	// 注入一个 publisher：先成功发布，再在原 tempPath 创建新文件。
-	publisherWithReoccupy := func(tempPath, finalPath string) error {
+	publisherWithReoccupy := func(tempPath, finalPath string, expectedID FileIdentity) error {
 		tempPathUsed = tempPath
 
 		// 先成功调用真实 atomicPublish。
-		if err := atomicPublish(tempPath, finalPath); err != nil {
+		if err := atomicPublish(tempPath, finalPath, expectedID); err != nil {
 			return err
 		}
 

@@ -12,3 +12,14 @@ import (
 func atomicPublishPlatform(tempPath, finalPath string) error {
 	return fmt.Errorf("当前平台 %s 不支持原子无覆盖发布操作，拒绝写入", "unix")
 }
+
+// normalizeSystemAlias 在通用 POSIX 平台上不执行路径规范化。
+// 直接返回原路径。
+func normalizeSystemAlias(path string) (string, error) {
+	return path, nil
+}
+
+// denormalizeSystemAlias 在通用 POSIX 平台上不执行反规范化。
+func denormalizeSystemAlias(normalizedPath string, originalAbsPath string) string {
+	return normalizedPath
+}

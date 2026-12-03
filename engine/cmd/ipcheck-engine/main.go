@@ -792,6 +792,8 @@ func (c offlineCache) CachedResult(ctx context.Context, nodeID string) (check.No
 // 为什么中间态也要写：排队位置只在排队时存在。只写终态的话，重启或另一个实例
 // 既看不到「还有哪些任务在排队」，也读不到它们最后已知的位置。
 // 这里不承诺重启后自动续跑：记录是历史快照，不是可恢复的运行时状态。
+//
+// F-01 修订：钩子返回错误，终态持久化失败将阻止对外宣称完成。
 func attachRunPersistence(runner *check.Runner, st *store.Store, logger *slog.Logger) {
 	if runner == nil || st == nil {
 		return
@@ -799,13 +801,13 @@ func attachRunPersistence(runner *check.Runner, st *store.Store, logger *slog.Lo
 	if logger == nil {
 		logger = slog.Default()
 	}
-	save := func(job check.Job) {
+	save := func(job check.Job) error {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 		payload, err := json.Marshal(job)
 		if err != nil {
 			logger.Error("marshal check run failed", "run_id", job.ID, "status", string(job.Status), "error", err)
-			return
+			return fmt.Errorf("序列化检查任务失败: %w", err)
 		}
 		if err := st.SaveCheckRun(ctx, store.CheckRun{
 			ID:              job.ID,
@@ -815,10 +817,13 @@ func attachRunPersistence(runner *check.Runner, st *store.Store, logger *slog.Lo
 			Payload:         payload,
 		}); err != nil {
 			logger.Error("persist check run failed", "run_id", job.ID, "status", string(job.Status), "error", err)
+			return fmt.Errorf("持久化检查任务失败: %w", err)
 		}
+		return nil
 	}
 	// 中间态（排队 / 位置前移 / 开跑 / 排队取消）与终态都走同一个写入器：
 	// 两条路径的分工只在于触发时机，落库格式必须完全一致。
+	// F-01 修订：钩子现在返回错误，中间态失败记录但不阻塞，终态失败将阻止发布。
 	runner.SetOnStateChange(save)
 	runner.SetOnFinished(save)
 }

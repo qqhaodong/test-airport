@@ -863,6 +863,8 @@ func (s *Server) handleSaveBackup(w http.ResponseWriter, r *http.Request) {
 		s.writeError(w, http.StatusInternalServerError, "BACKUP_WRITE_FAILED", err.Error(), nil)
 		return
 	}
+	// 从 savedPath 派生 dir，确保路径一致性（都是绝对或都是相对）
+	dir = filepath.Dir(savedPath)
 	// WriteFile 返回的 savedPath 包含随机后缀，提取实际文件名。
 	actualFileName := filepath.Base(savedPath)
 	s.writeJSON(w, http.StatusCreated, map[string]any{
