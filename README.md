@@ -77,3 +77,5 @@ pnpm test
 ```
 
 `pnpm test` 会运行前端 / 桌面端测试和 Go 引擎测试。
+
+Clash（mihomo）平台归档和打包约定见 [`clash-kernel/`](clash-kernel/README.md)。开发和默认测试不读取这里的归档。
