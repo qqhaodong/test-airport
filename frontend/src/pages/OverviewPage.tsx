@@ -761,7 +761,7 @@ export function OverviewPage() {
         />
       </div>
 
-      <div className="app-two-col">
+      <div className="app-two-col app-two-col--even app-card-grid">
         <Card
           title="近 7 天平均延迟趋势"
           meta={trendDays.current ? `当前 ${formatNumber(trendDays.current.avg as number)} ms` : undefined}
@@ -815,7 +815,7 @@ export function OverviewPage() {
           ) : (
             <>
               {regionRows.rows.length === 0 ? (
-                <p className="app-muted">「—」还没有可归属地区的检查结果。</p>
+                <div className="app-chart-empty">还没有可归属地区的检查结果。</div>
               ) : (
               <div className="app-dist" aria-label="地区可用节点分布（可用数前 6 的地区）">
                 {regionRows.rows.map((row) => {
@@ -842,9 +842,6 @@ export function OverviewPage() {
             </>
           )}
         </Card>
-      </div>
-
-      <div className="app-two-col app-two-col--even">
         <Card
           title="Google 与 AI 服务可用矩阵"
           actions={

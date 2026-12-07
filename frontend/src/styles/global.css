@@ -437,6 +437,40 @@ a:hover {
   grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 
+.app-two-col--stretch,
+.app-card-grid {
+  align-items: stretch;
+}
+
+@supports (grid-template-rows: subgrid) {
+  .app-card-grid > .ui-card {
+    display: grid;
+    grid-row: span 2;
+    grid-template-rows: subgrid;
+    row-gap: 0;
+  }
+}
+
+.app-card-grid > .ui-card > .ui-card__body {
+  display: flex;
+  flex-direction: column;
+}
+
+.app-card-grid > .ui-card > .ui-card__body > .ui-empty:only-child {
+  flex: 1;
+  justify-content: flex-start;
+}
+
+.app-card-grid > .ui-card > .ui-card__body > .ui-empty:only-child > .ui-empty__actions {
+  margin-top: auto;
+  padding-top: 10px;
+}
+
+.app-card-grid .ui-card__title,
+.app-card-grid .ui-empty__description {
+  overflow-wrap: anywhere;
+}
+
 .app-chart-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -1849,13 +1883,18 @@ a:hover {
 
 .app-recommend-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
   gap: 12px;
 }
 
 .app-recommend-grid .ui-card.is-highlighted {
   border-color: var(--color-accent);
   box-shadow: 0 0 0 1px var(--color-accent-soft);
+}
+
+.app-recommend-actions {
+  margin-top: auto;
+  padding-top: var(--space-3);
 }
 
 /* 综合分：卡片里的核心指标，用 metric 档，不再与卡片标题同一字号。 */
@@ -4164,7 +4203,7 @@ a:hover {
 
 /* —— 推荐（屏 28）：Top3 卡、四维拆解、候选表、未入选原因 —— */
 .app-page--t14-text .app-recommend-grid {
-  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr));
   gap: 16px;
 }
 

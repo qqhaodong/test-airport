@@ -184,7 +184,7 @@ export function RecommendPage() {
 
       {!isLoading && !isError && data?.hasRun && candidates.length > 0 && (
         <>
-          <div className="app-recommend-grid">
+          <div className="app-recommend-grid app-card-grid">
             {top3.map((candidate) => (
               <Card
                 key={candidate.nodeId}
@@ -223,7 +223,16 @@ export function RecommendPage() {
                     label={`${candidate.nodeName} 纯净度评分`}
                   />
                 </details>
-                <div className="app-row">
+                {staleFor(staleById, candidate.nodeId) && (
+                  <p
+                    className="app-note-inline app-note-inline--warn"
+                    role="status"
+                    data-testid={`recommend-stale-note-${candidate.nodeId}`}
+                  >
+                    {staleMessage(staleFor(staleById, candidate.nodeId))}（推荐基于历史快照，不会被改写）
+                  </p>
+                )}
+                <div className="app-row app-recommend-actions">
                   <Button size="sm" variant="primary" onClick={() => exportNode(candidate)}>
                     导出此节点配置
                   </Button>
@@ -238,15 +247,6 @@ export function RecommendPage() {
                     </Button>
                   )}
                 </div>
-                {staleFor(staleById, candidate.nodeId) && (
-                  <p
-                    className="app-note-inline app-note-inline--warn"
-                    role="status"
-                    data-testid={`recommend-stale-note-${candidate.nodeId}`}
-                  >
-                    {staleMessage(staleFor(staleById, candidate.nodeId))}（推荐基于历史快照，不会被改写）
-                  </p>
-                )}
               </Card>
             ))}
           </div>

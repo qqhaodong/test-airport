@@ -220,7 +220,7 @@ export function TrendsPage() {
        * 渲染，四张卡各自提示「回上方勾选」——那是可恢复的操作指引，不是重复空态。
        */}
       {trends.length > 0 && (
-        <div className="app-chart-grid">
+        <div className="app-chart-grid app-card-grid">
           <Card title="Google 延迟趋势">
             {selectedTrends.length === 0 ? (
               <EmptyState

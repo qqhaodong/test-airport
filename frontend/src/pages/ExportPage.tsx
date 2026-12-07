@@ -446,7 +446,7 @@ export function ExportPage() {
       )}
 
       {tab === 'quick' && (
-        <div className="app-two-col">
+        <div className="app-two-col app-two-col--stretch">
           <div className="app-stack">
             <Card title="模板与输出">
               <SegmentedControl

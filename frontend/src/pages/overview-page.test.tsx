@@ -1969,7 +1969,7 @@ describe('OverviewPage 窄范围修复：查询三态分离与服务矩阵口径
 
     expect(screen.queryByText('还没有检查结果')).toBeNull()
     expect(screen.queryByText('还没有检查记录')).toBeNull()
-    expect(screen.queryByText('「—」还没有可归属地区的检查结果。')).toBeNull()
+    expect(screen.queryByText('还没有可归属地区的检查结果。')).toBeNull()
     expect(screen.queryByText('离岸骨干链路接入率需先完成检查')).toBeNull()
 
     expect(kpiValue('metric-ai-all')).toBe('—')
@@ -2070,7 +2070,7 @@ describe('OverviewPage 窄范围修复：查询三态分离与服务矩阵口径
 
     expect(screen.queryByText('还没有检查结果')).toBeNull()
     expect(screen.queryByText('还没有检查记录')).toBeNull()
-    expect(screen.queryByText('「—」还没有可归属地区的检查结果。')).toBeNull()
+    expect(screen.queryByText('还没有可归属地区的检查结果。')).toBeNull()
   })
 
   it('1e. runs 失败但 latest-results 就绪：延迟卡披露运行历史读取失败，不冒称无基线', async () => {
