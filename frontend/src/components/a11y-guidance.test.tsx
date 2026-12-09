@@ -4,7 +4,7 @@ import { EnginePill, StatusBadge } from '@ipcheck/ui'
 import type { CheckStatus, EnginePillStatus } from '@ipcheck/ui'
 import { installBridge, m2Meta, makeNode, renderRoute, resetHarness } from '../test/harness'
 import { json, mockApi } from '../test/api-mock'
-import type { MockRoute } from '../test/api-mock'
+import type { MockApiHandle, MockRoute } from '../test/api-mock'
 
 /**
  * Task 16R：状态编码与首检无障碍的回归网（行为级，非截图）。
@@ -82,11 +82,14 @@ describe('首检引导（全窗）的键盘与读屏契约', () => {
     window.localStorage.setItem('ipcheck.guide.state', 'skipped')
     installBridge()
     // 计数来自引擎 meta（/api/v1/meta），入口条只在 runs === 0 时出现。
-    mockApi(guideRoutes(), m2Meta({ counts: { subscriptions: 1, nodes: 1, runs: 0 } }))
+    api = mockApi(guideRoutes(), m2Meta({ counts: { subscriptions: 1, nodes: 1, runs: 0 } }))
   })
 
   /** 测试手里握着的事件流：推 finished 之前检查一直处于进行中。 */
   let finishRun: (() => void) | null = null
+
+  /** 合成引擎的请求记录：用来核对「开始体检」只提交一次检查。 */
+  let api: MockApiHandle
 
   /** 合成引擎：已有 1 个节点，检查在测试推送 finished 后 done（example.com 夹具）。 */
   function guideRoutes(): MockRoute[] {
@@ -199,10 +202,34 @@ describe('首检引导（全窗）的键盘与读屏契约', () => {
     await openGuideFromEntryBar()
     const dialog = await screen.findByRole('dialog', { name: '开始前导入节点' })
     await within(dialog).findByTestId('guide-existing-nodes')
+
+
+    // F1 修复：「下一步」进入范围确认屏，而不是直接开始检查
     fireEvent.click(within(dialog).getByRole('button', { name: /下一步/ }))
+
+
+    // 等待范围确认屏出现
+    await screen.findByTestId('guide-scope-confirm')
+    const scopeDialog = await screen.findByRole('dialog', { name: '开始前导入节点' })
+
+
+    // 等待「开始体检」按钮可操作（importing=false 且 starting=false）。按精确名称查询：
+    // 空闲状态的可访问名就是按钮文字，不能带着「下一步」批次遗留的 loading 图标。
+    // 项目没有装 jest-dom，直接断言原生 disabled 属性。
+    const startButton = within(scopeDialog).getByRole('button', { name: '开始体检' }) as HTMLButtonElement
+    await waitFor(() => {
+      expect(startButton.disabled).toBe(false)
+    })
+    expect(startButton.hasAttribute('aria-busy')).toBe(false)
+    expect(api.count('/api/v1/runs', 'POST')).toBe(0)
+
+    // 点击「开始体检」才真正发起检查并进入检查页
+    fireEvent.click(startButton)
 
     const checking = await screen.findByRole('heading', { name: '正在检查节点' })
     await waitFor(() => expect(document.activeElement).toBe(checking))
+    // 提交检查只一次；此时事件流还没回报，不拿创建快照冒充进度。
+    expect(api.count('/api/v1/runs', 'POST')).toBe(1)
 
     await waitFor(() => expect(finishRun).toBeTruthy())
     finishRun?.()

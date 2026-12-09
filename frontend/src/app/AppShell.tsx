@@ -2,6 +2,7 @@ import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { Banner, Button, IconNodes, IconPlay, SegmentedControl, cx } from '@ipcheck/ui'
 import { useEngine } from '../api/engine-context'
 import { GuideHost, useGuideHost } from '../components/guide-host'
+import { ModalLayersProvider, useOpenModalCount } from './modal-layers'
 import { NAV_ITEMS, pageIdentity } from './nav'
 import { useTheme } from './theme'
 import type { ThemePreference } from './theme'
@@ -20,16 +21,32 @@ const THEME_OPTIONS = [
   { value: 'dark', label: '深色' },
 ]
 
+/** 壳层同时是模态层登记表的宿主：整窗模态都挂在它下面，背景隔离由它统一持有。 */
 export function AppShell() {
+  return (
+    <ModalLayersProvider>
+      <AppShellFrame />
+    </ModalLayersProvider>
+  )
+}
+
+function AppShellFrame() {
   const location = useLocation()
   const navigate = useNavigate()
   const identity = pageIdentity(location.pathname)
   const { preference, setPreference } = useTheme()
-  const { config, meta, status, error, refresh, retryEngine } = useEngine()
+  const { config, meta, status, error, canRetry, refresh, retryEngine } = useEngine()
+  const exitUnconfirmed = error?.includes('目前无法确认它已停止') ?? false
+  const revealEngineLogs = () => {
+    if (config?.logsDir) void window.ipcheck?.revealPath(config.logsDir)
+  }
   const isMac = config?.platform === 'darwin'
   const guide = useGuideHost()
-  // 首检引导打开时它就是整个窗口：背景四块整体 inert，键盘到不了、读屏读不到。
-  const background = guide.open ? { inert: true, 'aria-hidden': true } : {}
+  const openLayers = useOpenModalCount()
+  // 整窗模态层（首检引导、节点详情抽屉…）打开时它就是整个窗口：背景整体 inert，键盘到不了、
+  // 读屏读不到。壳层是背景隔离的唯一属主：只要还有任一层打开，关闭其中一层也不会撤掉
+  // 其余层仍然需要的隔离。
+  const background = guide.open || openLayers > 0 ? { inert: true, 'aria-hidden': true } : {}
 
   return (
     <div className="app-shell">
@@ -100,9 +117,19 @@ export function AppShell() {
                   ? `${meta?.platform ?? 'macOS'} · ${meta?.arch ?? ''} · 本地回环`
                   : (error ?? '正在连接本地 Go 引擎')}
               </p>
-              {status !== 'ready' && (
+              {status !== 'ready' && canRetry && (
+                <button type="button" className="app-link-button" onClick={() => void retryEngine()}>
+                  重试引擎
+                </button>
+              )}
+              {status !== 'ready' && !canRetry && (
                 <button type="button" className="app-link-button" onClick={refresh}>
-                  重新连接
+                  刷新引擎状态
+                </button>
+              )}
+              {exitUnconfirmed && config?.logsDir && (
+                <button type="button" className="app-link-button" onClick={revealEngineLogs}>
+                  查看引擎日志
                 </button>
               )}
             </div>
@@ -115,15 +142,25 @@ export function AppShell() {
               <Banner
                 className="app-global-banner"
                 tone="danger"
-                title="本地引擎未连接"
+                title={exitUnconfirmed ? '本地引擎退出超时' : '本地引擎未连接'}
                 description={
                   error ??
                   '界面可以浏览，但订阅、检查与导出都不可用。请重试，或查看日志定位引擎启动失败的原因。'
                 }
                 actions={
-                  <Button size="sm" onClick={() => void retryEngine()}>
-                    重试启动本地服务
-                  </Button>
+                  <div className="app-engine-recovery-actions">
+                    {canRetry && (
+                      <Button size="sm" onClick={() => void retryEngine()}>
+                        重试启动本地服务
+                      </Button>
+                    )}
+                    {exitUnconfirmed && config?.logsDir && (
+                      <Button size="sm" variant="secondary" onClick={revealEngineLogs}>
+                        查看引擎日志
+                      </Button>
+                    )}
+                    {!canRetry && <span>确认引擎退出前，启动已暂停。</span>}
+                  </div>
                 }
               />
             )}
@@ -134,7 +171,7 @@ export function AppShell() {
 
       {/* 常驻引导宿主：挂在背景四块之外（它们 inert 时引导本身仍可操作），
           任何页面都能「重新打开引导」并真正看到全窗引导。 */}
-      <GuideHost open={guide.open} onFinish={guide.finish} />
+      <GuideHost open={guide.open} onFinish={guide.finish} onDefer={guide.defer} />
     </div>
   )
 }

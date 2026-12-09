@@ -15,11 +15,12 @@ import (
 
 // Info 是 runtime/engine.json 的内容。
 type Info struct {
-	PID       int       `json:"pid"`
-	Port      int       `json:"port"`
-	StartedAt time.Time `json:"startedAt"`
-	Version   string    `json:"version"`
-	BaseURL   string    `json:"baseUrl"`
+	PID              int       `json:"pid"`
+	Port             int       `json:"port"`
+	StartedAt        time.Time `json:"startedAt"`
+	ProcessCreatedAt time.Time `json:"processCreatedAt"` // 进程真实创建时间（Windows 用 GetProcessTimes）
+	Version          string    `json:"version"`
+	BaseURL          string    `json:"baseUrl"`
 }
 
 // FileName 是握手文件名，放在数据目录根部。
@@ -115,6 +116,9 @@ func (i Info) validate() error {
 	}
 	if i.StartedAt.IsZero() {
 		return errors.New("handshake: startedAt is required")
+	}
+	if i.ProcessCreatedAt.IsZero() {
+		return errors.New("handshake: processCreatedAt is required")
 	}
 	if i.Version == "" {
 		return errors.New("handshake: version is required")

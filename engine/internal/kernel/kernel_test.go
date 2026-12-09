@@ -494,28 +494,32 @@ func TestDefaultLockMatchesOfficialReleaseEvidence(t *testing.T) {
 	}
 
 	evidencePath := filepath.Join("..", "..", "..", "docs", "evidence", "m2", "mihomo-v1.19.14-official.json")
-	data, err := os.ReadFile(evidencePath)
+	_, evidence, err := readAndValidateOfficialEvidence(evidencePath, lock)
 	if err != nil {
 		t.Fatalf("读取官方来源证据失败（先跑 pnpm evidence:mihomo-source）: %v", err)
 	}
-	var evidence struct {
-		Version        string            `json:"version"`
-		OfficialAssets map[string]string `json:"officialAssets"`
-		Lock           struct {
-			AssetNames []string `json:"assetNames"`
-		} `json:"lock"`
+	// Fail-closed: 版本必须精确匹配
+	if evidence.Version == "" {
+		t.Fatal("证据版本为空，必须明确记录")
 	}
-	if err := json.Unmarshal(data, &evidence); err != nil {
-		t.Fatalf("解析官方来源证据失败: %v", err)
-	}
-	if evidence.Version != "" && evidence.Version != lock.Version {
+	if evidence.Version != lock.Version {
 		t.Fatalf("证据版本 %q 与锁版本 %q 不一致", evidence.Version, lock.Version)
 	}
-	if len(evidence.OfficialAssets) == 0 {
-		t.Fatal("官方资产列表为空，证据不完整")
+	// Fail-closed: 官方资产数必须 >= 锁资产数（官方有更多平台资产，但我们只锁定需要的）
+	if len(evidence.OfficialAssets) < len(lock.Assets) {
+		t.Fatalf("官方资产数 %d 少于锁资产数 %d，证据不完整", len(evidence.OfficialAssets), len(lock.Assets))
 	}
+	// Fail-closed: 证据中记录的锁资产名数量必须与锁资产数相等
 	if len(evidence.Lock.AssetNames) != len(lock.Assets) {
-		t.Fatalf("锁资产数 %d 与证据列表 %d 不一致", len(lock.Assets), len(evidence.Lock.AssetNames))
+		t.Fatalf("证据列表资产数 %d 与锁资产数 %d 不一致", len(evidence.Lock.AssetNames), len(lock.Assets))
+	}
+	// Fail-closed: 检查重复名称
+	seen := make(map[string]bool)
+	for _, name := range evidence.Lock.AssetNames {
+		if seen[name] {
+			t.Fatalf("证据列表中资产名重复: %s", name)
+		}
+		seen[name] = true
 	}
 
 	verified := readLockVerificationEvidence(t)
@@ -524,6 +528,15 @@ func TestDefaultLockMatchesOfficialReleaseEvidence(t *testing.T) {
 		officialDigest, ok := evidence.OfficialAssets[asset.Name]
 		if !ok {
 			t.Errorf("资产 %s 不在官方 v1.19.14 资产列表里，下载地址可能是臆造的", asset.Name)
+			continue
+		}
+		// Fail-closed: digest 必须非空且格式有效
+		if officialDigest == "" {
+			t.Errorf("资产 %s 的官方 digest 为空", asset.Name)
+			continue
+		}
+		if !validSHA256(officialDigest) {
+			t.Errorf("资产 %s 的官方 digest %q 格式无效", asset.Name, officialDigest)
 			continue
 		}
 		if !strings.EqualFold(officialDigest, asset.SHA256) {
@@ -538,15 +551,22 @@ func TestDefaultLockMatchesOfficialReleaseEvidence(t *testing.T) {
 			t.Errorf("资产 %s 缺少真实归档实测证据（lock-verification.json）", asset.Name)
 			continue
 		}
-		if measured.ArchiveSHA256 != "" && !strings.EqualFold(measured.ArchiveSHA256, asset.SHA256) {
+		// Fail-closed: 实测证据的关键字段必须非空
+		if measured.ArchiveSHA256 == "" {
+			t.Errorf("资产 %s 的实测压缩摘要为空", asset.Name)
+		} else if !strings.EqualFold(measured.ArchiveSHA256, asset.SHA256) {
 			t.Errorf("资产 %s 的压缩摘要与实测值不一致: 锁 %q / 实测 %q",
 				asset.Name, asset.SHA256, measured.ArchiveSHA256)
 		}
-		if measured.ProductSHA256 == "" || !strings.EqualFold(measured.ProductSHA256, asset.BinarySHA256) {
+		if measured.ProductSHA256 == "" {
+			t.Errorf("资产 %s 的实测产物摘要为空", asset.Name)
+		} else if !strings.EqualFold(measured.ProductSHA256, asset.BinarySHA256) {
 			t.Errorf("资产 %s 的产物摘要与实测值不一致: 锁 %q / 实测 %q",
 				asset.Name, asset.BinarySHA256, measured.ProductSHA256)
 		}
-		if measured.OfficialPageDigest != "" && !strings.EqualFold(measured.OfficialPageDigest, asset.SHA256) {
+		if measured.OfficialPageDigest == "" {
+			t.Errorf("资产 %s 的实测记录缺少官方页面 digest", asset.Name)
+		} else if !strings.EqualFold(measured.OfficialPageDigest, asset.SHA256) {
 			t.Errorf("资产 %s 的实测记录引用了另一份官方 digest: %q", asset.Name, measured.OfficialPageDigest)
 		}
 		if measured.BinaryVersion != "" && !strings.Contains(measured.BinaryVersion, "v"+lock.Version) {
@@ -561,6 +581,71 @@ func TestDefaultLockMatchesOfficialReleaseEvidence(t *testing.T) {
 	if err := lock.Validate(); err != nil {
 		t.Fatalf("正式锁必须完整可校验: %v", err)
 	}
+}
+
+type officialEvidenceFile struct {
+	Version        string            `json:"version"`
+	OfficialAssets map[string]string `json:"officialAssets"`
+	Lock           struct {
+		AssetNames []string `json:"assetNames"`
+	} `json:"lock"`
+}
+
+func readAndValidateOfficialEvidence(path string, lock Lock) ([]byte, officialEvidenceFile, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, officialEvidenceFile{}, err
+	}
+	var evidence officialEvidenceFile
+	if err := json.Unmarshal(data, &evidence); err != nil {
+		return nil, officialEvidenceFile{}, err
+	}
+	if _, err := validateOfficialEvidence(data, lock); err != nil {
+		return nil, officialEvidenceFile{}, err
+	}
+	return data, evidence, nil
+}
+
+// validateOfficialEvidence is the production-shaped parser used by the gate and
+// by its negative tests. It rejects missing/empty version, duplicate locked names,
+// missing locked assets, and malformed or mismatched platform digests.
+func validateOfficialEvidence(data []byte, lock Lock) (map[string]string, error) {
+	var evidence struct {
+		Version        string            `json:"version"`
+		OfficialAssets map[string]string `json:"officialAssets"`
+		Lock           struct {
+			AssetNames []string `json:"assetNames"`
+		} `json:"lock"`
+	}
+	if err := json.Unmarshal(data, &evidence); err != nil {
+		return nil, fmt.Errorf("解析官方来源证据失败: %w", err)
+	}
+	if evidence.Version != lock.Version {
+		return nil, fmt.Errorf("证据版本 %q 与锁版本 %q 不一致", evidence.Version, lock.Version)
+	}
+	if len(evidence.OfficialAssets) < len(lock.Assets) {
+		return nil, fmt.Errorf("官方资产数 %d 少于锁资产数 %d", len(evidence.OfficialAssets), len(lock.Assets))
+	}
+	if len(evidence.Lock.AssetNames) != len(lock.Assets) {
+		return nil, fmt.Errorf("证据锁资产列表数 %d 与锁资产数 %d 不一致", len(evidence.Lock.AssetNames), len(lock.Assets))
+	}
+	seen := make(map[string]struct{}, len(evidence.Lock.AssetNames))
+	for _, name := range evidence.Lock.AssetNames {
+		if _, ok := seen[name]; ok {
+			return nil, fmt.Errorf("证据锁资产列表重复: %s", name)
+		}
+		seen[name] = struct{}{}
+		if _, err := findAsset(lock, name); err != nil {
+			return nil, err
+		}
+	}
+	for _, asset := range lock.Assets {
+		digest, ok := evidence.OfficialAssets[asset.Name]
+		if !ok || !validSHA256(digest) || !strings.EqualFold(digest, asset.SHA256) {
+			return nil, fmt.Errorf("官方资产 %s 缺失或 digest 无效/不匹配", asset.Name)
+		}
+	}
+	return evidence.OfficialAssets, nil
 }
 
 type measuredAsset struct {
@@ -611,4 +696,117 @@ func findAsset(lock Lock, name string) (Asset, error) {
 		}
 	}
 	return Asset{}, fmt.Errorf("锁里没有资产 %s", name)
+}
+
+// TestOfficialEvidenceFailsClosed 验证证据文件的 fail-closed 行为：
+// 缺失字段、空摘要、格式错误、重复名称、错误版本等必须导致测试失败。
+func TestOfficialEvidenceFailsClosed(t *testing.T) {
+	lock := DefaultLock()
+	t.Run("缺失官方证据文件应失败", func(t *testing.T) {
+		path := filepath.Join(t.TempDir(), "nonexistent.json")
+		if _, _, err := readAndValidateOfficialEvidence(path, lock); err == nil {
+			t.Fatal("生产证据读取入口必须拒绝缺失文件")
+		}
+	})
+
+	t.Run("空版本应失败", func(t *testing.T) {
+		path := filepath.Join(t.TempDir(), "official.json")
+		data := []byte(`{"version":"","officialAssets":{},"lock":{"assetNames":[]}}`)
+		if err := os.WriteFile(path, data, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if _, _, err := readAndValidateOfficialEvidence(path, lock); err == nil {
+			t.Fatal("空版本必须被生产证据校验拒绝")
+		}
+	})
+
+	t.Run("版本不匹配应失败", func(t *testing.T) {
+		path := filepath.Join(t.TempDir(), "official.json")
+		data := []byte(`{"version":"1.0.0","officialAssets":{},"lock":{"assetNames":[]}}`)
+		if err := os.WriteFile(path, data, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if _, _, err := readAndValidateOfficialEvidence(path, lock); err == nil {
+			t.Fatal("错误版本必须被生产证据校验拒绝")
+		}
+	})
+
+	t.Run("重复资产名应失败", func(t *testing.T) {
+		// 构造四项有效官方资产与完整摘要（来自 mihomo-v1.19.14-official.json）
+		officialAssets := map[string]string{
+			"mihomo-windows-amd64-v1.19.14.zip": "f90193f8cd47c11ba23c3d4d09f79e287575a8df1c48bf380623c480b1d8c567",
+			"mihomo-darwin-arm64-v1.19.14.gz":   "5cfff7d4a41edc9b7eabaf9a5e26976626bafef78e77c76034dbbca6489cfd34",
+			"mihomo-darwin-amd64-v1.19.14.gz":   "c92c230c4d7371058dac8fd4e756e9d151ae209bc7d8231e4713b535c9535fce",
+			"mihomo-linux-amd64-v1.19.14.gz":    "54219a6f20e9d4e47378be6e33a66ce52cb450f58ee572d02bde7dcfd9679944",
+		}
+		assetsJSON, _ := json.Marshal(officialAssets)
+
+		// 先验证四个合法名的正例通过
+		validNames := []string{
+			"mihomo-windows-amd64-v1.19.14.zip",
+			"mihomo-darwin-arm64-v1.19.14.gz",
+			"mihomo-darwin-amd64-v1.19.14.gz",
+			"mihomo-linux-amd64-v1.19.14.gz",
+		}
+		validNamesJSON, _ := json.Marshal(validNames)
+		validPayload := fmt.Sprintf(`{"version":%q,"officialAssets":%s,"lock":{"assetNames":%s}}`,
+			Version, string(assetsJSON), string(validNamesJSON))
+		validPath := filepath.Join(t.TempDir(), "valid-official.json")
+		if err := os.WriteFile(validPath, []byte(validPayload), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if _, _, err := readAndValidateOfficialEvidence(validPath, lock); err != nil {
+			t.Fatalf("四项合法名的正例应通过，实际错误: %v", err)
+		}
+
+		// 将第四项替换为第一项的重复名，断言能明确区分重复错误
+		duplicateNames := []string{
+			"mihomo-windows-amd64-v1.19.14.zip",
+			"mihomo-darwin-arm64-v1.19.14.gz",
+			"mihomo-darwin-amd64-v1.19.14.gz",
+			"mihomo-windows-amd64-v1.19.14.zip", // 重复第一项
+		}
+		duplicateNamesJSON, _ := json.Marshal(duplicateNames)
+		duplicatePayload := fmt.Sprintf(`{"version":%q,"officialAssets":%s,"lock":{"assetNames":%s}}`,
+			Version, string(assetsJSON), string(duplicateNamesJSON))
+		duplicatePath := filepath.Join(t.TempDir(), "duplicate-official.json")
+		if err := os.WriteFile(duplicatePath, []byte(duplicatePayload), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		_, _, err := readAndValidateOfficialEvidence(duplicatePath, lock)
+		if err == nil {
+			t.Fatal("重复资产名必须被生产证据校验拒绝")
+		}
+		if !strings.Contains(err.Error(), "重复") {
+			t.Errorf("错误消息应明确提到重复，实际错误: %v", err)
+		}
+	})
+
+	t.Run("无效SHA256格式应失败", func(t *testing.T) {
+		invalid := []string{
+			"",
+			"abc",
+			"g" + strings.Repeat("0", 63), // 非十六进制
+			strings.Repeat("0", 63),       // 长度不足
+			strings.Repeat("0", 65),       // 长度过长
+		}
+		for _, s := range invalid {
+			if validSHA256(s) {
+				t.Errorf("SHA256 %q 应被视为无效", s)
+			}
+		}
+	})
+
+	t.Run("有效SHA256格式应通过", func(t *testing.T) {
+		valid := []string{
+			strings.Repeat("0", 64),
+			"f90193f8cd47c11ba23c3d4d09f79e287575a8df1c48bf380623c480b1d8c567",
+			"F90193F8CD47C11BA23C3D4D09F79E287575A8DF1C48BF380623C480B1D8C567", // 大写也有效
+		}
+		for _, s := range valid {
+			if !validSHA256(s) {
+				t.Errorf("SHA256 %q 应被视为有效", s)
+			}
+		}
+	})
 }

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { KeyboardEvent as ReactKeyboardEvent } from 'react'
+import { createPortal } from 'react-dom'
 import { useQuery } from '@tanstack/react-query'
 import { Button, IconClose, SegmentedControl, cx } from '@ipcheck/ui'
 import { PROTOCOL_LABELS } from '@ipcheck/contracts'
@@ -11,6 +12,7 @@ import { CHECKS_UNAVAILABLE_HINT, CHECKS_UNAVAILABLE_NOTICE } from './checks-gat
 import { ConfigStaleHint } from './config-stale-hint'
 import { needsRefreshHint } from '../lib/config-stale'
 import { latencyText, serviceState, speedText, streamingText } from '../lib/node-result'
+import { useModalLayer } from '../app/modal-layers'
 
 /**
  * 节点详情抽屉（Word 5.1.2（1）图15-18，表8/表9）。
@@ -47,6 +49,13 @@ export interface NodeDetailDrawerProps {
   checksReady: boolean
   /** 该节点最新结果的配置修订失效记录；缺省表示没有过期状态，不显示提示。 */
   configStale?: ConfigStale
+  /** F2 重新检查错误：非空时在抽屉内显示，确保可见且 AX 可访问，不依赖 inert 背景。 */
+  recheckError?: string
+  /** F2 重新检查未知结果：true 时显示诚实提示，不声称失败或取消，禁止隐式重试。 */
+  recheckUnknown?: boolean
+  /** F2 重新检查忙碌：true 时按钮禁用并显示加载状态。 */
+  recheckBusy?: boolean
+  onNavigateToRuns?: () => void
   onClose: () => void
   onRecheck: () => void
 }
@@ -82,6 +91,10 @@ export function NodeDetailDrawer({
   subscriptionName,
   checksReady,
   configStale,
+  recheckError,
+  recheckUnknown,
+  recheckBusy,
+  onNavigateToRuns,
   onClose,
   onRecheck,
 }: NodeDetailDrawerProps) {
@@ -90,18 +103,85 @@ export function NodeDetailDrawer({
   const [latencyRange, setLatencyRange] = useState('7')
   const closeRef = useRef<HTMLButtonElement>(null)
   const tablistRef = useRef<HTMLDivElement>(null)
+  const panelRef = useRef<HTMLElement>(null)
+  const backdropRef = useRef<HTMLDivElement>(null)
+
+  // F2 modal accessibility: 抽屉是模态层登记表里的一层。背景的 inert / aria-hidden 由壳层
+  // 统一持有（只要还有任一层打开就保持），抽屉自己不往壳层的背景区域写 inert。
+  // 抽屉只负责自己这一层：打开时聚焦关闭按钮，并保证回焦的兜底目标可聚焦。
+  const layer = useModalLayer(true)
 
   useEffect(() => {
+    const mainContent = document.getElementById('main-content')
+    // 触发按钮消失时的回焦兜底：「跳到主要内容」的落点，让它可以被程序聚焦。
+    if (mainContent && mainContent.getAttribute('tabindex') === null) {
+      mainContent.setAttribute('tabindex', '-1')
+    }
     closeRef.current?.focus()
+  }, [])
+
+  // 被更高的模态层压住后回到栈顶：焦点原在刚关闭的那一层里，接回本层的关闭按钮。
+  const wasCovered = useRef(false)
+  useEffect(() => {
+    if (layer.covered) {
+      wasCovered.current = true
+    } else if (wasCovered.current) {
+      wasCovered.current = false
+      closeRef.current?.focus()
+    }
+  }, [layer.covered])
+
+  // F2 Tab trap: 循环焦点于抽屉内所有可聚焦元素。
+  useEffect(() => {
+    const panel = panelRef.current
+    if (!panel) return
+
     const onKeyDown = (event: KeyboardEvent) => {
+      // 只有栈顶的模态层处理键盘：被压住时不响应 Esc，也不把 Tab 拉回自己。
+      if (!layer.isTop) return
       if (event.key === 'Escape') {
         event.stopPropagation()
         onClose()
+        return
+      }
+
+      if (event.key !== 'Tab') return
+
+      // 获取所有实际可 Tab 的元素：排除 disabled 和 tabindex="-1"
+      const candidates = Array.from<HTMLElement>(
+        panel.querySelectorAll(
+          'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]',
+        ),
+      )
+      // 过滤掉 tabindex="-1" 的元素（包括 ARIA tabs roving tabindex）
+      const focusable = candidates.filter((el) => {
+        const tabIndex = el.getAttribute('tabindex')
+        return tabIndex !== '-1'
+      })
+      if (focusable.length === 0) return
+
+      const first = focusable[0]
+      const last = focusable[focusable.length - 1]
+      const active = document.activeElement
+
+      if (event.shiftKey) {
+        // Shift+Tab: 第一个元素跳到最后一个
+        if (active === first || !focusable.includes(active as HTMLElement)) {
+          event.preventDefault()
+          last?.focus()
+        }
+      } else {
+        // Tab: 最后一个元素跳回第一个
+        if (active === last || !focusable.includes(active as HTMLElement)) {
+          event.preventDefault()
+          first?.focus()
+        }
       }
     }
+
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [onClose])
+  }, [layer.isTop, onClose])
 
   const skipped = Boolean(latest?.error)
   const streaming = latest?.streaming
@@ -154,13 +234,19 @@ export function NodeDetailDrawer({
     }
   }
 
-  return (
-    <div className="app-drawer" role="presentation">
-      <div className="app-drawer__backdrop" onClick={onClose} />
+  return createPortal(
+    // 被更高的模态层压住时整层 inert 并对辅助技术隐藏（连同遮罩），回到栈顶时恢复。
+    <div
+      className="app-drawer"
+      role="presentation"
+      {...(layer.covered ? { inert: true, 'aria-hidden': true } : {})}
+    >
+      <div ref={backdropRef} className="app-drawer__backdrop" onClick={onClose} />
       <aside
+        ref={panelRef}
         className="app-drawer__panel"
         role="dialog"
-        aria-modal="false"
+        aria-modal="true"
         aria-label={`节点详情：${node.name}`}
         data-testid="node-detail-drawer"
       >
@@ -198,14 +284,50 @@ export function NodeDetailDrawer({
               <dd>{lastCheckedAt ? formatDateTime(lastCheckedAt) : '—'}</dd>
             </dl>
           </div>
+          {recheckBusy && (
+            <div
+              role="status"
+              aria-live="polite"
+              className="node-detail-recheck-status"
+            >
+              正在提交检查请求…
+            </div>
+          )}
+          {recheckUnknown && (
+            <>
+              <div
+                role="alert"
+                className="node-detail-recheck-unknown"
+              >
+                未能确认任务是否创建，请先查看检查记录；再次提交可能产生重复任务。
+              </div>
+              {onNavigateToRuns && (
+                <button type="button" className="app-link-button node-detail-recheck-action" onClick={onNavigateToRuns}>
+                  查看检查记录
+                </button>
+              )}
+            </>
+          )}
+          {recheckError && (
+            <div role="alert" className="node-detail-recheck-error">
+              {recheckError}
+            </div>
+          )}
           <div className="app-row">
             <Button
               size="sm"
               onClick={onRecheck}
-              disabled={!checksReady}
-              title={checksReady ? '对该节点发起一次检查' : CHECKS_UNAVAILABLE_HINT}
+              disabled={!checksReady || recheckBusy || recheckUnknown}
+              aria-busy={recheckBusy}
+              title={
+                recheckUnknown
+                  ? '无法确认结果，请先查看检查记录'
+                  : checksReady
+                    ? '对该节点发起一次检查'
+                    : CHECKS_UNAVAILABLE_HINT
+              }
             >
-              重新检查
+              {recheckBusy ? '检查中...' : '重新检查'}
             </Button>
             <button
               ref={closeRef}
@@ -478,7 +600,8 @@ export function NodeDetailDrawer({
           )}
         </div>
       </aside>
-    </div>
+    </div>,
+    document.body,
   )
 }
 

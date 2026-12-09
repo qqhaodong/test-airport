@@ -390,6 +390,30 @@ describe('节点总账接真实数据', () => {
     expect(body.nodeIds).toEqual(['node-hk'])
     expect(body.scope).toEqual({ kind: 'manual', nodeIds: ['node-hk'] })
     expect(body.checkItems).toEqual(['ai', 'purity'])
+    expect(body.clientRequestId).toMatch(/^[\w-]{22}$/)
+    await waitFor(() => expect(screen.getByRole('link', { name: '检查任务' }).getAttribute('aria-current')).toBe('page'))
+  })
+
+  it('分组返回未确认结果时，保留范围并阻止该订阅的节点再次发起', async () => {
+    const subscription = { ...TEST_SUBSCRIPTION, id: 'unknown-group' }
+    const node = makeNode({ id: 'unknown-group-node', name: '未确认组节点', subscriptionId: subscription.id })
+    const post = vi.fn(() => json({ id: 'unconfirmed-run', status: 'pending' }, 202))
+    renderNodes([...listRoutes([node], subscription), { method: 'POST', path: '/api/v1/runs', respond: post }])
+
+    await screen.findByText(node.name)
+    fireEvent.click(screen.getByRole('button', { name: '检查本组' }))
+    expect(await screen.findByText(/请先查看检查记录，避免重复提交/)).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: '详情 ›' }))
+
+    const drawer = await screen.findByRole('dialog', { name: `节点详情：${node.name}` })
+    expect((within(drawer).getByRole('button', { name: '重新检查' }) as HTMLButtonElement).disabled).toBe(true)
+    fireEvent.click(within(drawer).getByRole('button', { name: '查看检查记录' }))
+    await waitFor(() => expect(screen.getByRole('link', { name: '检查任务' }).getAttribute('aria-current')).toBe('page'))
+    fireEvent.click(screen.getByRole('link', { name: '节点管理' }))
+    fireEvent.click(await screen.findByRole('button', { name: '详情 ›' }))
+    const reopened = await screen.findByRole('dialog', { name: `节点详情：${node.name}` })
+    expect((within(reopened).getByRole('button', { name: '重新检查' }) as HTMLButtonElement).disabled).toBe(true)
+    expect(post).toHaveBeenCalledTimes(1)
   })
 
   it('右键菜单五项动作可用，复制走剪贴板并提示，Esc 关闭', async () => {

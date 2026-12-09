@@ -29,14 +29,46 @@ export interface EngineOptions {
   backoffMs?: number[]
   /** 握手超时（毫秒）。生产用默认 8 秒；测试注入短超时以真实驱动超时路径。 */
   handshakeTimeoutMs?: number
+  /** 子进程创建入口。生产使用 node:child_process.spawn，生命周期测试注入受控 fake。 */
+  spawnProcess?: typeof spawn
 }
 
 interface HandshakeInfo {
   pid?: number
   port?: number
   startedAt?: string
+  processCreatedAt?: string
   version?: string
   baseUrl?: string
+}
+
+export function buildWindowsOrphanCleanupArgs(
+  info: Pick<HandshakeInfo, 'pid' | 'processCreatedAt'>,
+  enginePath: string,
+): string[] {
+  if (!Number.isSafeInteger(info.pid) || info.pid! <= 0 || info.pid! > 0x7fffffff) {
+    throw new Error(`cleanupOrphan: invalid Windows PID ${String(info.pid)}`)
+  }
+  if (typeof info.processCreatedAt !== 'string' || info.processCreatedAt.trim() === '') {
+    throw new Error(`cleanupOrphan: PID ${info.pid} handshake lacks processCreatedAt`)
+  }
+  const createdAt = new Date(info.processCreatedAt)
+  if (!Number.isFinite(createdAt.getTime())) {
+    throw new Error(
+      `cleanupOrphan: PID ${info.pid} has invalid processCreatedAt=${JSON.stringify(info.processCreatedAt)}`,
+    )
+  }
+  if (!path.win32.isAbsolute(enginePath)) {
+    throw new Error(`cleanupOrphan: expected executable path must be absolute: ${enginePath}`)
+  }
+  return [
+    '--cleanup-orphan-pid',
+    String(info.pid),
+    '--cleanup-orphan-path',
+    enginePath,
+    '--cleanup-orphan-started',
+    info.processCreatedAt,
+  ]
 }
 
 const HANDSHAKE_TIMEOUT_MS = 8000
@@ -53,6 +85,8 @@ const RESTART_WINDOW_MS = 10 * 60 * 1000
 const MAX_RESTARTS = 3
 /** 首次启动（还没 everReady）的有界自动恢复：耗尽后交给用户手动重试。 */
 const MAX_FIRST_START_ATTEMPTS = 3
+/** Go 孤儿清理在终止后还会等待最多 3 秒；外层还需覆盖 helper 启动与身份查询。 */
+const ORPHAN_CLEANUP_HELPER_TIMEOUT_MS = 5000
 const DEFAULT_BACKOFF_MS = [1000, 2000, 4000]
 
 /**
@@ -66,6 +100,9 @@ export class EngineSupervisor extends EventEmitter {
   private readonly token: string
   private baseUrl = ''
   private child: ChildProcess | null = null
+  private readonly failedSpawnChildren = new WeakSet<ChildProcess>()
+  private shutdownUnconfirmed = false
+  private stopInFlight: Promise<void> | null = null
   private logStream: WriteStream | null = null
   private spawnError: Error | null = null
   private state: EngineState = { status: 'starting', restarts: 0 }
@@ -86,6 +123,7 @@ export class EngineSupervisor extends EventEmitter {
   private launchQueue: Promise<void> = Promise.resolve()
   /** supervisor 主动终止中的孩子：它们的退出是预期结果，不得驱动状态机。 */
   private readonly terminatingChildren = new Set<ChildProcess>()
+  private launchGeneration = 0
   private readonly backoffMs: number[]
   private readonly handshakeTimeoutMs: number
 
@@ -120,6 +158,7 @@ export class EngineSupervisor extends EventEmitter {
   }
 
   async start(): Promise<void> {
+    if (this.stopping) return
     mkdirSync(this.options.dataDir, { recursive: true, mode: 0o700 })
     // 日志目录 0700：同机其他账号不得读到引擎日志。
     // mkdir 的 mode 只对**新建**目录生效，历史版本留下的 0755 目录必须显式收紧。
@@ -131,25 +170,10 @@ export class EngineSupervisor extends EventEmitter {
       console.warn('[engine] 日志目录权限收紧失败', error)
     }
 
-    if (this.mode === 'external') {
-      this.baseUrl = (this.options.externalUrl ?? '').replace(/\/+$/, '')
-      try {
-        await this.waitForHealth(5000)
-        this.everReady = true
-        this.setState({ status: 'ready', detail: undefined, canRetry: false })
-      } catch (error) {
-        this.fail(error)
-      }
-      return
-    }
-
     try {
-      await this.cleanupOrphan()
-      // cleanupOrphan 是异步的：await 期间 stop() 可能已经把 stopping 置真。
-      // 不复查就会在「用户刚点了退出」之后又拉起一个无人看管的引擎。
-      if (this.stopping) return
-      await this.launch()
+      await this.launch(true)
     } catch (error) {
+      if (this.shutdownUnconfirmed) return
       this.scheduleFirstStartRecovery(error)
     }
   }
@@ -161,7 +185,10 @@ export class EngineSupervisor extends EventEmitter {
    * 把它归零会让用户以为「从来没失败过」。
    */
   async retry(): Promise<void> {
-    if (this.stopping) return
+    if (this.stopInFlight || (this.stopping && !this.shutdownUnconfirmed)) return
+    if (this.shutdownUnconfirmed) {
+      this.stopping = false
+    }
     if (this.restartTimer) {
       clearTimeout(this.restartTimer)
       this.restartTimer = null
@@ -173,46 +200,47 @@ export class EngineSupervisor extends EventEmitter {
     this.restartTimes = []
     this.setState({ status: 'starting', detail: undefined, canRetry: false })
 
-    if (this.mode === 'external') {
-      this.baseUrl = (this.options.externalUrl ?? '').replace(/\/+$/, '')
-      try {
-        await this.waitForHealth(5000)
-        this.everReady = true
-        this.setState({ status: 'ready', detail: undefined, canRetry: false })
-      } catch (error) {
-        this.fail(error)
-      }
-      return
-    }
-
     try {
-      await this.cleanupOrphan()
-      // 同 start()：await cleanupOrphan 期间 stop() 可能已经置 stopping——
-      // 复查一次，绝不与 stop 赛跑抢着 spawn。
-      if (this.stopping) return
-      await this.launch()
+      await this.launch(true)
     } catch (error) {
+      if (this.shutdownUnconfirmed) return
       this.scheduleFirstStartRecovery(error)
     }
   }
 
   async stop(): Promise<void> {
+    if (this.stopInFlight) return this.stopInFlight
+    const operation = this.performStop()
+    this.stopInFlight = operation
+    try {
+      await operation
+    } finally {
+      if (this.stopInFlight === operation) this.stopInFlight = null
+    }
+  }
+
+  private async performStop(): Promise<void> {
     this.stopping = true
+    this.launchGeneration++
     if (this.restartTimer) {
       clearTimeout(this.restartTimer)
       this.restartTimer = null
     }
-    if (this.mode === 'external') {
-      this.setState({ status: 'stopped' })
-      return
-    }
+    this.recoveryActive = false
 
     const child = this.child
-    if (!child || child.exitCode !== null) {
-      this.setState({ status: 'stopped' })
+    if (this.shutdownUnconfirmed && !child) {
+      throw new Error('本地引擎退出状态仍未确认，保留退出拦截')
+    }
+    if (!child || this.isChildExited(child)) {
+      await this.launchQueue
+      if (this.child === child) this.child = null
+      this.shutdownUnconfirmed = false
+      this.setState({ status: 'stopped', detail: undefined, canRetry: false })
       this.closeLog()
       return
     }
+    this.terminatingChildren.add(child)
 
     if (this.baseUrl) {
       try {
@@ -230,17 +258,30 @@ export class EngineSupervisor extends EventEmitter {
     if (!exited) {
       this.killTree(child, 'SIGTERM')
       const exitedAfterTerm = await waitForExit(child, ENGINE_TERM_EXIT_WAIT_MS)
-      if (!exitedAfterTerm) this.killTree(child, 'SIGKILL')
+      if (!exitedAfterTerm) {
+        this.killTree(child, 'SIGKILL')
+        // 修复：SIGKILL 后必须等待确认退出，不能立即清引用
+        const exitedAfterKill = await waitForExit(child, ENGINE_TERM_EXIT_WAIT_MS)
+        if (!exitedAfterKill) {
+          throw this.markChildShutdownUnconfirmed(child)
+        }
+      }
     }
     // 兜底清扫：等第一个子进程退出期间，并发的 launch 可能已经 spawn 出
     // 「迟到的孩子」。stop 的语义是全部收干净——不能把它漏成孤儿进程。
     const late = this.child
-    if (late && late !== child && late.exitCode === null) {
-      this.child = null
-      await this.terminateLiveChild(late)
+    if (late && late !== child && !this.isChildExited(late)) {
+      try {
+        await this.terminateLiveChild(late)
+      } catch (error) {
+        throw this.markChildShutdownUnconfirmed(late, error)
+      }
+      if (this.child === late) this.child = null
     }
-    this.child = null
-    this.setState({ status: 'stopped' })
+    await this.launchQueue
+    if (this.child === child || (this.child && this.isChildExited(this.child))) this.child = null
+    this.shutdownUnconfirmed = false
+    this.setState({ status: 'stopped', detail: undefined, canRetry: false })
     this.closeLog()
   }
 
@@ -248,16 +289,44 @@ export class EngineSupervisor extends EventEmitter {
    * 有界终止一个仍活着的子进程：SIGTERM → 等 ENGINE_TERM_EXIT_WAIT_MS →
    * SIGKILL → 再等它真正退出。调用方拿到的承诺是「返回时进程已死」，
    * 而不是「信号已发出」——只发不等，等于把孤儿问题和端口占用留给下一次启动。
+   *
+   * 修复：超时后保留进程所有权，返回错误而不是假装成功。
    */
   private async terminateLiveChild(child: ChildProcess): Promise<void> {
-    if (!child || child.exitCode !== null) return
+    if (!child || this.isChildExited(child)) return
     // 标记「这是 supervisor 主动终止」：exit 事件据此不计入失败、不驱动
     // 恢复/重启，否则一次失败会被入账两次。标记在 exit 事件里清除。
     this.terminatingChildren.add(child)
     this.killTree(child, 'SIGTERM')
     if (await waitForExit(child, ENGINE_TERM_EXIT_WAIT_MS)) return
     this.killTree(child, 'SIGKILL')
-    await waitForExit(child, ENGINE_TERM_EXIT_WAIT_MS)
+    const exitedAfterKill = await waitForExit(child, ENGINE_TERM_EXIT_WAIT_MS)
+    if (!exitedAfterKill) {
+      throw this.markChildShutdownUnconfirmed(child)
+    }
+  }
+
+  private isChildExited(child: ChildProcess): boolean {
+    return (
+      child.exitCode !== null ||
+      child.signalCode !== null ||
+      this.failedSpawnChildren.has(child)
+    )
+  }
+
+  private markChildShutdownUnconfirmed(child: ChildProcess, cause?: unknown): Error {
+    const detail =
+      `本地引擎退出超时，目前无法确认它已停止（PID ${child.pid ?? '未知'}）` +
+      (cause ? `：${cause instanceof Error ? cause.message : String(cause)}` : '')
+    this.shutdownUnconfirmed = true
+    this.stopping = true
+    this.setState({
+      status: 'unavailable',
+      detail,
+      canRetry: true,
+      restarts: this.state.restarts,
+    })
+    return new Error(detail, cause === undefined ? undefined : { cause })
   }
 
   /**
@@ -266,8 +335,27 @@ export class EngineSupervisor extends EventEmitter {
    * 并发 launch 会让 this.child 被最后者覆盖、握手文件互相踩写、启动计数
    * 错账，被替换的孩子则成为无人看管的孤儿引擎（Task 11 泄漏的根因）。
    */
-  private launch(): Promise<void> {
-    const run = this.launchQueue.then(() => this.doLaunch())
+  private launch(checkOrphan = false): Promise<void> {
+    if (this.stopping) return Promise.resolve()
+    const generation = this.launchGeneration
+    const isCurrent = () => !this.stopping && this.launchGeneration === generation
+    const run = this.launchQueue.then(async () => {
+      if (!isCurrent()) return
+      if (this.mode === 'external') {
+        this.baseUrl = (this.options.externalUrl ?? '').replace(/\/+$/, '')
+        try {
+          await this.waitForHealth(5000)
+          if (!isCurrent()) return
+          this.everReady = true
+          this.setState({ status: 'ready', detail: undefined, canRetry: false })
+        } catch (error) {
+          if (isCurrent()) this.fail(error)
+        }
+        return
+      }
+      if (checkOrphan) await this.cleanupOrphan()
+      if (isCurrent()) await this.doLaunch()
+    })
     this.launchQueue = run.then(
       () => undefined,
       () => undefined,
@@ -278,19 +366,32 @@ export class EngineSupervisor extends EventEmitter {
   private async doLaunch(): Promise<void> {
     // 状态守卫：stopping 之后的 launch 一律拒绝，绝不与 stop 赛跑 spawn。
     if (this.stopping) return
-    this.setState({ status: 'starting', detail: undefined })
+    this.setState({ status: 'starting', detail: undefined, canRetry: false })
     // 换代收尾：上一个孩子若仍活着（retry / 恢复 / 重启定时器与上一轮
     // launch 交叉），必须先有界终止并等到真正退出再 spawn——否则旧引擎
     // 无人看管，端口与进程组一起泄漏。
     const previous = this.child
-    if (previous && previous.exitCode === null) {
-      await this.terminateLiveChild(previous)
+    if (previous && this.isChildExited(previous)) {
+      if (this.child === previous) this.child = null
+      this.shutdownUnconfirmed = false
+    } else if (previous) {
+      try {
+        await this.terminateLiveChild(previous)
+      } catch (error) {
+        throw this.markChildShutdownUnconfirmed(previous, error)
+      }
+      if (this.child === previous) this.child = null
+      if (!this.isChildExited(previous)) throw this.markChildShutdownUnconfirmed(previous)
+      this.shutdownUnconfirmed = false
       if (this.stopping) return
+    } else if (this.shutdownUnconfirmed) {
+      throw new Error('本地引擎仍有未确认退出的进程，拒绝启动替代引擎')
     }
     await rm(this.handshakePath, { force: true })
     this.spawnError = null
+    if (this.stopping || this.shutdownUnconfirmed) return
 
-    const child = spawn(this.options.enginePath, [], {
+    const child = (this.options.spawnProcess ?? spawn)(this.options.enginePath, [], {
       env: {
         ...process.env,
         IPCHECK_TOKEN: this.token,
@@ -327,33 +428,22 @@ export class EngineSupervisor extends EventEmitter {
 
     child.once('error', (error) => {
       this.spawnError = error
+      if (child.pid == null) this.failedSpawnChildren.add(child)
     })
-    child.once('exit', (code, signal) => {
-      if (this.child === child) this.child = null
-      this.handleExit(child, code, signal)
-    })
-
-    // spawn 之后 stop() 仍可能已经开始：把刚拉起的孩子收掉再走，不留孤儿。
-    if (this.stopping) {
-      await this.terminateLiveChild(child)
-      throw new Error('引擎正在停止，已终止本次启动的子进程')
-    }
+    child.once('exit', (code, signal) => this.handleExit(child, code, signal))
 
     try {
       await this.waitForHandshake(child)
-      await this.waitForHealth(2000)
+      if (!this.stopping) await this.waitForHealth(2000)
     } catch (error) {
       // 握手/健康检查失败但子进程可能还活着（握手超时是最典型场景）：
       // 返回前必须有界终止并等到实际退出，否则端口与内核进程组都会漏。
-      await this.terminateLiveChild(child)
+      if (!this.stopping) await this.terminateLiveChild(child)
       throw error
     }
     // 握手/健康检查期间 stop() 可能已经开始：收掉刚就绪的孩子并如实报错，
     // 不允许在 stopping 之后仍对外宣布 ready。
-    if (this.stopping) {
-      await this.terminateLiveChild(child)
-      throw new Error('引擎正在停止，本次启动已中止')
-    }
+    if (this.stopping || this.child !== child || this.isChildExited(child)) return
     this.everReady = true
     // 启动成功即清空「首次启动预算」，但不动 restarts——那是历史计数。
     this.firstStartAttempts = 0
@@ -386,8 +476,9 @@ export class EngineSupervisor extends EventEmitter {
   private async waitForHandshake(child: ChildProcess): Promise<void> {
     const deadline = Date.now() + this.handshakeTimeoutMs
     while (Date.now() < deadline) {
+      if (this.stopping) return
       if (this.spawnError) throw this.spawnError
-      if (child.exitCode !== null) {
+      if (this.isChildExited(child)) {
         throw new Error(`引擎进程提前退出（code ${child.exitCode ?? 'null'}）`)
       }
       try {
@@ -434,17 +525,23 @@ export class EngineSupervisor extends EventEmitter {
   }
 
   private handleExit(child: ChildProcess, code: number | null, signal: NodeJS.Signals | null): void {
+    const wasCurrentChild = this.child === child
     if (this.child === child) this.child = null
     // supervisor 主动终止的孩子（握手超时收尾、换代收尾）：退出是预期结果，
     // 不计入失败、不驱动恢复/重启，否则同一次失败会被入账两次。
-    if (this.terminatingChildren.delete(child)) return
-    if (this.stopping) {
-      this.setState({ status: 'stopped' })
+    const wasTerminating = this.terminatingChildren.delete(child)
+    if (!wasCurrentChild || this.stopInFlight) return
+    if (this.shutdownUnconfirmed) {
+      this.shutdownUnconfirmed = false
+      this.stopping = false
+      this.setState({
+        status: 'unavailable',
+        detail: `本地引擎已确认退出（code ${code ?? 'null'}${signal ? `, ${signal}` : ''}）。可安全重试。`,
+        canRetry: true,
+      })
       return
     }
-    // 被换代的孩子迟到退出：当前孩子还活着说明看护对象已经换代，这次退出
-    // 只是历史噪音——据此调度重启只会叠出并发 launch 与孤儿引擎。
-    if (this.child && this.child.exitCode === null) return
+    if (wasTerminating || this.stopping) return
     const detail = `引擎退出（code ${code ?? 'null'}${signal ? `, ${signal}` : ''}）`
     if (!this.everReady) {
       // 首次启动失败也要恢复：用户第一次打开应用时内核可能还在安装/校验，
@@ -485,7 +582,7 @@ export class EngineSupervisor extends EventEmitter {
    * 置 unavailable + canRetry，把决定权交回用户（而不是无限重启或直接投降）。
    */
   private scheduleFirstStartRecovery(error: unknown): void {
-    if (this.stopping) return
+    if (this.stopping || this.shutdownUnconfirmed) return
     // 恢复已在进行（定时器已调度，或该轮恢复的 launch 尚未落地）时忽略
     // 重复触发：只看 restartTimer 不够——timer 回调先把它置 null 再 launch，
     // 同一次失败的第二路触发（launch 抛错 / 迟到的 exit 事件）会绕过守卫，
@@ -512,15 +609,9 @@ export class EngineSupervisor extends EventEmitter {
       canRetry: true,
     })
 
-    // 上一次尝试可能留下了活着的子进程（握手超时但进程没退）：先收干净再重试，
-    // 否则重试会堆出多个引擎，端口与内核进程组都会漏。launch 的失败路径已经
-    // await 过 terminateLiveChild，这里是兜底；异步收尾不阻塞状态机。
-    const live = this.child
-    if (live && live.exitCode === null) void this.terminateLiveChild(live)
-
     this.restartTimer = setTimeout(() => {
       this.restartTimer = null
-      this.launch()
+      this.launch(true)
         .catch((next) => {
           // 先落旗再重入：catch 里可能重新调度下一轮恢复。
           this.recoveryActive = false
@@ -571,25 +662,86 @@ export class EngineSupervisor extends EventEmitter {
     child.kill(signal)
   }
 
-  /** 上一次壳层被强杀时留下的引擎：校验命令行后再清理，不按端口盲杀。 */
+  /**
+   * 上一次壳层被强杀时留下的引擎：严格校验身份后再清理。
+   *
+   * 身份验证要求（双重校验）：
+   * - PID 必须来自握手文件
+   * - Unix: ps 命令行必须包含 ipcheck-engine
+   * - Windows: engine 子命令会通过同一进程句柄核对完整路径与进程创建时间，
+   *   再终止该句柄指向的进程。
+   *
+   * 身份不明时 fail-closed：宁可留下孤儿进程让用户手动清理，也不误杀无关进程。
+   * Windows 查询失败、超时或身份资料不完整时都 fail-closed。
+   */
   private async cleanupOrphan(): Promise<void> {
-    if (process.platform === 'win32') return
+    let raw: string
     try {
-      const raw = await readFile(this.handshakePath, 'utf8')
-      const info = JSON.parse(raw) as HandshakeInfo
-      if (typeof info.pid !== 'number' || info.pid <= 0 || info.pid === process.pid) return
-      // 自己正在看护的孩子不是「孤儿」：它的生命周期由 launch/stop 的
-      // 有界终止路径负责，这里补一刀只会把一次受控重启搅成失控重启。
-      if (info.pid === this.child?.pid) return
+      raw = await readFile(this.handshakePath, 'utf8')
+    } catch (error) {
+      // 只有握手文件本身不存在才能证明「没有记录过孤儿」。不要把 helper
+      // 不存在、权限错误或其他 ENOENT 也当成清理成功。
+      if (error && typeof error === 'object' && 'code' in error && error.code === 'ENOENT') return
+      if (process.platform === 'win32') {
+        throw new Error('cleanupOrphan: unable to read engine handshake', { cause: error })
+      }
+      console.warn('[engine] cleanupOrphan 失败（非阻断）:', error)
+      return
+    }
+
+    let parsedHandshake: unknown
+    try {
+      parsedHandshake = JSON.parse(raw)
+    } catch (error) {
+      if (process.platform === 'win32') {
+        throw new Error('cleanupOrphan: invalid engine handshake JSON', { cause: error })
+      }
+      console.warn('[engine] cleanupOrphan 失败（非阻断）:', error)
+      return
+    }
+    if (!parsedHandshake || typeof parsedHandshake !== 'object' || Array.isArray(parsedHandshake)) {
+      const error = new Error('cleanupOrphan: invalid engine handshake shape')
+      if (process.platform === 'win32') throw error
+      console.warn('[engine] cleanupOrphan 失败（非阻断）:', error)
+      return
+    }
+    const info = parsedHandshake as HandshakeInfo
+
+    if (info.pid === process.pid) return
+    // 自己正在看护的孩子不是「孤儿」：它的生命周期由 launch/stop 的
+    // 有界终止路径负责，这里补一刀只会把一次受控重启搅成失控重启。
+    if (typeof info.pid === 'number' && info.pid === this.child?.pid) return
+    if (!Number.isSafeInteger(info.pid) || info.pid! <= 0 || info.pid! > 0x7fffffff) {
+      const error = new Error(`cleanupOrphan: invalid PID ${String(info.pid)}`)
+      if (process.platform === 'win32') throw error
+      console.warn('[engine] cleanupOrphan 失败（非阻断）:', error)
+      return
+    }
+
+    if (process.platform === 'win32') {
+      // 身份不完整、查询失败、身份不匹配和终止失败都必须阻止启动新实例；
+      // start/retry 会将错误交给已有的有界恢复状态机和用户可见状态。
+      const cleanupArgs = buildWindowsOrphanCleanupArgs(info, this.options.enginePath)
+      execFileSync(this.options.enginePath, cleanupArgs, {
+        encoding: 'utf8',
+        windowsHide: true,
+        timeout: ORPHAN_CLEANUP_HELPER_TIMEOUT_MS,
+      })
+      return
+    }
+
+    // Unix 保留现有的命令行身份检查：只向确认仍是 ipcheck-engine 的 PID 发送
+    // SIGTERM，不因握手中记录的 PID 被复用而终止无关进程。
+    try {
       const command = execFileSync('ps', ['-p', String(info.pid), '-o', 'command='], {
         encoding: 'utf8',
       }).trim()
-      if (!command.includes('ipcheck-engine')) return
-      process.kill(info.pid, 'SIGTERM')
-    } catch {
-      // 没有残留、进程已退出或无法读取命令行时都不处理
+      if (command.includes('ipcheck-engine')) process.kill(info.pid!, 'SIGTERM')
+    } catch (error) {
+      console.warn(`[engine] cleanupOrphan: 无法确认或终止 Unix 孤儿进程（PID ${info.pid}）`, error)
     }
   }
+
 }
 
 /** 退避时长的人话：整秒用「秒」，不足一秒用「毫秒」（测试注入的是毫秒级）。 */
@@ -600,19 +752,22 @@ function backoffLabel(ms: number): string {
 }
 
 function waitForExit(child: ChildProcess, timeoutMs: number): Promise<boolean> {
-  if (child.exitCode !== null) return Promise.resolve(true)
+  if (child.exitCode !== null || child.signalCode !== null) return Promise.resolve(true)
   return new Promise((resolve) => {
     let settled = false
     const timer = setTimeout(() => {
       if (settled) return
       settled = true
+      // 超时时移除 exit 监听器，防止内存泄漏
+      child.off('exit', exitHandler)
       resolve(false)
     }, timeoutMs)
-    child.once('exit', () => {
+    const exitHandler = () => {
       if (settled) return
       settled = true
       clearTimeout(timer)
       resolve(true)
-    })
+    }
+    child.once('exit', exitHandler)
   })
 }

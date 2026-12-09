@@ -82,6 +82,34 @@ describe('托盘状态行', () => {
     expect(byId.get('new-check')?.enabled).toBe(true)
   })
 
+  it('退出状态未确认时显示专用状态文案且禁用新检查', () => {
+    const snapshot: TraySnapshot = {
+      ...READY,
+      engine: {
+        status: 'unavailable',
+        restarts: 0,
+        canRetry: true,
+        detail: '本地引擎退出超时，目前无法确认它已停止（PID 1234）',
+      },
+    }
+    expect(engineStatusLine(snapshot)).toBe('引擎退出状态未确认')
+    expect(buildTrayMenu(snapshot).find((item) => item.id === 'new-check')?.enabled).toBe(false)
+  })
+
+  it('托盘明确提示引擎退出状态未确认', () => {
+    const snapshot: TraySnapshot = {
+      ...EMPTY_SNAPSHOT,
+      engine: {
+        status: 'unavailable',
+        restarts: 0,
+        canRetry: false,
+        detail: '本地引擎退出超时，目前无法确认它已停止（PID 1234）',
+      },
+    }
+    expect(engineStatusLine(snapshot)).toBe('引擎退出状态未确认')
+    expect(buildTrayMenu(snapshot).find((item) => item.id === 'new-check')?.enabled).toBe(false)
+  })
+
   it('分发服务与最近报告按真实值给出', () => {
     expect(distributionLine(RUNNING)).toBe('导出分发服务 · 运行中 18080')
     expect(distributionLine({ ...READY, distribution: { running: false, port: 0 } })).toBe(

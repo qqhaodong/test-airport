@@ -299,7 +299,7 @@ function ImportEditContent({ item, onClose }: { item: Subscription; onClose: () 
               <span className="app-field__label">订阅地址</span>
               {item.kind === 'url' ? (
                 <>
-                  <div className="app-input mono" style={{ backgroundColor: '#f5f5f5', cursor: 'not-allowed' }}>
+                  <div className="app-input mono" style={{ backgroundColor: 'var(--color-bg-inset)', cursor: 'not-allowed' }}>
                     {item.url}
                   </div>
                   <label className="app-check" style={{ marginTop: '8px' }}>

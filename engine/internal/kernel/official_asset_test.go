@@ -8,7 +8,7 @@ package kernel
 //	IPCHECK_KERNEL_EVIDENCE_OUT=docs/evidence/m2/mihomo-v1.19.14-lock-verification.json \
 //	go test -count=1 -run TestOfficialKernelAssetsMatchProductionLock ./internal/kernel
 //
-// 目录里放三个与锁同名的官方 .gz 资产。测试用**生产代码**做完整链路：
+// 目录里放四个与锁同名的官方归档（Windows 为 .zip，其余为 .gz）。测试用**生产代码**做完整链路：
 // 压缩摘要 → 有界解压 → 产物摘要 → 落盘 → 安装清单 → VerifyInstalled，
 // 并在当前平台额外执行 `mihomo -v` 确认版本。证据只记录摘要/大小/版本输出，
 // 不含任何凭据、订阅或外部探测 URL。
@@ -49,11 +49,23 @@ func TestOfficialKernelAssetsMatchProductionLock(t *testing.T) {
 		t.Fatalf("生产锁未通过闸门: %v", err)
 	}
 
+	out := strings.TrimSpace(os.Getenv(evidenceOutEnv))
+	if out != "" && !filepath.IsAbs(out) {
+		// 相对路径按仓库根解析（go test 的 cwd 是包目录）。
+		out = filepath.Join("..", "..", "..", out)
+	}
+	// 失败时不得留下上一轮或本轮的正式实测证据。
+	defer func() {
+		if t.Failed() && out != "" {
+			_ = os.Remove(out)
+		}
+	}()
 	official := readOfficialDigests(t)
 	records := make([]measuredAsset, 0, len(lock.Assets))
+	allPassed := true
 	for _, asset := range lock.Assets {
 		asset := asset
-		t.Run(asset.GOOS+"-"+asset.GOARCH, func(t *testing.T) {
+		if !t.Run(asset.GOOS+"-"+asset.GOARCH, func(t *testing.T) {
 			archivePath := filepath.Join(dir, asset.Name)
 			archive, err := os.ReadFile(archivePath)
 			if err != nil {
@@ -62,10 +74,23 @@ func TestOfficialKernelAssetsMatchProductionLock(t *testing.T) {
 			if err := Verify(archive, asset.SHA256); err != nil {
 				t.Fatalf("官方归档与锁内压缩摘要不一致: %v", err)
 			}
-			product, err := DecompressGzip(archive, maxInstalledBytes)
-			if err != nil {
-				t.Fatalf("解压官方归档失败: %v", err)
+
+			// 按生产代码路径解压：gzip 或 ZIP
+			var product []byte
+			if IsGzip(archive) {
+				product, err = DecompressGzip(archive, maxInstalledBytes)
+				if err != nil {
+					t.Fatalf("解压官方 gzip 归档失败: %v", err)
+				}
+			} else if len(archive) >= 4 && archive[0] == 'P' && archive[1] == 'K' && archive[2] == 3 && archive[3] == 4 {
+				product, err = decompressZipExecutable(archive, maxInstalledBytes)
+				if err != nil {
+					t.Fatalf("解压官方 ZIP 归档失败: %v", err)
+				}
+			} else {
+				t.Fatalf("不支持的归档格式：%s", asset.Name)
 			}
+
 			if err := Verify(product, asset.BinarySHA256); err != nil {
 				t.Fatalf("解压产物与锁内产物摘要不一致: %v", err)
 			}
@@ -102,16 +127,16 @@ func TestOfficialKernelAssetsMatchProductionLock(t *testing.T) {
 				OfficialPageDigest: official[asset.Name],
 				BinaryVersion:      binaryVersion,
 			})
-		})
+		}) {
+			allPassed = false
+		}
+	}
+	if !allPassed {
+		t.Fatal("至少一个官方资产未通过生产安装/校验链，拒绝写入正式实测证据")
 	}
 
-	out := strings.TrimSpace(os.Getenv(evidenceOutEnv))
 	if out == "" {
 		return
-	}
-	// 相对路径按仓库根解析（go test 的 cwd 是包目录），避免写到 engine/internal/kernel/docs。
-	if !filepath.IsAbs(out) {
-		out = filepath.Join("..", "..", "..", out)
 	}
 	payload := lockVerificationFile{
 		Milestone:   "M2",
@@ -123,7 +148,7 @@ func TestOfficialKernelAssetsMatchProductionLock(t *testing.T) {
 		Assets:      records,
 		Commands: []string{
 			"IPCHECK_MIHOMO_ARCHIVE_DIR=<official-assets> IPCHECK_KERNEL_EVIDENCE_OUT=docs/evidence/m2/mihomo-v1.19.14-lock-verification.json go test -count=1 -run TestOfficialKernelAssetsMatchProductionLock ./internal/kernel",
-			"shasum -a 256 <asset>.gz && gzip -dc <asset>.gz | shasum -a 256",
+			"shasum -a 256 <asset> && 按资产格式解包（.gz 或 .zip）后复算产物摘要",
 			"<installed-mihomo> -v",
 		},
 	}
@@ -146,16 +171,31 @@ func readOfficialDigests(t *testing.T) map[string]string {
 	path := filepath.Join("..", "..", "..", "docs", "evidence", "m2", "mihomo-v1.19.14-official.json")
 	raw, err := os.ReadFile(path)
 	if err != nil {
-		return out
+		t.Fatalf("读取官方来源证据失败: %v", err)
 	}
 	var evidence struct {
+		Version        string            `json:"version"`
 		OfficialAssets map[string]string `json:"officialAssets"`
 	}
 	if err := json.Unmarshal(raw, &evidence); err != nil {
-		return out
+		t.Fatalf("解析官方来源证据失败: %v", err)
+	}
+	if evidence.Version != Version {
+		t.Fatalf("官方来源证据版本 %q 与锁 %q 不一致", evidence.Version, Version)
+	}
+	if len(evidence.OfficialAssets) < len(DefaultLock().Assets) {
+		t.Fatalf("官方来源资产数 %d 少于锁资产数 %d", len(evidence.OfficialAssets), len(DefaultLock().Assets))
 	}
 	for name, digest := range evidence.OfficialAssets {
+		if !validSHA256(digest) {
+			t.Fatalf("官方来源资产 %s 的 digest 为空或格式无效: %q", name, digest)
+		}
 		out[name] = digest
+	}
+	for _, asset := range DefaultLock().Assets {
+		if digest, ok := out[asset.Name]; !ok || !strings.EqualFold(digest, asset.SHA256) {
+			t.Fatalf("官方来源缺少锁定资产或摘要不匹配: %s", asset.Name)
+		}
 	}
 	return out
 }

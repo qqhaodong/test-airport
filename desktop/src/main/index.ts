@@ -1,4 +1,4 @@
-import { Menu, app, BrowserWindow, nativeImage, protocol, screen, session, shell } from 'electron'
+import { Menu, app, BrowserWindow, nativeImage, protocol, screen, session, shell, dialog } from 'electron'
 import type { MenuItemConstructorOptions, NativeImage } from 'electron'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
@@ -18,9 +18,11 @@ import type { RunEvidenceReport, CancelFinalReport } from './tray-run-evidence'
 import { captureNativeQuitDialog } from './tray-native-evidence'
 import { IPC, isSafeExternalUrl, isTrustedRendererUrl } from '../shared/ipc-contract'
 import { engineBinaryPath } from './target'
+import { engineBinaryName } from '../../../scripts/lib/target.mjs'
 import { applyMacDockIcon, resolveAppIconPaths } from './app-icon'
 import { buildContextMenuTemplate } from './context-menu'
 import { MINIMUM_WINDOW_SIZE, resolveInitialWindowSize } from './window-size'
+import { createBeforeQuitHandler } from './quit-flow'
 
 const devServerUrl = process.env.VITE_DEV_SERVER_URL
 const smokeMode = process.env.IPCHECK_SMOKE === '1'
@@ -79,7 +81,7 @@ function frontendRoot(): string {
 
 function engineBinaryPathForApp(): string {
   if (process.env.IPCHECK_ENGINE_PATH) return path.resolve(process.env.IPCHECK_ENGINE_PATH)
-  if (app.isPackaged) return path.join(process.resourcesPath, 'engine', 'ipcheck-engine')
+  if (app.isPackaged) return path.join(process.resourcesPath, 'engine', engineBinaryName(process.platform))
   return engineBinaryPath(path.join(app.getAppPath(), '..'), process.platform, process.arch)
 }
 
@@ -112,7 +114,6 @@ const supervisor = new EngineSupervisor({
 })
 
 let mainWindow: BrowserWindow | null = null
-let quitting = false
 let tray: TrayController | null = null
 /** 托盘「退出并中止」/ 确认框已走完，下一次 before-quit 直接清理。 */
 let quitConfirmed = false
@@ -140,8 +141,10 @@ async function createWindow(): Promise<BrowserWindow> {
     show: false,
     title: 'IPCheck 节点体检台',
     icon: appIconPaths().png,
-    titleBarStyle: 'hiddenInset',
-    trafficLightPosition: { x: 18, y: 19 },
+    // macOS: 隐藏标题栏但保留红绿灯；Windows/Linux: 使用系统标题栏
+    ...(process.platform === 'darwin'
+      ? { titleBarStyle: 'hiddenInset' as const, trafficLightPosition: { x: 18, y: 19 } }
+      : {}),
     backgroundColor: '#f5f5f7',
     webPreferences: {
       preload: path.join(__dirname, '../preload/index.cjs'),
@@ -644,27 +647,46 @@ if (!hasSingleInstanceLock) {
    * 状态读不到时也走确认框：`run === null` 既可能是空闲也可能是没读到，
    * 只有 `runKnown === true` 且没有 run 才算「确实空闲」，否则按未知保守确认。
    */
-  app.on('before-quit', (event) => {
-    if (quitting) return
-    event.preventDefault()
-    void (async () => {
-      if (!quitConfirmed && tray) {
-        // 退出判定必须现读：托盘缓存最多 5 秒前，那段窗口里刚起的检查会被漏掉。
-        const snapshot = await tray.freshSnapshot().catch(() => tray?.snapshot())
-        const running = snapshot?.run ?? null
-        // snapshot 为 undefined（tray 已被销毁）时同样按未知处理。
-        const runUnknown = snapshot ? !snapshot.runKnown : true
-        if (running || runUnknown) {
-          await tray?.requestQuit()
-          return
-        }
-      }
-      quitting = true
+  const attemptQuit = createBeforeQuitHandler({
+    isQuitConfirmed: () => quitConfirmed,
+    setQuitConfirmed: (confirmed) => {
+      quitConfirmed = confirmed
+    },
+    hasTray: () => tray !== null,
+    hasActiveOrUnknownRun: async () => {
+      // 退出判定必须现读：托盘缓存最多 5 秒前，那段窗口里刚起的检查会被漏掉。
+      const snapshot = await tray!.freshSnapshot().catch(() => tray?.snapshot())
+      const running = snapshot?.run ?? null
+      // snapshot 为 undefined（tray 已被销毁）时同样按未知处理。
+      return Boolean(running) || (snapshot ? !snapshot.runKnown : true)
+    },
+    requestTrayQuit: async () => {
+      await tray?.requestQuit()
+    },
+    stopEngine: () => supervisor.stop(),
+    reportStopFailure: async (error) => {
+      quitConfirmed = false
+      console.error('[main] supervisor.stop() 失败，取消退出:', error)
+      const response = await dialog.showMessageBox({
+        type: 'error',
+        message: '引擎停止失败',
+        detail: error instanceof Error ? error.message : String(error),
+        buttons: ['重试退出', '取消'],
+        defaultId: 1,
+        cancelId: 1,
+      })
+      return response.response === 0
+    },
+    onQuit: () => {
       tray?.destroy()
       tray = null
-      await supervisor.stop().catch(() => undefined)
       app.exit(typeof process.exitCode === 'number' ? process.exitCode : 0)
-    })()
+    },
+  })
+
+  app.on('before-quit', (event) => {
+    event.preventDefault()
+    void attemptQuit()
   })
 
   void bootstrap().catch((error: unknown) => {

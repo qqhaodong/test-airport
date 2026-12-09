@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { NAV_ITEMS, SETTINGS_TABS } from './nav'
 import {
@@ -7,6 +7,7 @@ import {
   mockMetaFetch,
   renderRoute,
   resetHarness,
+  TEST_CONFIG,
 } from '../test/harness'
 
 beforeEach(() => {
@@ -102,6 +103,33 @@ describe('导航与路由', () => {
     const navigation = screen.getByRole('navigation', { name: '主导航' })
     expect(within(navigation).getAllByRole('link')).toHaveLength(7)
     expect(screen.getByRole('button', { name: '新建检查' })).toBeTruthy()
+  })
+
+  it('退出状态未确认时显示准确的 banner、重试动作和日志入口', async () => {
+    const bridge = installBridge()
+    const retryEngine = vi.fn(async () => ({ status: 'starting' as const, restarts: 0 }))
+    const revealPath = vi.fn(async () => true)
+    bridge.getEngineState = vi.fn(async () => ({
+      status: 'unavailable' as const,
+      restarts: 0,
+      canRetry: true,
+      detail: '本地引擎退出超时，目前无法确认它已停止（PID 1234）',
+    }))
+    bridge.retryEngine = retryEngine
+    bridge.revealPath = revealPath
+    mockMetaFetch()
+    renderRoute('/overview')
+
+    expect(await screen.findByText('本地引擎退出超时', { exact: true })).toBeTruthy()
+    expect(screen.getAllByRole('button', { name: '重试引擎' })).toHaveLength(1)
+    expect(screen.getByRole('button', { name: '重试启动本地服务' })).toBeTruthy()
+    expect(screen.getAllByRole('button', { name: '查看引擎日志' })).toHaveLength(2)
+
+    fireEvent.click(screen.getAllByRole('button', { name: '查看引擎日志' })[0]!)
+    expect(revealPath).toHaveBeenCalledWith(TEST_CONFIG.logsDir)
+
+    fireEvent.click(screen.getByRole('button', { name: '重试启动本地服务' }))
+    await waitFor(() => expect(retryEngine).toHaveBeenCalledTimes(1))
   })
 })
 

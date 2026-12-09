@@ -379,19 +379,22 @@ describe('retry / stop / exit 竞态（真实子进程，Task 6 rework）', () =
   it('握手超时但子进程活着：有界终止并等真退出，预算耗尽后如实失败、retry 可恢复', { timeout: 120_000 }, async () => {
     // silent 模式：进程活着、端口在听，但握手不写出；它忽略 SIGTERM，
     // 只有 SIGKILL 能杀掉——用来钉住「必须等实际退出，不能只发信号」。
-    // handshakeTimeoutMs 压到 400ms（green 阶段新增的可注入选项；red 阶段
+    // handshakeTimeoutMs 压到 1000ms（green 阶段新增的可注入选项；red 阶段
     // 该项不存在，运行时回退 8s 默认值，用例同样真实跑红）。
-    harness = makeHarness(0, [30, 30, 30], 'silent', 400)
+    harness = makeHarness(0, [30, 30, 30], 'silent', 1000)
     await harness.supervisor.start()
 
     const failed = await waitForStatus(harness.supervisor, 'unavailable', 60_000)
     expect(failed.canRetry).toBe(true)
 
-    // 每次失败的尝试都必须带走自己的子进程：三次自动恢复 + 初始 = 4 个 spawn，
-    // 全部真正退出，一个都不能留着占端口。
+    // 每次失败的尝试都必须带走自己的子进程：三次自动恢复 + 初始 = 4 个 spawn。
+    // 某次握手超时可能发生在 fake engine 写入成功监听 PID 之前，所以生命周期
+    // 断言以 spawn-pids 为准；已成功监听的 PID 也必须全部退出。
+    const spawnedPids = recordedSpawnPids(harness.dataDir)
+    expect(spawnedPids).toHaveLength(4)
     const pids = recordedPids(harness.dataDir)
-    expect(pids).toHaveLength(4)
-    for (const pid of pids) {
+    expect(pids.length).toBeLessThanOrEqual(spawnedPids.length)
+    for (const pid of spawnedPids) {
       expect(() => process.kill(pid, 0)).toThrow()
     }
     expect(readFileSync(harness.counterPath, 'utf8')).toBe('4')

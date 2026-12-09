@@ -60,9 +60,10 @@ func (l KernelListener) PreparePorts() {
 }
 
 // Open 为节点拉起独占内核并返回回环端点。
-func (l KernelListener) Open(ctx context.Context, node NodeRef) (Endpoint, func(), error) {
+// cleanup 返回错误表示清理失败（进程未停止、日志未关闭等），调用方可记录并重试。
+func (l KernelListener) Open(ctx context.Context, node NodeRef) (Endpoint, func() error, error) {
 	if l.Manager == nil {
-		return Endpoint{}, func() {}, ErrKernelUnavailable
+		return Endpoint{}, func() error { return nil }, ErrKernelUnavailable
 	}
 	credential := ""
 	var config *nodeconfig.RuntimeConfig
@@ -71,7 +72,7 @@ func (l KernelListener) Open(ctx context.Context, node NodeRef) (Endpoint, func(
 		if err != nil {
 			// 读不到就如实报错：配置内容不进错误信息（可能含凭据）。
 			// 与 OpenNode 失败一致包装 ErrKernelUnavailable，调用方统一可判。
-			return Endpoint{}, func() {}, fmt.Errorf("%w: 读取节点运行配置失败: %w", ErrKernelUnavailable, err)
+			return Endpoint{}, func() error { return nil }, fmt.Errorf("%w: 读取节点运行配置失败: %w", ErrKernelUnavailable, err)
 		}
 		if found && nodeRuntime.State == RuntimeStateCanonical && nodeRuntime.Config != nil {
 			config = nodeRuntime.Config
@@ -83,7 +84,7 @@ func (l KernelListener) Open(ctx context.Context, node NodeRef) (Endpoint, func(
 			value, err := l.Secrets.NodeSecret(ctx, node.ID)
 			if err != nil {
 				// 凭据不在错误信息里回显：错误会被写进节点结果、进日志、进响应。
-				return Endpoint{}, func() {}, fmt.Errorf("check: 读取节点凭据失败: %w", err)
+				return Endpoint{}, func() error { return nil }, fmt.Errorf("check: 读取节点凭据失败: %w", err)
 			}
 			credential = value
 		}
@@ -99,7 +100,7 @@ func (l KernelListener) Open(ctx context.Context, node NodeRef) (Endpoint, func(
 	})
 	if err != nil {
 		// 双 %w：调用方既能 errors.Is(ErrKernelUnavailable)，也能识别底层 kernel 错误。
-		return Endpoint{}, func() {}, fmt.Errorf("%w: %w", ErrKernelUnavailable, err)
+		return Endpoint{}, cleanup, fmt.Errorf("%w: %w", ErrKernelUnavailable, err)
 	}
 	return Endpoint{Kind: endpoint.Kind, Addr: endpoint.Addr}, cleanup, nil
 }

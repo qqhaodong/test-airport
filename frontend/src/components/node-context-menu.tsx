@@ -19,6 +19,7 @@ export interface NodeContextMenuProps {
   subscriptionUrl: string
   /** 引擎 checks 能力：false 时「重新检查此节点」与节点页其它检查入口一致地禁用。 */
   checksReady: boolean
+  recheckUnavailable?: string
   onDetail: () => void
   onRecheck: () => void
   /** 复制成功后的提示文案由父级 toast 呈现；复制失败也走这里（带原因）。 */
@@ -49,7 +50,7 @@ async function copyText(text: string): Promise<boolean> {
 }
 
 export function NodeContextMenu(props: NodeContextMenuProps) {
-  const { x, y, exitIp, nodeName, subscriptionUrl, checksReady, onDetail, onRecheck, onCopied, onClose } =
+  const { x, y, exitIp, nodeName, subscriptionUrl, checksReady, recheckUnavailable, onDetail, onRecheck, onCopied, onClose } =
     props
   const menuRef = useRef<HTMLDivElement>(null)
 
@@ -87,8 +88,8 @@ export function NodeContextMenu(props: NodeContextMenuProps) {
       label: '重新检查此节点',
       // 与节点页「检查所选/检查本组」共用同一个 checks 能力边界：
       // 降级只读态不允许从右键菜单绕过按钮直接建任务。
-      disabled: !checksReady,
-      disabledTitle: CHECKS_UNAVAILABLE_HINT,
+      disabled: !checksReady || Boolean(recheckUnavailable),
+      disabledTitle: checksReady ? recheckUnavailable : CHECKS_UNAVAILABLE_HINT,
       run: onRecheck,
     },
     { key: 'divider-1', divider: true },

@@ -20,8 +20,9 @@ export interface IpcDeps {
 }
 
 function assertTrustedSender(event: IpcMainInvokeEvent, devServerUrl?: string): void {
-  const url = event.senderFrame?.url ?? ''
-  if (!isTrustedRendererUrl(url, devServerUrl)) {
+  const frame = event.senderFrame
+  if (!frame || event.sender.isDestroyed() || frame !== event.sender.mainFrame ||
+      !isTrustedRendererUrl(frame.url, devServerUrl)) {
     throw new Error('拒绝来自非受信页面的 IPC 调用')
   }
 }

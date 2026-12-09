@@ -89,11 +89,21 @@ func fakeKernelFixture(t *testing.T) (binary, workDir string) {
 // readNodeConfig 在 cleanup 前读出内核配置文件内容（cleanup 会删除它）。
 func readNodeConfig(t *testing.T, workDir, nodeID string) string {
 	t.Helper()
-	payload, err := os.ReadFile(filepath.Join(workDir, nodeID, "config.yaml"))
+	entries, err := os.ReadDir(workDir)
 	if err != nil {
-		t.Fatalf("读取内核配置失败: %v", err)
+		t.Fatalf("读取内核任务目录失败: %v", err)
 	}
-	return string(payload)
+	for _, entry := range entries {
+		if !entry.IsDir() {
+			continue
+		}
+		payload, readErr := os.ReadFile(filepath.Join(workDir, entry.Name(), "config.yaml"))
+		if readErr == nil {
+			return string(payload)
+		}
+	}
+	t.Fatalf("未找到节点 %s 的内核配置", nodeID)
+	return ""
 }
 
 // TestKernelListenerCanonicalConfigReachesKernel：canonical 节点的规范配置
@@ -121,7 +131,11 @@ func TestKernelListenerCanonicalConfigReachesKernel(t *testing.T) {
 	if err != nil {
 		t.Fatalf("canonical 节点拉起内核失败: %v", err)
 	}
-	defer cleanup()
+	defer func() {
+		if err := cleanup(); err != nil {
+			t.Errorf("cleanup 失败: %v", err)
+		}
+	}()
 
 	if secrets.gotID != "" {
 		t.Fatalf("canonical 节点不应读取摘要凭据，实际查询了 %q", secrets.gotID)
@@ -162,7 +176,11 @@ func TestKernelListenerLegacyNodeFallsBackToSecrets(t *testing.T) {
 	if err != nil {
 		t.Fatalf("旧数据节点拉起内核失败: %v", err)
 	}
-	defer cleanup()
+	defer func() {
+		if err := cleanup(); err != nil {
+			t.Errorf("cleanup 失败: %v", err)
+		}
+	}()
 
 	if secrets.gotID != nodeID {
 		t.Fatalf("旧数据节点应按 ID 读取摘要凭据，实际 %q", secrets.gotID)
@@ -201,7 +219,11 @@ func TestKernelListenerNonCanonicalStateNeverInjected(t *testing.T) {
 	if err != nil {
 		t.Fatalf("非 canonical 节点应能走旧路径: %v", err)
 	}
-	defer cleanup()
+	defer func() {
+		if err := cleanup(); err != nil {
+			t.Errorf("cleanup 失败: %v", err)
+		}
+	}()
 
 	config := readNodeConfig(t, workDir, nodeID)
 	if strings.Contains(config, "ws-opts") || strings.Contains(config, "check.example.invalid") {
@@ -233,5 +255,7 @@ func TestKernelListenerRuntimeReadErrorSurfaces(t *testing.T) {
 	if !errors.Is(err, ErrKernelUnavailable) || !strings.Contains(err.Error(), "读取节点运行配置失败") {
 		t.Fatalf("错误应说明读取运行配置失败，实际 %v", err)
 	}
-	cleanup()
+	if err := cleanup(); err != nil {
+		t.Errorf("cleanup 失败: %v", err)
+	}
 }

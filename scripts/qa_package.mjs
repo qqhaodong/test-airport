@@ -51,8 +51,12 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import {
   assertNoticeText,
+  buildQaManifest,
   machoArchMatches,
   parseArchArgs,
+  renderAmd64Plist,
+  resolveAppVersion,
+  rewriteElectronPlist,
 } from './lib/qa_package_lib.mjs'
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
@@ -64,7 +68,6 @@ const DESKTOP_DIST = path.join(ROOT, 'desktop', 'dist')
 const DESKTOP_PACKAGE_JSON = path.join(ROOT, 'desktop', 'package.json')
 const APP_ICON = path.join(ROOT, 'desktop', 'assets', 'icon.icns')
 const ELECTRON_APP = path.join(ROOT, 'desktop', 'node_modules', 'electron', 'dist', 'Electron.app')
-const APP_VERSION = '0.1.0'
 
 const args = process.argv.slice(2)
 // Task 10 attempt2：--arch 空格/等号双形式显式解析，未知值/缺参直接报错
@@ -78,6 +81,17 @@ try {
 }
 const skipSmoke = args.includes('--skip-smoke')
 const archs = archArg === 'both' ? ['arm64', 'amd64'] : [archArg]
+
+// 版本最先解析：不可用就在生成图标之前明确失败——无效版本不该留下新生成的图标，
+// 上一份 QA 产物也不动（此时还没有开始任何 staging）。
+let appVersion
+try {
+  appVersion = resolveAppVersion(readFileSync(DESKTOP_PACKAGE_JSON, 'utf8'))
+} catch (error) {
+  console.error('[qa] 版本校验失败，停止打包（未生成图标，未改动既有产物）：', error.message)
+  process.exit(1)
+}
+console.log(`[qa] 应用版本：${appVersion}（来自 desktop/package.json）`)
 
 const iconGeneration = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'generate_icons.mjs')], {
   cwd: ROOT,
@@ -158,24 +172,13 @@ function ensureElectronArch(goArch) {
   }
 }
 
-function rewritePlist(plistPath, { name, identifier, executable }) {
-  let plist = readFileSync(plistPath, 'utf8')
-  const replace = (key, value) => {
-    const pattern = new RegExp(`(<key>${key}</key>\\s*<string>)[^<]*(</string>)`)
-    if (!pattern.test(plist)) throw new Error(`Info.plist 缺少 ${key}`)
-    plist = plist.replace(pattern, `$1${value}$2`)
-  }
-  replace('CFBundleName', name)
-  replace('CFBundleDisplayName', name)
-  replace('CFBundleIdentifier', identifier)
-  replace('CFBundleExecutable', executable)
-  replace('CFBundleIconFile', 'icon.icns')
-  writeFileSync(plistPath, plist)
+/** 改写运行时顶层 Info.plist（staging 里的副本）：应用标识、启动入口、图标与两个版本字段。 */
+function rewritePlist(plistPath, fields) {
+  writeFileSync(plistPath, rewriteElectronPlist(readFileSync(plistPath, 'utf8'), fields))
 }
 
 /** 写一份组成清单：架构、关键文件 sha256（engine/app/frontend 都算）、来源与未签名/运行时限制。 */
-function writeManifest(bundlePath, arch, engineBinary, runtime) {
-  const engineGoArch = arch === 'amd64' ? 'amd64' : 'arm64'
+function writeManifest(bundlePath, arch, engineBinary, runtime, version) {
   const sha = (file) => createHash('sha256').update(readFileSync(file)).digest('hex')
   const resDir = path.join(bundlePath, 'Contents', 'Resources')
   // 关键 app/frontend 文件摘要：可验证运行时资源没有被替换/截断。
@@ -188,20 +191,14 @@ function writeManifest(bundlePath, arch, engineBinary, runtime) {
     { rel: 'icon.png', file: path.join(resDir, 'icon.png') },
     { rel: 'engine/ipcheck-engine', file: path.join(resDir, 'engine', 'ipcheck-engine') },
   ].map(({ rel, file }) => ({ path: rel, sha256: sha(file) }))
-  const manifest = {
-    task: 'Task 10 (macos-packaging-mapping) 本地 QA 安装产物',
-    version: APP_VERSION,
-    arch: `darwin-${engineGoArch}`,
-    builtAt: new Date().toISOString(),
-    signing: 'unsigned: 本地 QA 产物不做 codesign / notarize，不用于分发',
+  const manifest = buildQaManifest({
+    version,
+    arch,
     runtime,
-    composition: {
-      app: ['Contents/Resources/app/package.json', 'Contents/Resources/app/dist'],
-      frontend: 'Contents/Resources/frontend (frontend/dist)',
-    },
     keyFiles,
     topLevelFiles: readdirSync(resDir).map((f) => path.relative(bundlePath, path.join(resDir, f))),
-  }
+    builtAt: new Date().toISOString(),
+  })
   writeFileSync(
     path.join(resDir, 'qa-manifest.json'),
     `${JSON.stringify(manifest, null, 2)}\n`,
@@ -254,7 +251,7 @@ function failAt(stage) {
  * 主进程随即按 packaged 资源定位（Resources/frontend、Resources/engine），
  * 与 smoke 的 IPCHECK_ENGINE_PATH 覆盖兼容。
  */
-function packageArm64() {
+function packageArm64(appVersion) {
   const finalPath = path.join(QA_DIR, 'IPCheck-qa-darwin-arm64.app')
   ensureElectronArch('arm64')
   const staging = path.join(QA_DIR, `.staging-arm64-${process.pid}`)
@@ -268,6 +265,7 @@ function packageArm64() {
       name: 'IPCheck',
       identifier: 'dev.ipcheck.qa',
       executable: 'IPCheck',
+      version: appVersion,
     })
     const srcBin = path.join(staging, 'Contents', 'MacOS', 'Electron')
     const dstBin = path.join(staging, 'Contents', 'MacOS', 'IPCheck')
@@ -291,7 +289,7 @@ function packageArm64() {
     writeManifest(staging, 'arm64', armEngine, {
       embedded: 'node_modules/electron darwin-arm64 运行时副本（electron 45.2.2，file(1) 架构已校验）',
       note: '运行时来自仓库既有依赖缓存，未联网下载新运行时',
-    })
+    }, appVersion)
 
     // 原子替换：staging 完整构建成功后才动最终产物；rename 不能覆盖非空目录，
     // 先把旧产物移到备份名，rename 成功后删除备份；rename 失败则还回旧产物。
@@ -318,7 +316,7 @@ function packageArm64() {
  * amd64：同构 bundle，不嵌运行时（离线限制），启动器回退 + RUNTIME-NOTICE。
  * 同样 staging 构建 + 原子替换 + 失败清理。
  */
-function packageAmd64() {
+function packageAmd64(appVersion) {
   const finalPath = path.join(QA_DIR, 'IPCheck-qa-darwin-amd64.app')
   const staging = path.join(QA_DIR, `.staging-amd64-${process.pid}`)
   rmSync(staging, { recursive: true, force: true })
@@ -329,34 +327,7 @@ function packageAmd64() {
     mkdirSync(path.join(contents, 'Resources', 'frontend'), { recursive: true })
     mkdirSync(path.join(contents, 'Resources', 'engine'), { recursive: true })
 
-    writeFileSync(
-      path.join(contents, 'Info.plist'),
-      `<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0">
-<dict>
-	<key>CFBundleName</key>
-	<string>IPCheck</string>
-	<key>CFBundleDisplayName</key>
-	<string>IPCheck</string>
-	<key>CFBundleIdentifier</key>
-	<string>dev.ipcheck.qa</string>
-	<key>CFBundleVersion</key>
-	<string>${APP_VERSION}</string>
-	<key>CFBundleShortVersionString</key>
-	<string>${APP_VERSION}</string>
-	<key>CFBundlePackageType</key>
-	<string>APPL</string>
-	<key>CFBundleExecutable</key>
-	<string>IPCheck</string>
-	<key>CFBundleIconFile</key>
-	<string>icon.icns</string>
-	<key>LSMinimumSystemVersion</key>
-	<string>11.0</string>
-</dict>
-</plist>
-`,
-    )
+    writeFileSync(path.join(contents, 'Info.plist'), renderAmd64Plist(appVersion))
     const launcher = path.join(contents, 'MacOS', 'IPCheck')
     writeFileSync(launcher, LAUNCHER)
     chmodSync(launcher, 0o755)
@@ -395,7 +366,7 @@ function packageAmd64() {
     writeManifest(staging, 'amd64', x64Engine, {
       embedded: 'none: 本机无 darwin-x64 运行时且不联网下载（见 RUNTIME-NOTICE.txt）',
       note: '启动器回退顺序：bundle 内运行时 → IPCHECK_QA_ELECTRON → 退出码 3',
-    })
+    }, appVersion)
 
     const backup = `${finalPath}.old-${process.pid}`
     rmSync(backup, { recursive: true, force: true })
@@ -549,10 +520,11 @@ function smokeAmd64(bundle) {
 
 async function main() {
   requireBuildArtifacts()
+  // appVersion 已在生成图标之前解析并打印（见文件上方）。
   mkdirSync(QA_DIR, { recursive: true })
   const bundles = {}
   for (const arch of archs) {
-    bundles[arch] = arch === 'arm64' ? packageArm64() : packageAmd64()
+    bundles[arch] = arch === 'arm64' ? packageArm64(appVersion) : packageAmd64(appVersion)
     check(`${arch} 打包完成：${path.relative(ROOT, bundles[arch])}`, existsSync(bundles[arch]))
   }
   if (!skipSmoke) {

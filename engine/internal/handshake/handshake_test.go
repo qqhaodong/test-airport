@@ -11,11 +11,12 @@ import (
 
 func sample() Info {
 	return Info{
-		PID:       4242,
-		Port:      8787,
-		StartedAt: time.Date(2026, 11, 5, 0, 30, 0, 0, time.UTC),
-		Version:   "0.1.0",
-		BaseURL:   "http://127.0.0.1:8787",
+		PID:              4242,
+		Port:             8787,
+		StartedAt:        time.Date(2026, 11, 5, 0, 30, 0, 0, time.UTC),
+		ProcessCreatedAt: time.Date(2026, 11, 5, 0, 29, 58, 0, time.UTC), // 进程创建时间早于启动2秒
+		Version:          "0.1.0",
+		BaseURL:          "http://127.0.0.1:8787",
 	}
 }
 

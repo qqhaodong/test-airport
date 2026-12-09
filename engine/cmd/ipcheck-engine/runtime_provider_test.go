@@ -129,8 +129,8 @@ func writeSyntheticNodes(t *testing.T, st *store.Store, configs ...nodeconfig.Ru
 			Name: config.Name, Protocol: string(config.Protocol),
 			Host: config.Server.Host, Port: config.Server.Port,
 			Transport: string(config.Transport.Type), TLS: config.TLS.Enabled,
-			Credential: "legacy-credential-for-" + config.Name,
-			Fingerprint: "fp-" + config.Name,
+			Credential:    "legacy-credential-for-" + config.Name,
+			Fingerprint:   "fp-" + config.Name,
 			RuntimeConfig: payload, RuntimeConfigVersion: config.Version, ConfigRevision: identity,
 		}
 		if _, _, err := st.ReplaceNodes(ctx, sub.ID, []store.NodeRecord{record}); err != nil {
@@ -245,11 +245,21 @@ func fakeKernelFixture(t *testing.T) (binary, workDir string) {
 
 func readKernelConfig(t *testing.T, workDir, nodeID string) string {
 	t.Helper()
-	payload, err := os.ReadFile(filepath.Join(workDir, nodeID, "config.yaml"))
+	entries, err := os.ReadDir(workDir)
 	if err != nil {
-		t.Fatalf("读取内核配置失败: %v", err)
+		t.Fatalf("读取内核任务目录失败: %v", err)
 	}
-	return string(payload)
+	for _, entry := range entries {
+		if !entry.IsDir() {
+			continue
+		}
+		payload, readErr := os.ReadFile(filepath.Join(workDir, entry.Name(), "config.yaml"))
+		if readErr == nil {
+			return string(payload)
+		}
+	}
+	t.Fatalf("未找到节点 %s 的内核配置", nodeID)
+	return ""
 }
 
 // ---- 测试 ----
@@ -312,7 +322,9 @@ func TestProductionWiringSendsCanonicalFieldsToKernel(t *testing.T) {
 			t.Fatalf("节点 %s 拉起内核失败: %v", tc.nodeRef.Name, err)
 		}
 		config := readKernelConfig(t, workDir, tc.nodeRef.ID)
-		cleanup()
+		if err := cleanup(); err != nil {
+			t.Errorf("节点 %s cleanup 失败: %v", tc.nodeRef.Name, err)
+		}
 		if endpoint.Kind != "http" {
 			t.Fatalf("节点 %s 端点形态不对: %+v", tc.nodeRef.Name, endpoint)
 		}
@@ -335,7 +347,9 @@ func TestProductionWiringSendsCanonicalFieldsToKernel(t *testing.T) {
 		t.Fatalf("legacy 节点拉起内核失败: %v", err)
 	} else {
 		config := readKernelConfig(t, workDir, legacyID)
-		cleanup()
+		if err := cleanup(); err != nil {
+			t.Errorf("legacy 节点 cleanup 失败: %v", err)
+		}
 		// 摘要凭据 "aes-256-gcm:密码" 在内核配置里拆成 cipher 行与纯密码。
 		if !strings.Contains(config, "synthetic-legacy-credential") {
 			t.Fatalf("legacy 节点应使用摘要凭据:\n%s", config)
@@ -463,7 +477,9 @@ func TestProductionWiringFailClosedNoCredentialFallback(t *testing.T) {
 	// 损坏 canonical：fail closed，不回退。
 	rawExec(t, st, `UPDATE nodes SET runtime_config_json='{broken' WHERE id=?`, id)
 	_, cleanup, err := listener.Open(context.Background(), nodeRef)
-	cleanup()
+	if err := cleanup(); err != nil {
+		t.Errorf("cleanup 失败: %v", err)
+	}
 	if err == nil {
 		t.Fatal("损坏的 canonical 记录必须让检查失败")
 	}
@@ -482,7 +498,9 @@ func TestProductionWiringFailClosedNoCredentialFallback(t *testing.T) {
 		t.Fatalf("关闭临时数据库失败: %v", err)
 	}
 	_, cleanup, err = listener.Open(context.Background(), nodeRef)
-	cleanup()
+	if err := cleanup(); err != nil {
+		t.Errorf("cleanup 失败: %v", err)
+	}
 	if err == nil || !errors.Is(err, check.ErrKernelUnavailable) {
 		t.Fatalf("读取错误应包装为 ErrKernelUnavailable: %v", err)
 	}
@@ -522,7 +540,7 @@ func TestStoreRuntimeProviderRejectsContradictoryRecords(t *testing.T) {
 	}
 	combos := []combo{
 		{
-			name:    "canonical 缺配置原文",
+			name: "canonical 缺配置原文",
 			setup: func(t *testing.T, st *store.Store, id string) {
 				rawExec(t, st, `UPDATE nodes SET runtime_config_state='canonical', runtime_config_json='', runtime_config_version=0, config_revision='' WHERE id=?`, id)
 			},
@@ -543,7 +561,7 @@ func TestStoreRuntimeProviderRejectsContradictoryRecords(t *testing.T) {
 			wantErr: "缺少修订标识",
 		},
 		{
-			name:    "未知状态",
+			name: "未知状态",
 			setup: func(t *testing.T, st *store.Store, id string) {
 				rawExec(t, st, `UPDATE nodes SET runtime_config_state='weird' WHERE id=?`, id)
 			},
@@ -557,14 +575,14 @@ func TestStoreRuntimeProviderRejectsContradictoryRecords(t *testing.T) {
 			wantErr: "legacy 记录携带配置原文",
 		},
 		{
-			name:    "legacy 携带结构版本",
+			name: "legacy 携带结构版本",
 			setup: func(t *testing.T, st *store.Store, id string) {
 				rawExec(t, st, `UPDATE nodes SET runtime_config_state='legacy', runtime_config_json='', runtime_config_version=3, config_revision='' WHERE id=?`, id)
 			},
 			wantErr: "legacy 记录携带结构版本",
 		},
 		{
-			name:    "legacy 携带修订标识",
+			name: "legacy 携带修订标识",
 			setup: func(t *testing.T, st *store.Store, id string) {
 				rawExec(t, st, `UPDATE nodes SET runtime_config_state='legacy', runtime_config_json='', runtime_config_version=0, config_revision='v1-abc' WHERE id=?`, id)
 			},
@@ -578,7 +596,7 @@ func TestStoreRuntimeProviderRejectsContradictoryRecords(t *testing.T) {
 			wantErr: "incomplete 记录携带配置原文",
 		},
 		{
-			name:    "incomplete 携带修订标识",
+			name: "incomplete 携带修订标识",
 			setup: func(t *testing.T, st *store.Store, id string) {
 				rawExec(t, st, `UPDATE nodes SET runtime_config_state='incomplete', runtime_config_json='', runtime_config_version=0, config_revision='v1-abc' WHERE id=?`, id)
 			},
@@ -617,7 +635,9 @@ func TestStoreRuntimeProviderRejectsContradictoryRecords(t *testing.T) {
 		// KernelListener 层：ErrKernelUnavailable + 全程不读摘要凭据。
 		before := secrets.calls
 		_, cleanup, openErr := listener.Open(ctx, check.NodeRef{ID: id, Name: "矩阵节点", Protocol: "vmess", Host: "ws.example.invalid", Port: 443})
-		cleanup()
+		if err := cleanup(); err != nil {
+			t.Errorf("[%s] cleanup 失败: %v", tc.name, err)
+		}
 		if openErr == nil || !errors.Is(openErr, check.ErrKernelUnavailable) {
 			t.Fatalf("[%s] KernelListener.Open 应返回 ErrKernelUnavailable: %v", tc.name, openErr)
 		}

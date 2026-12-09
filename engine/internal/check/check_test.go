@@ -55,7 +55,7 @@ func nodes(count int) []NodeRef {
 }
 
 // 全局串行 + 排队位置：第二次触发不再被 409 拒绝，而是入队并在空闲后自动开跑
-//（Word 表14「已有任务运行时入队并显示排队位置」）。
+// （Word 表14「已有任务运行时入队并显示排队位置」）。
 func TestSingleFlightQueuesSecondRun(t *testing.T) {
 	executor := &blockingExecutor{started: make(chan struct{}), release: make(chan struct{})}
 	runner := NewRunner(executor)
@@ -169,14 +169,15 @@ type staticListener struct {
 	closed   *bool
 }
 
-func (l staticListener) Open(context.Context, NodeRef) (Endpoint, func(), error) {
+func (l staticListener) Open(context.Context, NodeRef) (Endpoint, func() error, error) {
 	if l.err != nil {
-		return Endpoint{}, func() {}, l.err
+		return Endpoint{}, func() error { return nil }, l.err
 	}
-	return l.endpoint, func() {
+	return l.endpoint, func() error {
 		if l.closed != nil {
 			*l.closed = true
 		}
+		return nil
 	}, nil
 }
 
@@ -241,7 +242,7 @@ func TestListenerExecutorProducesEvidence(t *testing.T) {
 		AI: map[string]probe.Endpoint{
 			"chatgpt": {URL: target.URL + "/ai", OKBody: []string{"loc="}},
 		},
-		Timeout:         2 * time.Second,
+		Timeout: 2 * time.Second,
 	})
 	// 全跑口径：四类探针都开着，才可能拿到「出口 + AI + 纯度」三份证据。
 	result := executor.Run(context.Background(), NodeRef{ID: "n1", Name: "节点一", Protocol: "ss"}, FullOptions())
@@ -663,12 +664,12 @@ type blockingListener struct {
 	gate chan struct{}
 }
 
-func (l *blockingListener) Open(ctx context.Context, node NodeRef) (Endpoint, func(), error) {
+func (l *blockingListener) Open(ctx context.Context, node NodeRef) (Endpoint, func() error, error) {
 	select {
 	case <-l.gate:
 	case <-ctx.Done():
 	}
-	return Endpoint{Kind: "http", Addr: "127.0.0.1:1"}, func() {}, nil
+	return Endpoint{Kind: "http", Addr: "127.0.0.1:1"}, func() error { return nil }, nil
 }
 
 // 任务在跑时不能再重装端口池：那会把正在跑的任务的端口换掉。

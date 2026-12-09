@@ -50,15 +50,34 @@ func main() {
 
 func run() error {
 	var (
-		dev         = flag.Bool("dev", false, "development mode: allow dev CORS and a development token")
-		port        = flag.Int("port", 0, "listen port on 127.0.0.1; 0 = auto")
-		dataDirFlag = flag.String("data-dir", "", "data directory")
-		showVersion = flag.Bool("version", false, "print version and exit")
+		dev                  = flag.Bool("dev", false, "development mode: allow dev CORS and a development token")
+		port                 = flag.Int("port", 0, "listen port on 127.0.0.1; 0 = auto")
+		dataDirFlag          = flag.String("data-dir", "", "data directory")
+		showVersion          = flag.Bool("version", false, "print version and exit")
+		cleanupOrphanPID     = flag.Int("cleanup-orphan-pid", 0, "cleanup orphan engine process (Windows only)")
+		cleanupOrphanPath    = flag.String("cleanup-orphan-path", "", "expected executable path for cleanup")
+		cleanupOrphanStarted = flag.String("cleanup-orphan-started", "", "expected start time (RFC3339) for cleanup")
 	)
 	flag.Parse()
 
 	if *showVersion {
 		fmt.Println(version)
+		return nil
+	}
+
+	// cleanup-orphan 子命令：独立模式，不启动引擎
+	if *cleanupOrphanPID > 0 {
+		if *cleanupOrphanPath == "" || *cleanupOrphanStarted == "" {
+			return errors.New("cleanup-orphan requires --cleanup-orphan-path and --cleanup-orphan-started")
+		}
+		startedAt, err := time.Parse(time.RFC3339, *cleanupOrphanStarted)
+		if err != nil {
+			return fmt.Errorf("parse cleanup-orphan-started: %w", err)
+		}
+		if err := cleanupOrphan(*cleanupOrphanPID, *cleanupOrphanPath, startedAt); err != nil {
+			return fmt.Errorf("cleanup-orphan: %w", err)
+		}
+		fmt.Fprintf(os.Stderr, "cleanup-orphan: completed for PID %d\n", *cleanupOrphanPID)
 		return nil
 	}
 
@@ -396,12 +415,18 @@ func run() error {
 	}
 	defer schedulerService.Stop()
 
+	processCreatedAt, err := platform.CurrentProcessCreationTime()
+	if err != nil {
+		return fmt.Errorf("get process creation time: %w", err)
+	}
+
 	info := handshake.Info{
-		PID:       os.Getpid(),
-		Port:      tcpAddr.Port,
-		StartedAt: startedAt,
-		Version:   version,
-		BaseURL:   fmt.Sprintf("http://127.0.0.1:%d", tcpAddr.Port),
+		PID:              os.Getpid(),
+		Port:             tcpAddr.Port,
+		StartedAt:        startedAt,
+		ProcessCreatedAt: processCreatedAt,
+		Version:          version,
+		BaseURL:          fmt.Sprintf("http://127.0.0.1:%d", tcpAddr.Port),
 	}
 	if err := handshake.Write(absDataDir, info); err != nil {
 		return err
@@ -434,8 +459,12 @@ func run() error {
 
 	watchCtx, stopWatch := context.WithCancel(context.Background())
 	defer stopWatch()
-	go platform.WatchParent(watchCtx, 2*time.Second, func() {
-		logger.Warn("parent process exited; shutting down")
+	go platform.WatchParent(watchCtx, 2*time.Second, func(parentErr error) {
+		if parentErr != nil {
+			logger.Warn("parent process monitor failed; shutting down", "error", parentErr)
+		} else {
+			logger.Warn("parent process exited; shutting down")
+		}
 		requestShutdown()
 	})
 

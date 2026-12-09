@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"os"
 	"strconv"
 	"time"
 
@@ -34,9 +35,10 @@ func describeListenerError(err error) string {
 }
 
 // Listener 为一个节点提供本地监听端点（由内核进程拉起）。
-// Close 必须回收进程与端口；实现方负责 SIGTERM → SIGKILL 的兜底。
+// cleanup 必须回收进程与端口；实现方负责 SIGTERM → SIGKILL 的兜底。
+// cleanup 返回错误时表示资源清理失败（进程未停止、端口未释放等），调用方可记录并重试。
 type Listener interface {
-	Open(ctx context.Context, node NodeRef) (Endpoint, func(), error)
+	Open(ctx context.Context, node NodeRef) (Endpoint, func() error, error)
 }
 
 // PortPreparer 是可选的 listener 能力：为**下一次任务**准备端口池。
@@ -255,9 +257,9 @@ func (e *ListenerExecutor) PrepareJob() {
 }
 
 // Run 检查单个节点：起 listener → 出口 IP / AI / 流媒体 / 纯度 / 可选测速 → 回收。
-func (e *ListenerExecutor) Run(ctx context.Context, node NodeRef, options Options) NodeResult {
+func (e *ListenerExecutor) Run(ctx context.Context, node NodeRef, options Options) (result NodeResult) {
 	started := time.Now()
-	result := NodeResult{
+	result = NodeResult{
 		NodeID:   node.ID,
 		NodeName: node.Name,
 		Protocol: node.Protocol,
@@ -279,10 +281,22 @@ func (e *ListenerExecutor) Run(ctx context.Context, node NodeRef, options Option
 	if err != nil {
 		// 没有内核/节点不可用/端口耗尽：如实写原因，绝不填一个"看起来正常"的结果。
 		result.Error = describeListenerError(err)
+		if cleanupErr := retryListenerCleanup(closeListener); cleanupErr != nil {
+			result.Error = fmt.Sprintf("%s; listener cleanup failed: %v", result.Error, cleanupErr)
+		}
 		result.DurationMS = time.Since(started).Milliseconds()
 		return result
 	}
-	defer closeListener()
+	defer func() {
+		if cleanupErr := retryListenerCleanup(closeListener); cleanupErr != nil {
+			if result.Error == "" {
+				result.Error = fmt.Sprintf("listener cleanup failed: %v", cleanupErr)
+			} else {
+				result.Error = fmt.Sprintf("%s; listener cleanup failed: %v", result.Error, cleanupErr)
+			}
+			result.Status = "error"
+		}
+	}()
 
 	dialer, err := endpoint.Dialer(e.Targets.dialTimeout())
 	if err != nil {
@@ -345,6 +359,43 @@ func (e *ListenerExecutor) Run(ctx context.Context, node NodeRef, options Option
 	result.Status = summarize(result)
 	result.DurationMS = time.Since(started).Milliseconds()
 	return result
+}
+
+func retryListenerCleanup(cleanup func() error) error {
+	if cleanup == nil {
+		return nil
+	}
+	firstErr := cleanup()
+	if firstErr != nil {
+		// Run reports the first failure immediately. The background owner makes
+		// a small bounded number of attempts for transient errors, then reports
+		// that cleanup remains incomplete instead of living forever.
+		go func(lastErr error) {
+			delay := 250 * time.Millisecond
+			const maxRetries = 4
+			for attempt := 1; attempt <= maxRetries; attempt++ {
+				time.Sleep(delay)
+				if err := cleanup(); err == nil {
+					return
+				} else {
+					lastErr = err
+				}
+				if attempt < maxRetries && delay < 5*time.Second {
+					delay *= 2
+					if delay > 5*time.Second {
+						delay = 5 * time.Second
+					}
+				}
+			}
+			_, _ = fmt.Fprintf(
+				os.Stderr,
+				"check: listener cleanup remains incomplete after %d retries: %v\n",
+				maxRetries,
+				lastErr,
+			)
+		}(firstErr)
+	}
+	return firstErr
 }
 
 // profileVerdict 按运行模式决定画像判定的缓存策略：

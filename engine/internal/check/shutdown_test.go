@@ -230,6 +230,25 @@ func waitKernelPID(t *testing.T, pidFile string) int {
 	return 0
 }
 
+func findKernelConfigPath(t *testing.T, workDir, nodeID string) string {
+	t.Helper()
+	entries, err := os.ReadDir(workDir)
+	if err != nil {
+		t.Fatalf("读取内核任务目录失败: %v", err)
+	}
+	for _, entry := range entries {
+		if !entry.IsDir() {
+			continue
+		}
+		configPath := filepath.Join(workDir, entry.Name(), "config.yaml")
+		if _, err := os.Stat(configPath); err == nil {
+			return configPath
+		}
+	}
+	t.Fatalf("未找到节点 %s 的内核配置", nodeID)
+	return ""
+}
+
 // pidAlive 用 kill(pid, 0) 做 PID 级存活检查。
 func pidAlive(pid int) bool {
 	return syscall.Kill(pid, 0) == nil
@@ -310,7 +329,7 @@ func TestShutdownLeavesNoOrphanKernel(t *testing.T) {
 	// 等内核**进程**真的起来（PID 存活检查，不只是配置文件出现），
 	// 再触发关闭，确保测试覆盖「运行中」（审查点）。
 	kernelPid := waitKernelPID(t, pidFile)
-	configPath := filepath.Join(workDir, "node-shutdown-1", "config.yaml")
+	configPath := findKernelConfigPath(t, workDir, node.ID)
 	var port string
 	deadline := time.Now().Add(8 * time.Second)
 	for time.Now().Before(deadline) {
@@ -507,7 +526,7 @@ func runParentHelper(t *testing.T) {
 	}
 
 	kernelPid := waitKernelPID(t, pidFile)
-	configPath := filepath.Join(workDir, "node-parent-exit-1", "config.yaml")
+	configPath := findKernelConfigPath(t, workDir, node.ID)
 	var port string
 	deadline := time.Now().Add(8 * time.Second)
 	for time.Now().Before(deadline) {

@@ -41,7 +41,9 @@ func TestKernelListenerWithoutManagerReportsUnavailable(t *testing.T) {
 	if cleanup == nil {
 		t.Fatal("即使失败也必须给出可调用的 cleanup")
 	}
-	cleanup()
+	if err := cleanup(); err != nil {
+		t.Errorf("cleanup 失败: %v", err)
+	}
 	if endpoint.Addr != "" || endpoint.Kind != "" {
 		t.Fatalf("失败时不应返回端点，实际 %+v", endpoint)
 	}
@@ -70,7 +72,9 @@ func TestKernelListenerSecretFailureDoesNotStartKernel(t *testing.T) {
 	if secrets.gotID != "node-ss-7" {
 		t.Fatalf("应按节点 ID 读取凭据，实际 %q", secrets.gotID)
 	}
-	cleanup()
+	if err := cleanup(); err != nil {
+		t.Errorf("cleanup 失败: %v", err)
+	}
 }
 
 // 内核侧失败要包成 ErrKernelUnavailable，同时保留底层原因（errors.Is 双向可判）。
@@ -100,7 +104,9 @@ func TestKernelListenerWrapsKernelError(t *testing.T) {
 	if strings.Contains(err.Error(), "secret-should-not-leak") {
 		t.Fatal("错误信息不得回显节点凭据")
 	}
-	cleanup()
+	if err := cleanup(); err != nil {
+		t.Errorf("cleanup 失败: %v", err)
+	}
 }
 
 // P0 装配的端到端证明：KernelListener 拉起 fake 内核并经端点真实转发。
@@ -165,7 +171,9 @@ func TestKernelListenerOpensRealKernelAndServesTraffic(t *testing.T) {
 		t.Fatalf("状态码异常: %d", response.StatusCode)
 	}
 
-	cleanup()
+	if err := cleanup(); err != nil {
+		t.Fatalf("cleanup 失败: %v", err)
+	}
 	if manager.PortPool().InUse() != 0 {
 		t.Fatalf("cleanup 后端口未归还: %d", manager.PortPool().InUse())
 	}

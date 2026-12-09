@@ -40,15 +40,26 @@ func TestInstallZipValidatesArchiveAndExecutable(t *testing.T) {
 
 // Optional integration check against an independently downloaded official release archive.
 func TestOfficialWindowsArchive(t *testing.T) {
-	archivePath := os.Getenv("IPCHECK_WINDOWS_ARCHIVE_TEST")
-	if archivePath == "" {
-		t.Skip("official release archive not provided")
+	archiveDir := os.Getenv("IPCHECK_MIHOMO_ARCHIVE_DIR")
+	archivePath := ""
+	if archiveDir == "" {
+		// 保留旧调用方的单文件环境变量兼容性。
+		archivePath = os.Getenv("IPCHECK_WINDOWS_ARCHIVE_TEST")
+		if archivePath != "" {
+			archiveDir = filepath.Dir(archivePath)
+		}
 	}
-	archive, err := os.ReadFile(archivePath)
+	if archiveDir == "" {
+		t.Skip("set IPCHECK_MIHOMO_ARCHIVE_DIR or IPCHECK_WINDOWS_ARCHIVE_TEST to run with official archives")
+	}
+	asset, err := DefaultLock().Asset("windows", "amd64")
 	if err != nil {
 		t.Fatal(err)
 	}
-	asset, err := DefaultLock().Asset("windows", "amd64")
+	if archivePath == "" {
+		archivePath = filepath.Join(archiveDir, asset.Name)
+	}
+	archive, err := os.ReadFile(archivePath)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -1,4 +1,4 @@
-import { cloneElement, isValidElement, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
+import { cloneElement, isValidElement, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { ChangeEvent, ReactElement, ReactNode } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useQueryClient } from '@tanstack/react-query'
@@ -31,6 +31,14 @@ import {
 import { cancelRun, createRun, getRun, streamRunEvents } from '../api/runs'
 import { useRecommendations } from '../api/m4'
 import { useEngine } from '../api/engine-context'
+import type { ModalLayerPosition } from '../app/modal-layers'
+import { isFocusTarget } from '../app/focus-target'
+import {
+  clearGuideDraft,
+  readGuideDraft,
+  saveGuideDraft,
+} from './guide-session'
+import type { GuideDraft } from './guide-session'
 import {
   SUBSCRIPTION_LIMIT_LABEL,
   formatMiB,
@@ -62,8 +70,10 @@ import type {
  *      第 2 步 检查：自动发起一次默认检查，只认事件流里真实的 done；
  *      第 3 步 系统：检查已完成 + 节点摘要，「进入系统」记住已完成。
  *
- * 退出口只有两个：走完三步（记 completed），或「关闭窗口」经受信桥接退出整个应用
- * （首检保持未完成，下次启动继续）。遮罩、Esc 与右上角都不提供跳过。
+ * 出口有三个：走完三步（记 completed）；导入页与范围确认页的「暂缓，稍后再说」——只关闭
+ * 整窗遮罩并回到概览，四态原样保留，未完成态在本会话内不再自动弹出，导入草稿留在内存里；
+ * 或「关闭窗口」经受信桥接退出整个应用（首检保持未完成，下次启动继续）。
+ * 遮罩、Esc 与右上角都不提供跳过。
  */
 
 export interface FirstRunEntryBarProps {
@@ -95,7 +105,8 @@ export function FirstRunEntryBar({ onStart, onSkip }: FirstRunEntryBarProps) {
         </p>
       </div>
       <div className="app-entry-bar__actions">
-        <UiButton variant="primary" onClick={onStart}>
+        {/* 暂缓后的回焦落点：宿主按这个标记找到入口（见 guide-host）。 */}
+        <UiButton variant="primary" onClick={onStart} data-testid="first-run-entry-start">
           开始首检
         </UiButton>
         {onSkip && (
@@ -112,12 +123,16 @@ export interface FirstRunGuideProps {
   open: boolean
   /** 「进入系统」：记住已完成并关闭引导（由宿主写入表35 四态）。 */
   onFinish: () => void
+  /** 「暂缓，稍后再说」：只关闭引导，不写任何持久状态（会话内的抑制由宿主处理）。 */
+  onDefer: () => void
+  /** 本层在模态层栈里的位置：只有栈顶响应 Esc 与 Tab；被压住时自身 inert。 */
+  layer: ModalLayerPosition
 }
 
-/** 全窗三步引导；关闭即卸载，状态随挂载重置。 */
-export function FirstRunGuide({ open, onFinish }: FirstRunGuideProps) {
+/** 全窗三步引导；关闭即卸载。导入页的草稿经会话内存保留，检查进度不保留。 */
+export function FirstRunGuide({ open, onFinish, onDefer, layer }: FirstRunGuideProps) {
   if (!open) return null
-  return <FirstRunGuideContent onFinish={onFinish} />
+  return <FirstRunGuideContent onFinish={onFinish} onDefer={onDefer} layer={layer} />
 }
 
 type GuideStep = 0 | 1 | 2
@@ -320,13 +335,23 @@ function ImportItemState({ item, busy, onRetry }: ImportItemStateProps) {
 interface EngineNoticeProps {
   status: EnginePillStatus
   error: string | null
+  canRetry: boolean
   readonly: boolean
   busy: boolean
   onReconnect: () => void
+  onViewLogs: () => void
 }
 
 /** 标题栏与侧栏被引导盖住后，引擎状态与重连入口只能在引导里给出。 */
-function EngineNotice({ status, error, readonly, busy, onReconnect }: EngineNoticeProps) {
+function EngineNotice({
+  status,
+  error,
+  canRetry,
+  readonly,
+  busy,
+  onReconnect,
+  onViewLogs,
+}: EngineNoticeProps) {
   if (readonly) {
     return (
       <Alert
@@ -345,22 +370,41 @@ function EngineNotice({ status, error, readonly, busy, onReconnect }: EngineNoti
       data-testid="guide-engine-notice"
       type={status === 'unavailable' || status === 'stopped' ? 'error' : 'info'}
       showIcon
-      title={ENGINE_NOTICE_TITLE[status]}
+      title={error?.includes('目前无法确认它已停止') ? '本地引擎退出超时' : ENGINE_NOTICE_TITLE[status]}
       description={error ?? '正在连接本地 Go 引擎，就绪后即可导入与检查。'}
       action={
-        <Button size="small" loading={busy} onClick={onReconnect}>
-          重新连接引擎
-        </Button>
+        <div className="app-engine-recovery-actions">
+          {canRetry && (
+            <Button size="small" loading={busy} onClick={onReconnect}>
+              重试引擎
+            </Button>
+          )}
+          {!canRetry && <span>确认引擎退出前，启动已暂停。</span>}
+          {error?.includes('目前无法确认它已停止') && (
+            <Button size="small" type="default" onClick={onViewLogs}>
+              查看引擎日志
+            </Button>
+          )}
+        </div>
       }
     />
   )
 }
 
-function FirstRunGuideContent({ onFinish }: { onFinish: () => void }) {
+function FirstRunGuideContent({
+  onFinish,
+  onDefer,
+  layer,
+}: {
+  onFinish: () => void
+  onDefer: () => void
+  layer: ModalLayerPosition
+}) {
   const navigate = useNavigate()
   const queryClient = useQueryClient()
   const invalidateCatalog = useInvalidateCatalog()
   const {
+    config,
     status: engineStatus,
     error: engineError,
     meta,
@@ -379,10 +423,16 @@ function FirstRunGuideContent({ onFinish }: { onFinish: () => void }) {
   const [scopeNodeCount, setScopeNodeCount] = useState(0)
 
   /* ---- 第 1 步：导入（三种方式各自保留草稿） ---- */
-  const [kind, setKind] = useState<SubscriptionKind>('url')
-  const [urlItems, setUrlItems] = useState<UrlImportItem[]>(() => [newUrlItem()])
-  const [pasteItem, setPasteItem] = useState<PasteImportItem>(() => newPasteItem())
-  const [fileItems, setFileItems] = useState<FileImportItem[]>([])
+  // 同一会话里暂缓过：从会话内存恢复上次的草稿。已导入的条目保持已导入，不会重复提交。
+  const [restoredDraft] = useState(() => readGuideDraft())
+  const [kind, setKind] = useState<SubscriptionKind>(() => restoredDraft?.kind ?? 'url')
+  const [urlItems, setUrlItems] = useState<UrlImportItem[]>(
+    () => restoredDraft?.urlItems ?? [newUrlItem()],
+  )
+  const [pasteItem, setPasteItem] = useState<PasteImportItem>(
+    () => restoredDraft?.pasteItem ?? newPasteItem(),
+  )
+  const [fileItems, setFileItems] = useState<FileImportItem[]>(() => restoredDraft?.fileItems ?? [])
   /** 失焦过的链接行才显示行内校验；点过「下一步」后全部显示。 */
   const [touchedUrls, setTouchedUrls] = useState<ReadonlySet<string>>(() => new Set())
   const [validateAllUrls, setValidateAllUrls] = useState(false)
@@ -426,6 +476,8 @@ function FirstRunGuideContent({ onFinish }: { onFinish: () => void }) {
   const [abortError, setAbortError] = useState<string | null>(null)
   const [cancelConfirmOpen, setCancelConfirmOpen] = useState(false)
   const [doneJob, setDoneJob] = useState<RunJob | null>(null)
+  /** 检查创建进行中状态：响应式 state 用于 disabled/loading，ref 用于同步防重复 */
+  const [starting, setStarting] = useState(false)
   /** 当前运行：异步回调（事件、取消响应、重连读取）都先核对它，旧运行的回报一律丢弃。 */
   const runIdRef = useRef<string | null>(null)
   /** 超时后重试创建请求时复用同一个键，由引擎返回原任务而不是再开一个。 */
@@ -435,12 +487,23 @@ function FirstRunGuideContent({ onFinish }: { onFinish: () => void }) {
 
   const dialogRef = useRef<HTMLElement>(null)
   const headingRef = useRef<HTMLHeadingElement>(null)
+  const scopeTitleRef = useRef<HTMLParagraphElement>(null)
   const confirmRef = useRef<HTMLDivElement>(null)
   const keepCheckingRef = useRef<HTMLButtonElement>(null)
   const abortTriggerRef = useRef<HTMLButtonElement>(null)
   const skipModalRef = useRef<HTMLDivElement>(null)
   const skipEditButtonRef = useRef<HTMLButtonElement>(null)
   const nextButtonRef = useRef<HTMLButtonElement>(null)
+
+  // 暂缓会把引导卸载：导入页（step 0）的草稿写回会话内存，下次打开原样恢复。
+  // 进入检查之后导入阶段已经结束，卸载时不再保留草稿。
+  useEffect(() => {
+    const draft: GuideDraft = { kind, urlItems, pasteItem, fileItems }
+    return () => {
+      if (step >= 1) clearGuideDraft()
+      else saveGuideDraft(draft)
+    }
+  }, [fileItems, kind, pasteItem, step, urlItems])
 
   /* ------------------------------------------------------------------ *
    * 焦点与键盘：打开/切换步骤后焦点到标题；Tab 在最内层对话框内回环；
@@ -450,20 +513,44 @@ function FirstRunGuideContent({ onFinish }: { onFinish: () => void }) {
   useEffect(() => {
     const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null
     return () => {
-      if (previous && previous !== document.body && document.contains(previous)) previous.focus()
+      // 只回到现在仍可操作的元素：原触发器若已被隐藏、禁用或落在仍被隔离的区域里，聚焦会被
+      // 浏览器拒绝，或把焦点送进键盘与读屏到不了的位置。暂缓时的回焦由宿主在提交之后按
+      // 回焦口径处理（见 app/focus-target）。
+      if (previous && isFocusTarget(previous)) previous.focus()
     }
   }, [])
 
-  const focusKey =
+  /** 换屏后的焦点落点：范围确认屏是它自己的说明标题，其余各屏是步骤标题。 */
+  const screenKey =
     step === 1
       ? `check:${phase === 'starting' || phase === 'tracking' ? 'running' : phase}`
-      : `step:${step}`
-  useEffect(() => {
-    headingRef.current?.focus()
-  }, [focusKey])
+      : `step:${step}${step === 0 && showScopeConfirm ? ':scope' : ''}`
+  // 每换一屏都把焦点送到这一屏的标题。原来有焦点的按钮（「下一步」「开始体检」「返回」…）
+  // 会随上一屏一起卸载，不接住焦点就落在 body 上，直到用户下一次操作。范围确认屏要等节点
+  // 目录刷新之后才出现，不是点击的同步结果，所以放在 layout effect 里：与换屏同一次提交，
+  // 不留空窗。本层被更高的模态层压住时不抢焦点；嵌套模态（中止确认、跳过提示）打开时不抢其焦点。
+  // cancelConfirmOpen/skipPromptOpen 只作为守卫使用，不希望它们变化时触发 effect（有专门的回焦逻辑）。
+  useLayoutEffect(() => {
+    if (dialogRef.current?.closest('[inert]') || cancelConfirmOpen || skipPromptOpen) return
+    const target = step === 0 && showScopeConfirm ? scopeTitleRef.current : headingRef.current
+    target?.focus()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [screenKey, showScopeConfirm, step])
 
+  // 中止确认的焦点管理：打开时聚焦「继续检查」，关闭时回到原「中止检查」触发器。
   useEffect(() => {
-    if (cancelConfirmOpen) keepCheckingRef.current?.focus()
+    if (cancelConfirmOpen) {
+      keepCheckingRef.current?.focus()
+    } else {
+      // 确认框关闭：若用户点「继续检查」（phase 不是 'aborting'），回焦到原触发器；
+      // 若 cancel 响应期间（202/409）触发器被禁用，回焦到标题作为顶层安全落点。
+      if (abortTriggerRef.current && isFocusTarget(abortTriggerRef.current)) {
+        abortTriggerRef.current.focus()
+      } else if (headingRef.current && isFocusTarget(headingRef.current)) {
+        // 原触发器不可用（disabled 或已移除），回到当前屏标题
+        headingRef.current.focus()
+      }
+    }
   }, [cancelConfirmOpen])
 
   useEffect(() => {
@@ -475,8 +562,29 @@ function FirstRunGuideContent({ onFinish }: { onFinish: () => void }) {
     return () => clearTimeout(id)
   }, [skipPromptOpen])
 
+  const closeSkipPrompt = useCallback(() => {
+    setSkipPromptOpen(false)
+    // 弹窗卸载会重置焦点；等卸载完成后再回到「下一步」按钮
+    setTimeout(() => {
+      nextButtonRef.current?.focus()
+    }, 0)
+  }, [])
+
+  // 被更高的模态层压住后回到栈顶：焦点原在刚关闭的那一层里，接回本层标题。
+  const wasCovered = useRef(false)
+  useEffect(() => {
+    if (layer.covered) {
+      wasCovered.current = true
+    } else if (wasCovered.current) {
+      wasCovered.current = false
+      headingRef.current?.focus()
+    }
+  }, [layer.covered])
+
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
+      // 只有栈顶的模态层处理键盘：被压住时不响应 Esc，也不把 Tab 拉回自己。
+      if (!layer.isTop) return
       if (event.key === 'Escape') {
         // 部分导入失败弹窗优先
         if (skipPromptOpen) {
@@ -515,7 +623,11 @@ function FirstRunGuideContent({ onFinish }: { onFinish: () => void }) {
         first.focus()
       } else if (
         event.shiftKey &&
-        (!inside || active === first || active === headingRef.current || active === scope)
+        (!inside ||
+          active === first ||
+          active === headingRef.current ||
+          active === scopeTitleRef.current ||
+          active === scope)
       ) {
         event.preventDefault()
         last.focus()
@@ -523,7 +635,7 @@ function FirstRunGuideContent({ onFinish }: { onFinish: () => void }) {
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [cancelConfirmOpen, phase, skipPromptOpen])
+  }, [cancelConfirmOpen, closeSkipPrompt, layer.isTop, phase, skipPromptOpen])
 
   /* ------------------------------------------------------------------ *
    * 第 1 步：导入
@@ -750,6 +862,7 @@ function FirstRunGuideContent({ onFinish }: { onFinish: () => void }) {
   const startCheck = useCallback(async () => {
     if (startingRef.current) return
     startingRef.current = true
+    setStarting(true)
     const clientRequestId = clientRequestIdRef.current ??= window.crypto.randomUUID()
     runIdRef.current = null
     setTrackKey(null)
@@ -782,6 +895,7 @@ function FirstRunGuideContent({ onFinish }: { onFinish: () => void }) {
       setPhase(rejected ? 'start-failed' : 'start-unknown')
     } finally {
       startingRef.current = false
+      setStarting(false)
     }
   }, [settle, track])
 
@@ -814,11 +928,21 @@ function FirstRunGuideContent({ onFinish }: { onFinish: () => void }) {
     setShowScopeConfirm(false)
   }
 
-  const deferGuide = () => {
-    // 暂缓首检，记录为未完成状态，可从概览恢复
+  /**
+   * 暂缓首检（F1）：关闭整窗遮罩、回概览、不改持久四态。
+   * 只在导入页与范围确认页提供；检查已受理后不再出现，所以不会丢掉进行中的 runId，
+   * 也不会重置未确定请求的幂等键。不新建检查、不调用退出桥接。
+   * 持久四态保持原样：unfinished 仍 unfinished，completed/dismissed/skipped 也不降级。
+   */
+  const deferGuide = useCallback(() => {
+    // 同一事件循环内的同步闸门：按钮的 disabled 要等下一次渲染才生效，先查 ref。
+    // 导入批次、文件读取、检查创建进行中都不能暂缓。
+    if (importingRef.current || readingRef.current > 0 || startingRef.current) return
+    // 不写任何持久状态：既不调用 onFinish（写 completed），也不调用 skipGuide（写 skipped）。
+    // 关闭引导与本会话的抑制交给宿主。
     navigate('/overview')
-    // 不调用 onFinish，保持首检未完成状态
-  }
+    onDefer()
+  }, [navigate, onDefer])
 
   /**
    * 「下一步」：一批提交当前方式。没有新输入且本机已有节点时直接检查已有节点；
@@ -843,14 +967,6 @@ function FirstRunGuideContent({ onFinish }: { onFinish: () => void }) {
     if (open) skipEditButtonRef.current?.focus()
   }
 
-  const closeSkipPrompt = () => {
-    setSkipPromptOpen(false)
-    // 弹窗卸载会重置焦点；等卸载完成后再回到「下一步」按钮
-    setTimeout(() => {
-      nextButtonRef.current?.focus()
-    }, 0)
-  }
-
   // 焦点陷阱：skip prompt 弹窗打开时，在 document 级别拦截 Tab 键。
   // 三个操作按钮按 DOM 顺序循环：重新编辑 -> 略过失败项 -> 关闭。
   // 关闭按钮在 header 中、由 antd 渲染，每次按键时实时查询，不依赖
@@ -873,6 +989,8 @@ function FirstRunGuideContent({ onFinish }: { onFinish: () => void }) {
 
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key !== 'Tab') return
+      // 被更高的模态层压住时不拦截：按键属于栈顶。
+      if (!layer.isTop) return
 
       const cycle = cycleInModal()
       if (cycle.length === 0) return
@@ -894,7 +1012,7 @@ function FirstRunGuideContent({ onFinish }: { onFinish: () => void }) {
     return () => {
       document.removeEventListener('keydown', handleKeyDown, { capture: true })
     }
-  }, [skipPromptOpen])
+  }, [layer.isTop, skipPromptOpen])
 
   const handleNext = async () => {
     if (importingRef.current) return
@@ -1149,9 +1267,13 @@ function FirstRunGuideContent({ onFinish }: { onFinish: () => void }) {
     <EngineNotice
       status={engineStatus}
       error={engineError}
+      canRetry={canRetry}
       readonly={readonly}
       busy={engineBusy}
       onReconnect={() => void reconnectEngine()}
+      onViewLogs={() => {
+        if (config?.logsDir) void window.ipcheck?.revealPath(config.logsDir)
+      }}
     />
   )
 
@@ -1386,7 +1508,10 @@ function FirstRunGuideContent({ onFinish }: { onFinish: () => void }) {
     <div className="app-guide-scope" data-testid="guide-scope-confirm">
       {engineNotice}
       <div className="app-guide-scope-info">
-        <p className="app-guide-scope-info__title">即将开始检查</p>
+        {/* 换到这一屏后的焦点落点（见 screenKey 的 layout effect）：说明本屏是什么。 */}
+        <p className="app-guide-scope-info__title" ref={scopeTitleRef} tabIndex={-1}>
+          即将开始检查
+        </p>
         <dl className="app-guide-scope-details">
           <div>
             <dt>检查范围</dt>
@@ -1549,20 +1674,37 @@ function FirstRunGuideContent({ onFinish }: { onFinish: () => void }) {
   if (step === 0) {
     if (showScopeConfirm) {
       // 范围确认屏的按钮：可以暂缓或继续
+      // 范围确认屏与导入页的页脚都是「三个按钮」，React 会按位置复用 Button 实例：这一屏的
+      // 「开始体检」会继承导入页「下一步」的实例，连同它批次结束后还在退场中的 loading 图标
+      // （折叠不可见，但 role=img aria-label=loading 留在无访问树里，读屏念成「loading 开始体检」）。
+      // 固定 key 让每个动作各自挂载，空闲状态的可访问名就是按钮自己的文字。
       footer = (
         <>
-          <Button size="large" onClick={deferGuide} disabled={importing || startingRef.current} autoInsertSpace={false}>
+          <Button
+            key="scope-defer"
+            size="large"
+            onClick={deferGuide}
+            disabled={importing || readingFiles > 0 || starting}
+            autoInsertSpace={false}
+          >
             暂缓，稍后再说
           </Button>
-          <Button size="large" onClick={backToImportFromScope} disabled={importing || startingRef.current} autoInsertSpace={false}>
+          <Button
+            key="scope-back"
+            size="large"
+            onClick={backToImportFromScope}
+            disabled={importing || starting}
+            autoInsertSpace={false}
+          >
             返回
           </Button>
           <Button
+            key="scope-start"
             size="large"
             type="primary"
             onClick={confirmScope}
-            disabled={importing || startingRef.current}
-            loading={startingRef.current}
+            disabled={importing || starting}
+            loading={starting}
             autoInsertSpace={false}
           >
             开始体检
@@ -1575,7 +1717,12 @@ function FirstRunGuideContent({ onFinish }: { onFinish: () => void }) {
           <Button size="large" onClick={() => void quitApp()} loading={quitting} disabled={importing} autoInsertSpace={false}>
             关闭窗口
           </Button>
-          <Button size="large" onClick={deferGuide} disabled={importing} autoInsertSpace={false}>
+          <Button
+            size="large"
+            onClick={deferGuide}
+            disabled={importing || readingFiles > 0}
+            autoInsertSpace={false}
+          >
             暂缓，稍后再说
           </Button>
           <Button
@@ -1657,7 +1804,11 @@ function FirstRunGuideContent({ onFinish }: { onFinish: () => void }) {
   }
 
   return (
-    <div className="app-guide-overlay" data-testid="first-run-guide">
+    <div
+      className="app-guide-overlay"
+      data-testid="first-run-guide"
+      {...(layer.covered ? { inert: true, 'aria-hidden': true } : {})}
+    >
       {/* 标题栏被盖住后窗口仍要能拖动：顶部留一条与原标题栏等高的拖拽区。 */}
       <div className="app-guide-overlay__drag" aria-hidden="true" />
       <div className="app-guide-overlay__center">

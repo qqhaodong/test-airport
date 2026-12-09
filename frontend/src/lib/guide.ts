@@ -75,9 +75,13 @@ export function dismissGuidePrompt(): void {
  * 表35「恢复自动提示」：切回未完成态。
  * writeGuideState 会广播 change 事件，常驻 GuideHost 收到后**立即自动弹出遮罩**，
  * 而不是只改一个状态文字、下次启动才生效。
+ *
+ * 这是显式动作：本会话里暂缓过首检时，状态通知本身不会再自动打开，所以这里另外发一次
+ * 打开事件，保证「恢复自动提示」一定把引导打开。
  */
 export function restoreGuideAutoPrompt(): void {
   writeGuideState('unfinished')
+  requestGuideOpen()
 }
 
 /** 设置页 / 概览页「重新打开引导」：通知常驻宿主打开 5.1.1（1）遮罩。 */

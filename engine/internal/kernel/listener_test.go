@@ -144,7 +144,12 @@ func TestManagerStartsKernelAndServesTraffic(t *testing.T) {
 	}
 
 	// 配置文件必须 0600，且真的写进了凭据（否则内核跑不起来）
-	configPath := filepath.Join(workDir, "node-ss-1", "config.yaml")
+	runDirs, err := os.ReadDir(workDir)
+	if err != nil || len(runDirs) != 1 {
+		t.Fatalf("expected exactly one private run directory, entries=%d err=%v", len(runDirs), err)
+	}
+	runDir := filepath.Join(workDir, runDirs[0].Name())
+	configPath := filepath.Join(runDir, "config.yaml")
 	info, err := os.Stat(configPath)
 	if err != nil {
 		t.Fatalf("配置文件不存在: %v", err)
@@ -168,19 +173,85 @@ func TestManagerStartsKernelAndServesTraffic(t *testing.T) {
 		t.Fatalf("状态码异常: %d", response.StatusCode)
 	}
 
-	cleanup()
+	if err := cleanup(); err != nil {
+		t.Fatalf("cleanup 失败: %v", err)
+	}
 
 	// 清理必须彻底：端口归还、配置（含凭据）删除、进程组退出
 	if manager.PortPool().InUse() != 0 {
 		t.Fatalf("端口未归还: %d", manager.PortPool().InUse())
 	}
-	if _, err := os.Stat(filepath.Join(workDir, "node-ss-1")); !os.IsNotExist(err) {
+	if _, err := os.Stat(runDir); !os.IsNotExist(err) {
 		t.Fatal("任务目录（含凭据配置）必须被删除")
 	}
 	// 端口不再可连
 	if _, err := probe.HTTPClient(probe.HTTPProxyDialer{Addr: endpoint.Addr, Timeout: 200 * time.Millisecond}, time.Second).
 		Get(target.URL); err == nil {
 		t.Fatal("内核已停止，端点不应还能用")
+	}
+}
+
+func TestManagerUsesUniqueWorkDirForConcurrentRunsOfSameNode(t *testing.T) {
+	if _, err := os.Stat("/usr/bin/env"); err != nil {
+		t.Skip("missing /usr/bin/env for the test kernel")
+	}
+	binary := fakeKernel(t)
+	workDir := t.TempDir()
+	manager := &Manager{
+		BinaryPath:       binary,
+		WorkDir:          workDir,
+		Lock:             DefaultLock(),
+		AllowTestFixture: true,
+		ReadyTimeout:     8 * time.Second,
+		StopGrace:        time.Second,
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	node := NodeSpec{ID: "same-node", Protocol: "ss", Host: "127.0.0.1", Port: 8388, Credential: "aes-256-gcm:test"}
+
+	_, firstCleanup, err := manager.OpenNode(ctx, node)
+	if err != nil {
+		t.Fatalf("open first node run: %v", err)
+	}
+	_, secondCleanup, err := manager.OpenNode(ctx, node)
+	if err != nil {
+		_ = firstCleanup()
+		t.Fatalf("open second node run: %v", err)
+	}
+
+	entries, err := os.ReadDir(workDir)
+	if err != nil {
+		t.Fatalf("read work directory: %v", err)
+	}
+	if len(entries) != 2 {
+		t.Fatalf("same-node concurrent runs have %d directories, want 2", len(entries))
+	}
+	for _, entry := range entries {
+		configPath := filepath.Join(workDir, entry.Name(), "config.yaml")
+		info, err := os.Stat(configPath)
+		if err != nil {
+			t.Fatalf("run config %s was not preserved: %v", configPath, err)
+		}
+		if info.Mode().Perm() != 0o600 {
+			t.Fatalf("run config permissions = %o, want 600", info.Mode().Perm())
+		}
+	}
+
+	if err := firstCleanup(); err != nil {
+		t.Fatalf("cleanup first run: %v", err)
+	}
+	remaining, err := os.ReadDir(workDir)
+	if err != nil {
+		t.Fatalf("read work directory after first cleanup: %v", err)
+	}
+	if len(remaining) != 1 {
+		t.Fatalf("first cleanup removed a concurrent run directory: remaining=%d, want 1", len(remaining))
+	}
+	if _, err := os.Stat(filepath.Join(workDir, remaining[0].Name(), "config.yaml")); err != nil {
+		t.Fatalf("first cleanup removed the second run config: %v", err)
+	}
+	if err := secondCleanup(); err != nil {
+		t.Fatalf("cleanup second run: %v", err)
 	}
 }
 

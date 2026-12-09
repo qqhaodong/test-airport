@@ -1,6 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { fireEvent, screen, waitFor, within, act } from '@testing-library/react'
-import type { ImportSubscriptionRequest, ProxyNode, RunEvent, RunJob } from '@ipcheck/contracts'
+import { StrictMode } from 'react'
+import { cleanup, fireEvent, render, screen, waitFor, within, act } from '@testing-library/react'
+import { MemoryRouter } from 'react-router-dom'
+import type { ImportSubscriptionRequest, ProxyNode, RunEvent, RunJob, SettingsResponse } from '@ipcheck/contracts'
 import { ApiTimeoutError } from '../api/client'
 import {
   clearGuideState,
@@ -11,8 +13,13 @@ import {
   renderRoute,
   resetHarness,
   setGuideState,
+  TEST_CONFIG,
   TEST_SUBSCRIPTION,
 } from '../test/harness'
+import { AppRoutes } from '../app/App'
+import { AppProviders } from '../app/providers'
+import { readGuideState } from '../lib/guide'
+import { resetGuideSession } from './guide-session'
 import { apiError, json, mockApi } from '../test/api-mock'
 import type { MockApiHandle, MockRequest, MockRoute } from '../test/api-mock'
 
@@ -1357,8 +1364,32 @@ describe('引擎未就绪', () => {
     )
     expect(notice.textContent).toContain('本地引擎未连接')
     expect(notice.textContent).toContain('引擎启动失败（合成）')
-    fireEvent.click(within(notice).getByRole('button', { name: /重新连接引擎/ }))
+    fireEvent.click(within(notice).getByRole('button', { name: '重试引擎' }))
     await waitFor(() => expect(bridge.retryEngine).toHaveBeenCalledTimes(1))
+  })
+
+  it('引擎退出状态未确认时只给出安全重试和日志入口', async () => {
+    const bridge = installBridge()
+    bridge.getEngineState = vi.fn(async () => ({
+      status: 'unavailable' as const,
+      restarts: 0,
+      canRetry: false,
+      detail: '本地引擎退出超时，目前无法确认它已停止（PID 1234）',
+    }))
+    bridge.retryEngine = vi.fn(async () => ({ status: 'starting' as const, restarts: 0 }))
+    const revealPath = vi.fn(async () => true)
+    bridge.revealPath = revealPath
+    mockApi(routes({ nodes: [] }), m2Meta())
+    clearGuideState()
+    renderRoute('/overview')
+
+    const notice = await screen.findByTestId('guide-engine-notice')
+    expect(notice.textContent).toContain('本地引擎退出超时')
+    expect(notice.textContent).toContain('目前无法确认它已停止')
+    expect(screen.queryByRole('button', { name: '重试启动本地服务' })).toBeNull()
+    fireEvent.click(within(notice).getByRole('button', { name: '查看引擎日志' }))
+    await waitFor(() => expect(revealPath).toHaveBeenCalledWith(TEST_CONFIG.logsDir))
+    expect(bridge.retryEngine).not.toHaveBeenCalled()
   })
 
   describe('UI-S01: 部分导入失败弹窗焦点和无障碍', () => {
@@ -1521,5 +1552,649 @@ describe('引擎未就绪', () => {
       await waitFor(() => screen.getByTestId('guide-import'))
       expect(screen.queryByTestId('guide-scope-confirm')).toBeNull()
     })
+  })
+})
+
+/* ------------------------------------------------------------------ *
+ * F1：暂缓首检——真正关闭常驻宿主、不改写四态、会话内抑制、内存草稿、回焦。
+ *
+ * 路由断言看真实导航项的 aria-current（测试路由是 MemoryRouter，不改 window.location）；
+ * 关闭态看壳层背景的 inert / aria-hidden 是否真的撤掉；四态看应用自己的 readGuideState()
+ * 与持久键。所有订阅地址、token、节点都是 example.com 合成夹具。
+ * ------------------------------------------------------------------ */
+
+const SETTINGS_FIXTURE: SettingsResponse = {
+  settings: {
+    run: {
+      mihomoPath: '/opt/homebrew/bin/mihomo',
+      testPort: 17890,
+      listenPortStart: 20001,
+      nodeConcurrency: 12,
+      connectTimeout: 5,
+      requestTimeout: 8,
+    },
+    endpoints: {
+      google: 'https://www.gstatic.com/generate_204',
+      chatgpt: 'https://chatgpt.com/backend-api/models',
+      claude: 'https://api.anthropic.com/v1/messages',
+      gemini: 'https://generativelanguage.googleapis.com/v1beta/models',
+      speedTest: 'https://speed.cloudflare.com/__down?bytes=10000000',
+    },
+    scoring: { aiMax: 40, latencyMax: 25, purityMax: 25, speedMax: 10 },
+    data: { ipCacheDays: 7, torListHours: 24 },
+    security: { lanAccess: false },
+  },
+  defaults: {
+    run: {
+      mihomoPath: '/opt/homebrew/bin/mihomo',
+      testPort: 17890,
+      listenPortStart: 20001,
+      nodeConcurrency: 12,
+      connectTimeout: 5,
+      requestTimeout: 8,
+    },
+    endpoints: {
+      google: 'https://www.gstatic.com/generate_204',
+      chatgpt: 'https://chatgpt.com/backend-api/models',
+      claude: 'https://api.anthropic.com/v1/messages',
+      gemini: 'https://generativelanguage.googleapis.com/v1beta/models',
+      speedTest: 'https://speed.cloudflare.com/__down?bytes=10000000',
+    },
+    scoring: { aiMax: 40, latencyMax: 25, purityMax: 25, speedMax: 10 },
+    data: { ipCacheDays: 7, torListHours: 24 },
+    security: { lanAccess: false },
+  },
+  updatedAt: '2026-11-05T02:00:00Z',
+  pendingRestart: [],
+  recordedOnly: [],
+  scheduler: {
+    total: 0,
+    enabled: 0,
+    queued: 0,
+    running: false,
+    nextRunAt: '2026-11-06T01:00:00Z',
+    timezone: 'Asia/Shanghai',
+    misfireGraceSeconds: 3600,
+    subscriptionTotal: 0,
+    subscriptionEnabled: 0,
+    lastResult: '',
+  },
+  security: {
+    listenAddr: '127.0.0.1:53127',
+    tokenMasked: '••••a1b2',
+    lanAccessApplied: false,
+    tokenNote: '访问令牌由桌面壳启动时生成。',
+  },
+  stats: { nodes: 2, subscriptions: 1, runs: 0, schedules: 0, dbBytes: 40960, ipProfiles: 0 },
+}
+
+/** 带设置接口的合成引擎：设置页「缓存与数据」里的引导入口可操作（就绪只看引擎状态）。 */
+function settingsRoutes(options: RouteOptions = {}): MockRoute[] {
+  return [
+    ...routes(options),
+    { method: 'GET', path: '/api/v1/settings', respond: () => json(SETTINGS_FIXTURE) },
+  ]
+}
+
+async function expectOverviewRoute() {
+  await waitFor(() =>
+    expect(document.querySelector('a[href="/overview"]')?.getAttribute('aria-current')).toBe('page'),
+  )
+}
+
+/** 引导打开期间壳层背景整体隔离。 */
+function expectBackgroundIsolated() {
+  for (const selector of ['.app-skip-link', '.app-titlebar', '.app-body']) {
+    const region = document.querySelector(selector)
+    expect(region?.hasAttribute('inert'), `${selector} inert`).toBe(true)
+    expect(region?.getAttribute('aria-hidden'), `${selector} aria-hidden`).toBe('true')
+  }
+}
+
+/** 引导关闭后壳层背景恢复交互：既没有 inert，也没有 aria-hidden。 */
+function expectBackgroundInteractive() {
+  for (const selector of ['.app-skip-link', '.app-titlebar', '.app-body']) {
+    const region = document.querySelector(selector)
+    expect(region, selector).not.toBeNull()
+    expect(region?.hasAttribute('inert'), `${selector} inert`).toBe(false)
+    expect(region?.getAttribute('aria-hidden'), `${selector} aria-hidden`).not.toBe('true')
+  }
+}
+
+function deferButton(): HTMLButtonElement {
+  return within(guide()).getByRole('button', { name: /暂缓/ }) as HTMLButtonElement
+}
+
+/** 暂缓之后应有的完整关闭态：整窗遮罩卸载、回到概览、背景恢复交互。 */
+async function expectGuideDeferredToOverview() {
+  await expectOverviewRoute()
+  await waitFor(() => expect(screen.queryByTestId('first-run-guide')).toBeNull())
+  expectBackgroundInteractive()
+}
+
+async function clickDefer() {
+  const button = deferButton()
+  await waitFor(() => expect(button.disabled).toBe(false))
+  fireEvent.click(button)
+  await expectGuideDeferredToOverview()
+}
+
+/** 经设置页「缓存与数据」的「重新打开引导」打开：四态下都可达的手动入口。 */
+async function openGuideFromSettings() {
+  fireEvent.click(await screen.findByRole('button', { name: '重新打开引导' }))
+  await screen.findByTestId('first-run-guide')
+  expectBackgroundIsolated()
+}
+
+describe('F1: 暂缓首检——关闭宿主、四态保护与会话抑制', () => {
+  it('导入页暂缓：关闭整窗遮罩回概览，不改写持久四态（unfinished 保持 unfinished）', async () => {
+    clearGuideState()
+    const bridge = installBridge()
+    const api = mockApi(routes({ nodes: NODES }), m2Meta())
+    renderRoute('/nodes')
+    await screen.findByTestId('first-run-guide')
+    // 前提：引导打开时整窗背景被隔离；首次启动没有持久键，状态是未完成。
+    expectBackgroundIsolated()
+    expect(readGuideState()).toBe('unfinished')
+
+    // 点击「暂缓，稍后再说」
+    fireEvent.click(deferButton())
+
+    await expectGuideDeferredToOverview()
+    // 持久四态不应改变：没有写入 completed / dismissed / skipped（首次启动连持久键都没有）。
+    expect(readGuideState()).toBe('unfinished')
+    expect(['completed', 'dismissed', 'skipped']).not.toContain(
+      window.localStorage.getItem('ipcheck.guide.state'),
+    )
+    // 不新建检查，也不调用退出桥接。
+    expect(api.count('/api/v1/runs', 'POST')).toBe(0)
+    expect(bridge.quitApp).not.toHaveBeenCalled()
+  })
+
+  it('范围确认页暂缓：关闭整窗遮罩回概览，不改写持久四态', async () => {
+    clearGuideState()
+    setGuideState('unfinished')
+    const api = mockApi(routes({ nodes: NODES }), m2Meta())
+    renderRoute('/overview')
+    await screen.findByTestId('first-run-guide')
+
+    setUrl(1, `https://example.com/api/v1/client/subscribe?token=${TOKEN}`)
+    fireEvent.click(nextButton())
+    // 等待范围确认屏出现，且导入批次已经收尾
+    await screen.findByTestId('guide-scope-confirm', {}, { timeout: 5000 })
+    await waitForImportIdle()
+
+    // 点击「暂缓，稍后再说」
+    fireEvent.click(deferButton())
+
+    await expectGuideDeferredToOverview()
+    // 持久四态不应改变
+    expect(window.localStorage.getItem('ipcheck.guide.state')).toBe('unfinished')
+    expect(readGuideState()).toBe('unfinished')
+    expect(api.count('/api/v1/runs', 'POST')).toBe(0)
+  })
+
+  it.each(['completed', 'dismissed', 'skipped'] as const)(
+    '暂缓不降级 %s 状态（设置页手动重开后暂缓）',
+    async (state) => {
+      clearGuideState()
+      setGuideState(state)
+      const api = mockApi(settingsRoutes({ nodes: NODES }), m2Meta())
+      renderRoute('/settings/cache')
+      await openGuideFromSettings()
+
+      fireEvent.click(deferButton())
+
+      await expectGuideDeferredToOverview()
+      // 已完成 / 不再提示 / 已跳过都不应被降级为别的状态
+      expect(window.localStorage.getItem('ipcheck.guide.state')).toBe(state)
+      expect(readGuideState()).toBe(state)
+      expect(api.count('/api/v1/runs', 'POST')).toBe(0)
+    },
+  )
+
+  it('导入 pending 时暂缓按钮禁用：点击不关闭引导、不离开、不改状态', async () => {
+    clearGuideState()
+    const gate = deferred<void>()
+    const api = mockApi(
+      routes({
+        nodes: NODES,
+        importResponder: async () => {
+          await gate.promise
+          return importOk(undefined)
+        },
+      }),
+      m2Meta(),
+    )
+    renderRoute('/overview')
+    await screen.findByTestId('first-run-guide')
+    setUrl(1, `https://example.com/api/v1/client/subscribe?token=${TOKEN}`)
+    fireEvent.click(nextButton())
+    await waitFor(() => expect(api.count('/api/v1/subscriptions', 'POST')).toBe(1))
+
+    // 导入批次进行中：暂缓按钮禁用
+    await waitFor(() => expect(deferButton().disabled).toBe(true))
+    expect(screen.getByTestId('guide-import-progress')).toBeTruthy()
+    // 禁用状态下点击：不关闭、不离开
+    deferButton().click()
+    expect(screen.getByTestId('first-run-guide')).toBeTruthy()
+    expectBackgroundIsolated()
+    expect(readGuideState()).toBe('unfinished')
+
+    // 完成导入：批次收尾后恢复可操作
+    await act(async () => {
+      gate.resolve()
+    })
+    await waitForImportIdle()
+    expect(screen.queryByTestId('guide-import-progress')).toBeNull()
+  })
+
+  it('范围确认页检查创建 pending：没有暂缓入口，Esc 不暂缓也不跳过，检查只创建一次', async () => {
+    clearGuideState()
+    const gate = deferred<void>()
+    const api = mockApi(
+      routes({
+        nodes: NODES,
+        createRun: async () => {
+          await gate.promise
+          return json(runningJob(), 202)
+        },
+      }),
+      m2Meta(),
+    )
+    renderRoute('/overview')
+    await screen.findByTestId('first-run-guide')
+    fireEvent.click(nextButton())
+    await screen.findByTestId('guide-scope-confirm', {}, { timeout: 5000 })
+    await waitForImportIdle()
+    const start = screen.getByRole('button', { name: '开始体检' }) as HTMLButtonElement
+    expect(start.disabled).toBe(false)
+
+    // 点击开始体检；同一轮里再点一次已经失效的按钮
+    fireEvent.click(start)
+    fireEvent.click(start)
+    await waitFor(() => expect(api.count('/api/v1/runs', 'POST')).toBe(1))
+
+    // 创建请求 pending 期间：已进入检查页，范围确认屏连同暂缓按钮一起消失
+    expect(screen.getByTestId('guide-step-2')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: /暂缓/ })).toBeNull()
+    // Esc：不暂缓、不跳过、不关闭
+    fireEvent.keyDown(window, { key: 'Escape' })
+    expect(screen.getByTestId('first-run-guide')).toBeTruthy()
+    expect(screen.getByTestId('guide-step-2')).toBeTruthy()
+    expect(readGuideState()).toBe('unfinished')
+    expect(api.count('/api/v1/runs', 'POST')).toBe(1)
+
+    // 创建被受理后按事件流的真实终态收口
+    await act(async () => {
+      gate.resolve()
+    })
+    await screen.findByRole('heading', { name: '检查已完成' })
+  })
+
+  it('范围确认屏空闲状态：各按钮的可访问名就是自己的文字，不继承「下一步」的 loading 图标', async () => {
+    clearGuideState()
+    mockApi(routes({ nodes: NODES }), m2Meta())
+    renderRoute('/overview')
+    await screen.findByTestId('first-run-guide')
+    await within(guide()).findByTestId('guide-existing-nodes')
+    fireEvent.click(nextButton())
+    await screen.findByTestId('guide-scope-confirm', {}, { timeout: 5000 })
+    await waitForImportIdle()
+    // 精确名称：两个页脚的按钮不能按位置复用同一个实例，否则「开始体检」会带着
+    // 「下一步」批次结束后还在退场中的 loading 图标，被读屏念成「loading 开始体检」。
+    const start = within(guide()).getByRole('button', { name: '开始体检' })
+    expect(start.querySelector('[aria-label="loading"]')).toBeNull()
+    expect(start.hasAttribute('aria-busy')).toBe(false)
+    expect(within(guide()).getByRole('button', { name: '返回' })).toBeTruthy()
+    expect(within(guide()).getByRole('button', { name: '暂缓，稍后再说' })).toBeTruthy()
+  })
+
+  it('文件读取期间暂缓按钮禁用，读完后恢复', async () => {
+    clearGuideState()
+    mockApi(routes({ nodes: NODES }), m2Meta())
+    renderRoute('/overview')
+    await screen.findByTestId('first-run-guide')
+    fireEvent.click(within(guide()).getByRole('tab', { name: '本地 YAML' }))
+    const read = deferred<string>()
+    const file = new File(['placeholder'], 'a.yaml')
+    Object.defineProperty(file, 'text', { value: () => read.promise })
+    fireEvent.change(within(guide()).getByLabelText('选择本地订阅文件'), {
+      target: { files: [file] },
+    })
+
+    expect(await within(guide()).findAllByTestId('guide-file-reading-item')).toHaveLength(1)
+    await waitFor(() => expect(deferButton().disabled).toBe(true))
+    deferButton().click()
+    expect(screen.getByTestId('first-run-guide')).toBeTruthy()
+    expect(readGuideState()).toBe('unfinished')
+
+    read.resolve('proxies: []')
+    await waitFor(() => expect(deferButton().disabled).toBe(false))
+    expect(within(guide()).queryByTestId('guide-file-reading')).toBeNull()
+  })
+
+  it('Esc 不静默暂缓或跳过：引导与未完成态都保持', async () => {
+    clearGuideState()
+    const bridge = installBridge()
+    mockApi(routes({ nodes: NODES }), m2Meta())
+    renderRoute('/overview')
+    await screen.findByTestId('first-run-guide')
+
+    fireEvent.keyDown(window, { key: 'Escape' })
+
+    expect(screen.getByTestId('first-run-guide')).toBeTruthy()
+    expectBackgroundIsolated()
+    expect(readGuideState()).toBe('unfinished')
+    expect(bridge.quitApp).not.toHaveBeenCalled()
+  })
+
+  it('零节点：可以暂缓离开，但不能发起空检查', async () => {
+    clearGuideState()
+    const api = mockApi(routes({ nodes: [] }), m2Meta())
+    renderRoute('/overview')
+    await screen.findByTestId('first-run-guide')
+
+    fireEvent.click(nextButton())
+    await waitFor(() =>
+      expect(screen.getByTestId('guide-import-notice').textContent).toContain('请先填写至少一条订阅链接'),
+    )
+    expect(screen.queryByTestId('guide-scope-confirm')).toBeNull()
+
+    await clickDefer()
+
+    expect(readGuideState()).toBe('unfinished')
+    expect(api.count('/api/v1/runs', 'POST')).toBe(0)
+  })
+
+  it('暂缓后概览「开始首检」与设置「重新打开引导」都能立即重新打开', async () => {
+    clearGuideState()
+    mockApi(settingsRoutes({ nodes: NODES }), m2Meta())
+    renderRoute('/overview')
+    await screen.findByTestId('first-run-guide')
+    await clickDefer()
+
+    // 概览入口条保留：手动打开立即生效
+    expect(screen.getByTestId('first-run-entry-bar')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: '开始首检' }))
+    await screen.findByTestId('first-run-guide')
+    expectBackgroundIsolated()
+    await clickDefer()
+
+    // 设置页入口：导航到设置，切到「缓存与数据」，重新打开引导
+    fireEvent.click(document.querySelector('a[href="/settings"]')!)
+    fireEvent.click(await screen.findByRole('tab', { name: /缓存与数据/ }))
+    await openGuideFromSettings()
+    expect(readGuideState()).toBe('unfinished')
+  })
+
+  it('暂缓是会话内抑制：导航、重渲染与状态通知不自动重开；重挂载不等于进程重启', async () => {
+    clearGuideState()
+    mockApi(routes({ nodes: NODES }), m2Meta())
+    const first = renderRoute('/overview')
+    await screen.findByTestId('first-run-guide')
+    await clickDefer()
+
+    // 普通导航来回
+    fireEvent.click(document.querySelector('a[href="/nodes"]')!)
+    await waitFor(() =>
+      expect(document.querySelector('a[href="/nodes"]')?.getAttribute('aria-current')).toBe('page'),
+    )
+    fireEvent.click(document.querySelector('a[href="/overview"]')!)
+    await expectOverviewRoute()
+    expect(screen.queryByTestId('first-run-guide')).toBeNull()
+    // 非显式的状态通知：应用自己的 change 事件带着 unfinished
+    act(() => {
+      window.dispatchEvent(new CustomEvent('ipcheck:guide:change', { detail: 'unfinished' }))
+    })
+    expect(screen.queryByTestId('first-run-guide')).toBeNull()
+
+    // 同一 renderer 内整棵树重挂载（模块内存还在）：仍然不自动重开
+    first.unmount()
+    renderRoute('/overview')
+    await expectOverviewRoute()
+    expect(screen.queryByTestId('first-run-guide')).toBeNull()
+
+    // 内存被清空后的新实例：未完成态照常自动打开。这里用 resetGuideSession 模拟 renderer
+    // reload / 完整重启之后的内存状态；它证明的是「内存丢失后的行为」，不等于验证过真实的
+    // renderer reload、窗口重建或进程重启。
+    cleanup()
+    resetGuideSession()
+    renderRoute('/overview')
+    await screen.findByTestId('first-run-guide')
+    expectBackgroundIsolated()
+  })
+
+  it('设置「恢复自动提示」是显式打开：本会话暂缓过也立即打开', async () => {
+    clearGuideState()
+    setGuideState('dismissed')
+    mockApi(settingsRoutes({ nodes: NODES }), m2Meta())
+    renderRoute('/settings/cache')
+    await openGuideFromSettings()
+    await clickDefer()
+    expect(window.localStorage.getItem('ipcheck.guide.state')).toBe('dismissed')
+
+    fireEvent.click(document.querySelector('a[href="/settings"]')!)
+    fireEvent.click(await screen.findByRole('tab', { name: /缓存与数据/ }))
+    fireEvent.click(await screen.findByRole('button', { name: '恢复自动提示' }))
+    await screen.findByTestId('first-run-guide')
+    expect(window.localStorage.getItem('ipcheck.guide.state')).toBe('unfinished')
+    expectBackgroundIsolated()
+  })
+
+  it('同一会话的内存草稿：暂缓再打开保留未提交链接、粘贴、文件、已导入与失败条目，成功项不重复提交', async () => {
+    clearGuideState()
+    let failBad = true
+    const api = mockApi(
+      routes({
+        nodes: [],
+        importResponder: (request) => {
+          const body = request.body as ImportSubscriptionRequest
+          if (body.kind === 'url' && (body.url ?? '').includes('bad') && failBad) {
+            return apiError(502, 'SUB_FETCH_STATUS', '订阅暂不可用')
+          }
+          return importOk(body)
+        },
+      }),
+      m2Meta(),
+    )
+    renderRoute('/overview')
+    await screen.findByTestId('first-run-guide')
+
+    // 两行链接一好一坏：部分导入失败弹窗 → 选择重新编辑，停在导入页
+    setUrl(1, 'https://good.example.com/sub')
+    fireEvent.click(within(guide()).getByRole('button', { name: /添加链接/ }))
+    setUrl(2, 'https://bad.example.com/sub')
+    fireEvent.click(nextButton())
+    await screen.findByTestId('guide-skip-prompt')
+    fireEvent.click(screen.getByRole('button', { name: '重新编辑' }))
+    await waitFor(() => expect(screen.queryByTestId('guide-skip-prompt')).toBeNull())
+    await waitForImportIdle()
+    // 第三行：还没提交的草稿
+    fireEvent.click(within(guide()).getByRole('button', { name: /添加链接/ }))
+    setUrl(3, 'https://draft.example.com/sub')
+    // 粘贴草稿与文件条目
+    fireEvent.click(within(guide()).getByRole('tab', { name: '粘贴内容' }))
+    fireEvent.change(within(guide()).getByLabelText('订阅内容'), {
+      target: { value: 'proxies:\n  - name: draft\n' },
+    })
+    fireEvent.click(within(guide()).getByRole('tab', { name: '本地 YAML' }))
+    const file = new File(['proxies:\n  - name: f\n'], 'draft.yaml', { type: 'text/yaml' })
+    fireEvent.change(within(guide()).getByLabelText('选择本地订阅文件'), {
+      target: { files: [file] },
+    })
+    await waitFor(() => expect(within(guide()).queryByTestId('guide-file-reading')).toBeNull())
+
+    await clickDefer()
+    expect(calls(api, 'POST', '/api/v1/subscriptions')).toHaveLength(2)
+
+    // 重新打开：全部原样恢复
+    fireEvent.click(screen.getByRole('button', { name: '开始首检' }))
+    await screen.findByTestId('first-run-guide')
+    expect((await within(guide()).findByTestId('guide-file-row')).textContent).toContain('draft.yaml')
+    fireEvent.click(within(guide()).getByRole('tab', { name: '粘贴内容' }))
+    expect((within(guide()).getByLabelText('订阅内容') as HTMLTextAreaElement).value).toBe(
+      'proxies:\n  - name: draft\n',
+    )
+    fireEvent.click(within(guide()).getByRole('tab', { name: '订阅链接' }))
+    const rows = within(guide()).getAllByTestId('guide-url-row')
+    expect(rows).toHaveLength(3)
+    expect(rows[0]?.getAttribute('data-status')).toBe('success')
+    expect(rows[1]?.getAttribute('data-status')).toBe('failed')
+    expect(rows[2]?.getAttribute('data-status')).toBe('idle')
+    expect((within(rows[2]!).getByLabelText('订阅链接 3') as HTMLInputElement).value).toBe(
+      'https://draft.example.com/sub',
+    )
+
+    // 继续：成功项不重复提交，只有失败的那一行与新的草稿行再提交
+    failBad = false
+    fireEvent.click(nextButton())
+    await waitFor(() => expect(calls(api, 'POST', '/api/v1/subscriptions')).toHaveLength(4))
+    const resubmitted = calls(api, 'POST', '/api/v1/subscriptions')
+      .slice(2)
+      .map((call) => (call.body as ImportSubscriptionRequest).url)
+    expect(resubmitted).toContain('https://bad.example.com/sub')
+    expect(resubmitted).toContain('https://draft.example.com/sub')
+    expect(resubmitted).not.toContain('https://good.example.com/sub')
+  })
+
+  it('草稿只留在内存：暂缓与重开都不写 localStorage、sessionStorage 或 IndexedDB', async () => {
+    clearGuideState()
+    // 随机合成的哨兵：只记录「是否命中」，不记录任何存储值。
+    const sentinel = `synthetic-${crypto.randomUUID()}`
+    const originalSetItem = Storage.prototype.setItem
+    const hit = { localStorage: false, sessionStorage: false, indexedDB: false }
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (this: Storage, key, value) {
+      if (String(value).includes(sentinel)) {
+        if (this === window.localStorage) hit.localStorage = true
+        if (this === window.sessionStorage) hit.sessionStorage = true
+      }
+      return originalSetItem.call(this, key, value)
+    })
+    vi.stubGlobal('indexedDB', {
+      open: () => {
+        hit.indexedDB = true
+        throw new Error('IndexedDB 不应被使用')
+      },
+    })
+    try {
+      mockApi(routes({ nodes: [] }), m2Meta())
+      renderRoute('/overview')
+      await screen.findByTestId('first-run-guide')
+      setUrl(1, `https://example.com/api/v1/client/subscribe?token=${sentinel}`)
+      fireEvent.click(within(guide()).getByRole('tab', { name: '粘贴内容' }))
+      fireEvent.change(within(guide()).getByLabelText('订阅内容'), {
+        target: { value: `proxies:\n  - name: ${sentinel}\n` },
+      })
+      await clickDefer()
+      fireEvent.click(screen.getByRole('button', { name: '开始首检' }))
+      await screen.findByTestId('first-run-guide')
+      await clickDefer()
+      expect(hit).toEqual({ localStorage: false, sessionStorage: false, indexedDB: false })
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it('「进入系统」后不保留下一次的草稿', async () => {
+    clearGuideState()
+    mockApi(settingsRoutes({ nodes: NODES }), m2Meta())
+    renderRoute('/overview')
+    await screen.findByTestId('first-run-guide')
+    // 一行导入成功的链接 + 一行未提交的草稿
+    setUrl(1, `https://example.com/api/v1/client/subscribe?token=${TOKEN}`)
+    fireEvent.click(within(guide()).getByRole('button', { name: /添加链接/ }))
+    setUrl(2, 'https://draft.example.com/sub')
+    await proceedToCheck()
+    await screen.findByTestId('guide-step-2')
+    await screen.findByRole('heading', { name: '检查已完成' })
+    fireEvent.click(screen.getByRole('button', { name: '进入系统' }))
+    await waitFor(() => expect(screen.queryByTestId('first-run-guide')).toBeNull())
+    expect(readGuideState()).toBe('completed')
+
+    // 走完三步之后的再次打开：导入页从空开始
+    fireEvent.click(document.querySelector('a[href="/settings"]')!)
+    fireEvent.click(await screen.findByRole('tab', { name: /缓存与数据/ }))
+    await openGuideFromSettings()
+    expect(within(guide()).getAllByTestId('guide-url-row')).toHaveLength(1)
+    expect((within(guide()).getByLabelText('订阅链接 1') as HTMLInputElement).value).toBe('')
+  })
+
+  it('暂缓后焦点落到可见可操作的「开始首检」，不落 body', async () => {
+    clearGuideState()
+    mockApi(routes({ nodes: NODES }), m2Meta())
+    renderRoute('/nodes')
+    await screen.findByTestId('first-run-guide')
+    await waitFor(() => expect(document.activeElement?.tagName).toBe('H2'))
+
+    fireEvent.click(deferButton())
+    await expectGuideDeferredToOverview()
+
+    const start = screen.getByRole('button', { name: '开始首检' }) as HTMLButtonElement
+    await waitFor(() => expect(document.activeElement).toBe(start))
+    expect(start.disabled).toBe(false)
+    expect(document.activeElement).not.toBe(document.body)
+  })
+
+  it('焦点 fallback：入口条件不成立（已有检查记录）时落到主内容，不落 body', async () => {
+    clearGuideState()
+    // 已有历史运行：概览不再显示入口条
+    mockApi(routes({ nodes: NODES }), m4Meta())
+    renderRoute('/nodes')
+    await screen.findByTestId('first-run-guide')
+
+    fireEvent.click(deferButton())
+    await expectGuideDeferredToOverview()
+
+    expect(screen.queryByTestId('first-run-entry-bar')).toBeNull()
+    const main = document.getElementById('main-content')
+    expect(main).not.toBeNull()
+    await waitFor(() => expect(document.activeElement).toBe(main))
+    expect(document.activeElement).not.toBe(document.body)
+  })
+
+  it('回焦只跟随这一次暂缓：焦点落定后不会被之后的重渲染抢走', async () => {
+    clearGuideState()
+    mockApi(routes({ nodes: NODES }), m2Meta())
+    renderRoute('/overview')
+    await screen.findByTestId('first-run-guide')
+    await clickDefer()
+    // 用户把焦点移到别的控件
+    const refresh = screen.getByRole('button', { name: /刷新数据/ })
+    refresh.focus()
+    // 走完宿主回焦的整个有界窗口：焦点仍在用户放的位置
+    vi.useFakeTimers()
+    try {
+      act(() => {
+        vi.advanceTimersByTime(1000)
+      })
+    } finally {
+      vi.useRealTimers()
+    }
+    expect(document.activeElement).toBe(refresh)
+  })
+
+  it('严格模式（挂载后模拟一次卸载）下暂缓同样干净：背景恢复、不残留隔离', async () => {
+    clearGuideState()
+    mockApi(routes({ nodes: NODES }), m2Meta())
+    render(
+      <StrictMode>
+        <AppProviders>
+          <MemoryRouter initialEntries={['/overview']}>
+            <AppRoutes />
+          </MemoryRouter>
+        </AppProviders>
+      </StrictMode>,
+    )
+    await screen.findByTestId('first-run-guide')
+    expectBackgroundIsolated()
+
+    await clickDefer()
+    expect(readGuideState()).toBe('unfinished')
+
+    // 再次手动打开也正常
+    fireEvent.click(screen.getByRole('button', { name: '开始首检' }))
+    await screen.findByTestId('first-run-guide')
+    expectBackgroundIsolated()
   })
 })

@@ -41,7 +41,7 @@ const mockSanitizedSubscription: Subscription = {
 
 describe('问题 01：ImportSubscriptionDialog 编辑模式集成', () => {
   let queryClient: QueryClient
-  let onClose: ReturnType<typeof vi.fn>
+  let onClose: () => void
 
   beforeEach(() => {
     queryClient = new QueryClient()

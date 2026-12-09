@@ -25,8 +25,8 @@ type fixedListener struct {
 	endpoint check.Endpoint
 }
 
-func (l fixedListener) Open(context.Context, check.NodeRef) (check.Endpoint, func(), error) {
-	return l.endpoint, func() {}, nil
+func (l fixedListener) Open(context.Context, check.NodeRef) (check.Endpoint, func() error, error) {
+	return l.endpoint, func() error { return nil }, nil
 }
 
 // fakeProxy 是一个最小的本地 CONNECT 代理：隧道内按路径返回夹具响应，

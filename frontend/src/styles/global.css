@@ -2,6 +2,27 @@
   box-sizing: border-box;
 }
 
+/* z-index 层级系统
+ * 10 - toolbar（工具栏）
+ * 50 - banner（通知横幅）
+ * 80 - drawer（详情抽屉）
+ * 90 - context-menu（右键菜单）
+ * 100 - overlay（对话框背景）
+ * 110 - sheet（对话框面板）
+ * 120 - toast（浮动通知）
+ * 300 - guide（引导覆盖层）
+ */
+:root {
+  --z-toolbar: 10;
+  --z-banner: 50;
+  --z-drawer: 80;
+  --z-context-menu: 90;
+  --z-overlay: 100;
+  --z-sheet: 110;
+  --z-toast: 120;
+  --z-guide: 300;
+}
+
 html,
 body,
 #root {
@@ -411,6 +432,18 @@ a:hover {
 
 .app-global-banner {
   margin-bottom: 16px;
+}
+
+.app-engine-recovery-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.app-engine-recovery-actions > span {
+  color: var(--color-text-secondary);
+  font-size: var(--text-caption);
 }
 
 /* ---------- Page scaffolding ---------- */
@@ -1419,7 +1452,7 @@ a:hover {
 .app-guide-overlay {
   position: fixed;
   inset: 0;
-  z-index: 300;
+  z-index: var(--z-guide);
   display: flex;
   flex-direction: column;
   background: var(--color-bg-window);
@@ -1471,8 +1504,9 @@ a:hover {
   color: var(--color-text-primary);
 }
 
-/* 标题是切换步骤后的脚本聚焦落点（tabIndex=-1）：不画焦点环，读屏照常播报。 */
-.app-guide__title:focus {
+/* 标题是切换步骤（以及切到范围确认屏）后的脚本聚焦落点（tabIndex=-1）：不画焦点环，读屏照常播报。 */
+.app-guide__title:focus,
+.app-guide-scope-info__title:focus {
   outline: none;
 }
 
@@ -2815,6 +2849,32 @@ a:hover {
 }
 .app-drawer__group:first-child {
   margin-top: 0;
+}
+
+.node-detail-recheck-status,
+.node-detail-recheck-unknown,
+.node-detail-recheck-error {
+  margin-bottom: 8px;
+  padding: 8px 16px;
+  border: 1px solid var(--color-border-strong);
+  border-radius: 4px;
+  background: var(--color-bg-inset);
+  color: var(--color-text-primary);
+}
+
+.node-detail-recheck-unknown {
+  background: var(--status-warn-soft);
+  color: var(--status-warn-ink);
+}
+
+.node-detail-recheck-error {
+  color: var(--status-error-ink);
+}
+
+.node-detail-recheck-action {
+  margin: 0 16px 8px;
+  color: var(--status-warn-ink);
+  text-decoration: underline;
 }
 
 /* 表8/表9 键值行 */

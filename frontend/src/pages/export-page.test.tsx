@@ -173,6 +173,8 @@ interface HarnessState {
   authorizeError: string | null
   confirmResult: boolean
   previewOverride: Partial<ExportPreviewResponse> | null
+  createExportError: string | null
+  saveExportError: string | null
 }
 
 function unauthorized() {

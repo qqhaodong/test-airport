@@ -19,6 +19,7 @@ import {
 import { AppRoutes } from '../app/App'
 import { AppProviders } from '../app/providers'
 import { resetRuntimeConfig } from '../api/client'
+import { resetGuideSession } from '../components/guide-session'
 import type { IpCheckBridge } from '../types/bridge'
 
 export const TEST_CONFIG: AppConfig = {
@@ -53,6 +54,9 @@ export const TEST_META: EngineMeta = {
 export function resetHarness(): void {
   resetRuntimeConfig()
   window.localStorage.clear()
+  // 首检的会话内存（本会话是否暂缓过、导入草稿）只存在于模块实例里：每个用例都从
+  // 「新 renderer」的初始状态起步，需要验证暂缓抑制的用例自己在用例内暂缓。
+  resetGuideSession()
   // 表35「未完成」会自动弹出全屏引导遮罩。与引导无关的用例默认从「已完成」
   // 起步，避免常驻 GuideHost 的遮罩及其节点请求干扰断言；要验证首次自动弹出
   // 的用例显式调用 clearGuideState() 回到未完成态。

@@ -82,77 +82,83 @@ type Manager struct {
 
 // OpenNode 为单个节点拉起内核并返回可用端点。
 // 返回的 cleanup 必须调用：它负责停进程、删配置、还端口。
-func (m *Manager) OpenNode(ctx context.Context, node NodeSpec) (Endpoint, func(), error) {
+// cleanup 返回错误表示清理失败（进程未停止、日志未关闭、端口未释放等），调用方可记录并重试。
+func (m *Manager) OpenNode(ctx context.Context, node NodeSpec) (Endpoint, func() error, error) {
 	binary, err := m.EnsureBinary(ctx)
 	if err != nil {
-		return Endpoint{}, func() {}, err
+		return Endpoint{}, func() error { return nil }, err
 	}
 	if err := validateNode(node); err != nil {
-		return Endpoint{}, func() {}, err
+		return Endpoint{}, func() error { return nil }, err
 	}
 	// 先把池抓在手里：本节点的 cleanup 必须还回**同一个**池，
 	// 否则任务结束前换了池，归还的端口就丢在旧池里了。
 	pool := m.PortPool()
 	port, err := pool.Acquire()
 	if err != nil {
-		return Endpoint{}, func() {}, err
+		return Endpoint{}, func() error { return nil }, err
 	}
-	release := func() { pool.Release(port) }
 
-	dir := filepath.Join(m.WorkDir, sanitizeID(node.ID))
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		release()
-		return Endpoint{}, func() {}, fmt.Errorf("kernel: 创建任务目录失败: %w", err)
+	if err := os.MkdirAll(m.WorkDir, 0o700); err != nil {
+		pool.Release(port)
+		return Endpoint{}, func() error { return nil }, fmt.Errorf("kernel: 创建工作目录失败: %w", err)
 	}
+	dir, err := os.MkdirTemp(m.WorkDir, sanitizeID(node.ID)+"-")
+	if err != nil {
+		pool.Release(port)
+		return Endpoint{}, func() error { return nil }, fmt.Errorf("kernel: 创建任务目录失败: %w", err)
+	}
+	if err := os.Chmod(dir, 0o700); err != nil {
+		_ = os.RemoveAll(dir)
+		pool.Release(port)
+		return Endpoint{}, func() error { return nil }, fmt.Errorf("kernel: 设置任务目录权限失败: %w", err)
+	}
+	cleanup := newListenerCleanup(
+		nil,
+		nil,
+		func() error { return os.RemoveAll(dir) },
+		func() error { pool.Release(port); return nil },
+	)
 	configPath := filepath.Join(dir, "config.yaml")
 	config, err := BuildConfig(node, port)
 	if err != nil {
-		release()
-		_ = os.RemoveAll(dir)
-		return Endpoint{}, func() {}, err
+		return failedOpen(cleanup, err)
 	}
 	// 0600：配置里有节点凭据，不能被同机其他用户读到。
 	if err := os.WriteFile(configPath, []byte(config), 0o600); err != nil {
-		release()
-		_ = os.RemoveAll(dir)
-		return Endpoint{}, func() {}, fmt.Errorf("kernel: 写入内核配置失败: %w", err)
+		return failedOpen(cleanup, fmt.Errorf("kernel: 写入内核配置失败: %w", err))
 	}
 
 	logWriter, closeLog, err := m.openLog(node.ID)
 	if err != nil {
-		release()
-		_ = os.RemoveAll(dir)
-		return Endpoint{}, func() {}, err
+		return failedOpen(cleanup, err)
 	}
+	cleanup.closeLog = closeLog
 
 	process, err := Start(binary, []string{"-d", dir, "-f", configPath}, nil, dir, logWriter, logWriter)
 	if err != nil {
-		closeLog()
-		release()
-		_ = os.RemoveAll(dir)
-		return Endpoint{}, func() {}, err
+		return failedOpen(cleanup, err)
 	}
 	process.SetPort(port)
+	cleanup.stop = func() error {
+		stopCtx, cancel := context.WithTimeout(context.Background(), m.stopGrace()+5*time.Second)
+		defer cancel()
+		return process.Stop(stopCtx, m.stopGrace())
+	}
 
 	readyCtx, cancel := context.WithTimeout(ctx, m.readyTimeout())
 	defer cancel()
 	if err := process.WaitReady(readyCtx, m.readyTimeout()); err != nil {
-		_ = process.Stop(context.Background(), 2*time.Second)
-		closeLog()
-		release()
-		_ = os.RemoveAll(dir)
-		return Endpoint{}, func() {}, err
+		return failedOpen(cleanup, fmt.Errorf("kernel: 就绪探测失败: %w", err))
 	}
 
 	addr := net.JoinHostPort("127.0.0.1", strconv.Itoa(port))
-	cleanup := func() {
-		_ = process.Stop(context.Background(), m.stopGrace())
-		closeLog()
-		// 配置文件含凭据：任务结束就删掉，不留在磁盘上。
-		_ = os.RemoveAll(dir)
-		release()
-	}
-	return Endpoint{Kind: "http", Addr: addr}, cleanup, nil
+	return Endpoint{Kind: "http", Addr: addr}, cleanup.Run, nil
+}
+
+func failedOpen(cleanup *listenerCleanup, cause error) (Endpoint, func() error, error) {
+	cleanupErr := cleanup.Run()
+	return Endpoint{}, cleanup.Run, errors.Join(cause, cleanupErr)
 }
 
 // SelfCheck 在不联网、不下载、不启动内核的前提下校验**已安装**的内核。
@@ -268,9 +274,9 @@ func (m *Manager) installMissing(ctx context.Context) error {
 	return err
 }
 
-func (m *Manager) openLog(nodeID string) (io.Writer, func(), error) {
+func (m *Manager) openLog(nodeID string) (io.Writer, func() error, error) {
 	if m.LogPath == "" {
-		return io.Discard, func() {}, nil
+		return io.Discard, func() error { return nil }, nil
 	}
 	if err := os.MkdirAll(filepath.Dir(m.LogPath), 0o700); err != nil {
 		return nil, nil, fmt.Errorf("kernel: 创建日志目录失败: %w", err)
@@ -281,7 +287,7 @@ func (m *Manager) openLog(nodeID string) (io.Writer, func(), error) {
 		return nil, nil, fmt.Errorf("kernel: 打开内核日志失败: %w", err)
 	}
 	_, _ = fmt.Fprintf(file, "=== %s node=%s ===\n", time.Now().Format(time.RFC3339), nodeID)
-	return file, func() { _ = file.Close() }, nil
+	return file, file.Close, nil
 }
 
 func (m *Manager) PortPool() *PortPool {

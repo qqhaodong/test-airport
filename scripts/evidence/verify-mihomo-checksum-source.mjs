@@ -19,7 +19,7 @@
  */
 import { execFileSync } from 'node:child_process'
 import { existsSync, readFileSync } from 'node:fs'
-import { mkdir, writeFile } from 'node:fs/promises'
+import { mkdir, unlink, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import process from 'node:process'
 
@@ -33,10 +33,11 @@ const URLS = {
   api: 'https://api.github.com/repos/MetaCubeX/mihomo/releases/tags/v1.19.14',
 }
 
-// 与 engine/internal/kernel/kernel.go 的 DefaultLock() 三个资产同名。
+// 与 engine/internal/kernel/kernel.go 的 DefaultLock() 四个资产同名。
 // TestDefaultLockMatchesOfficialReleaseEvidence 会反过来断言锁里的名字、压缩摘要
 // 与官方资产页 digest 逐字一致，并与真实归档实测证据比对产物摘要。
 const LOCK_ASSET_NAMES = [
+  'mihomo-windows-amd64-v1.19.14.zip',
   'mihomo-darwin-arm64-v1.19.14.gz',
   'mihomo-darwin-amd64-v1.19.14.gz',
   'mihomo-linux-amd64-v1.19.14.gz',
@@ -45,6 +46,7 @@ const LOCK_ASSET_NAMES = [
 // 正式锁的压缩摘要（与 DefaultLock() 相同）。这里独立抄一份，作为证据侧的
 // 交叉校验：kernel.go 改了摘要而本文件没跟上时，Go 用例会失败。
 const EXPECTED_LOCK_SHA256 = {
+  'mihomo-windows-amd64-v1.19.14.zip': 'f90193f8cd47c11ba23c3d4d09f79e287575a8df1c48bf380623c480b1d8c567',
   'mihomo-darwin-arm64-v1.19.14.gz': '5cfff7d4a41edc9b7eabaf9a5e26976626bafef78e77c76034dbbca6489cfd34',
   'mihomo-darwin-amd64-v1.19.14.gz': 'c92c230c4d7371058dac8fd4e756e9d151ae209bc7d8231e4713b535c9535fce',
   'mihomo-linux-amd64-v1.19.14.gz': '54219a6f20e9d4e47378be6e33a66ce52cb450f58ee572d02bde7dcfd9679944',
@@ -128,7 +130,7 @@ async function main() {
   const bodyMentionsChecksum = /checksum|sha256|sha-256|digest/i.test(releaseBody)
   const hexInTagPage = [...new Set([...tagHtml.matchAll(/\b[0-9a-fA-F]{64}\b/g)].map((m) => m[0]))]
 
-  // 三个锁文件资产的逐字原始 HTML 片段（便于人工复核，不依赖脚本解析结果）
+  // 四个锁文件资产的逐字原始 HTML 片段（便于人工复核，不依赖脚本解析结果）
   const excerpts = LOCK_ASSET_NAMES.map((name) => {
     const index = assetsHtml.indexOf(`aria-label="Copy to clipboard digest for ${name}"`)
     if (index < 0) return `### ${name}\n(官方资产页未找到该资产)`
@@ -189,7 +191,7 @@ async function main() {
       reason: [
         '发布方 MetaCubeX 在 v1.19.14 的 release 正文与资产列表里没有发布 checksums.txt / *.sha256 / SHA256 文本；页面里的 64 位 hex 均为 GitHub 页面自身的基础设施元数据。',
         '本任务（release-readiness Task 1）经用户明确要求：使用产品文档锁定的版本与可验证的官方资产摘要，空摘要必须在构建或启动闸门失败。因此采用 GitHub 资产页展示的平台 sha256 作为压缩资产信任根。',
-        '三个官方归档已下载到源码目录之外并复算：压缩摘要与平台 digest 逐字一致；解压产物摘要记录在 mihomo-v1.19.14-lock-verification.json，可由任何人用同一归档复算，不冒充发布方单独发布的校验文件。',
+        '四个官方归档已下载到源码目录之外并复算：压缩摘要与平台 digest 逐字一致；解压产物摘要记录在 mihomo-v1.19.14-lock-verification.json，可由任何人用同一归档复算，不冒充发布方单独发布的校验文件。',
         '本脚本自身仍只查询官方页面、不下载资产；下载/安装/校验由 Go 用例 TestOfficialKernelAssetsMatchProductionLock 走生产代码完成。',
         '真实节点端到端仍未验证：需要用户另行授权的节点与探测目标，不属于本任务范围。',
       ],
@@ -207,8 +209,10 @@ async function main() {
     lockAudit: null,
   }
 
-  // 先写 JSON，Go 用例会读取其中的 officialAssets 反向核验锁文件摘要。
-  await writeFile(art('mihomo-v1.19.14-official.json'), `${JSON.stringify(evidence, null, 2)}\n`, 'utf8')
+  const officialEvidencePath = art('mihomo-v1.19.14-official.json')
+  // Go 用例需要读取 official.json；若自动核验失败，下面会立即删除该正式路径，
+  // 并只保留带 .failed 后缀的诊断产物。
+  await writeFile(officialEvidencePath, `${JSON.stringify(evidence, null, 2)}\n`, 'utf8')
   try {
     const output = execFileSync('go', ['test', '-count=1', '-run', 'TestDefaultLockMatchesOfficialReleaseEvidence', './internal/kernel/'], {
       cwd: path.join(ROOT, 'engine'), encoding: 'utf8', timeout: 180000,
@@ -217,20 +221,31 @@ async function main() {
   } catch (error) {
     evidence.lockAudit = { passed: false, output: `${error.stdout ?? ''}${error.stderr ?? ''}`.trim().slice(0, 2000) }
   }
-  await writeFile(art('mihomo-v1.19.14-official.json'), `${JSON.stringify(evidence, null, 2)}\n`, 'utf8')
+  if (!evidence.lockAudit.passed) {
+    await writeFile(`${officialEvidencePath}.failed`, `${JSON.stringify(evidence, null, 2)}\n`, 'utf8')
+    await unlink(officialEvidencePath).catch(() => {})
+  } else {
+    await writeFile(officialEvidencePath, `${JSON.stringify(evidence, null, 2)}\n`, 'utf8')
+  }
 
   const ok = sources.every((s) => s.status !== null || s.offline) &&
     !bodyMentionsChecksum &&
     checksumAssetNames.length === 0 &&
+    LOCK_ASSET_NAMES.length === 4 &&
     LOCK_ASSET_NAMES.every((name) => Boolean(officialAssets[name])) &&
     LOCK_ASSET_NAMES.every((name) => officialAssets[name] === EXPECTED_LOCK_SHA256[name]) &&
     evidence.lockAudit.passed
   console.log(`官方来源：tag=${sources[0].status} assets=${sources[1].status} api=${sources[2].status}`)
   console.log(`发布方正文提及校验和：${bodyMentionsChecksum}；校验和资产：${checksumAssetNames.length}；官方资产数：${Object.keys(officialAssets).length}`)
-  console.log(`锁文件三个同名资产的 GitHub 平台 digest：${JSON.stringify(lockDigests)}`)
+  console.log(`锁文件四个同名资产的 GitHub 平台 digest：${JSON.stringify(lockDigests)}`)
   console.log(`锁文件与官方摘要一致性自动核验：${evidence.lockAudit.passed ? 'PASS' : 'FAIL'}`)
   console.log(`证据：docs/evidence/m2/mihomo-v1.19.14-official.json`)
-  if (!ok) process.exitCode = 1
+  if (!ok) {
+    await writeFile(`${officialEvidencePath}.failed`, `${JSON.stringify(evidence, null, 2)}\n`, 'utf8')
+    await unlink(officialEvidencePath).catch(() => {})
+    console.error('脚本验证失败：源请求未成功、锁文件资产数不为 4、官方资产缺失或摘要不一致、或自动测试未通过')
+    process.exitCode = 1
+  }
 }
 
 main().catch((error) => {

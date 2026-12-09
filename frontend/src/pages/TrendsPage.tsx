@@ -69,10 +69,17 @@ export function TrendsPage() {
   const trends = useMemo(() => deriveTrends(runsInRange), [runsInRange])
 
   // 未主动选择时默认前 4 个节点；用户点过之后以用户选择为准（可清空 → 屏 27）。
-  const effectiveIds = useMemo(
-    () => selectedIds ?? trends.slice(0, MAX_COMPARE).map((trend) => trend.nodeId),
-    [selectedIds, trends],
-  )
+  // 切换范围时，只保留当前窗口仍有记录的节点；空出的名额可直接选近期节点。
+  const effectiveIds = useMemo(() => {
+    const availableIds = new Set(trends.map((trend) => trend.nodeId))
+    if (selectedIds === null) {
+      // 首次默认：前 4 个
+      return trends.slice(0, MAX_COMPARE).map((trend) => trend.nodeId)
+    }
+    // 用户已选择：只保留当前窗口仍可见的节点，永不超过 MAX_COMPARE
+    const filtered = selectedIds.filter((id) => availableIds.has(id))
+    return filtered.slice(0, MAX_COMPARE)
+  }, [selectedIds, trends])
 
   const selectedTrends = useMemo(
     () => trends.filter((trend) => effectiveIds.includes(trend.nodeId)),
@@ -182,27 +189,43 @@ export function TrendsPage() {
         ) : (
           <>
             <ul className="app-check-list" aria-label="选择对比节点">
-              {trends.map((trend: NodeTrend) => (
-                <li key={trend.nodeId}>
-                  <label
-                    className={cx(
-                      'app-check-item',
-                      effectiveIds.includes(trend.nodeId) && 'is-selected',
-                    )}
-                  >
-                    <input
-                      type="checkbox"
-                      checked={effectiveIds.includes(trend.nodeId)}
-                      onChange={() => toggleNode(trend.nodeId)}
-                    />
-                    <span className="app-check-item__name">{trend.nodeName}</span>
-                    <span className="app-muted">{trend.points.length} 条记录</span>
-                  </label>
-                </li>
-              ))}
+              {trends.map((trend: NodeTrend) => {
+                const isSelected = effectiveIds.includes(trend.nodeId)
+                const isDisabled = !isSelected && effectiveIds.length >= MAX_COMPARE
+                return (
+                  <li key={trend.nodeId}>
+                    <label
+                      className={cx(
+                        'app-check-item',
+                        isSelected && 'is-selected',
+                        isDisabled && 'is-disabled',
+                      )}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={isSelected}
+                        disabled={isDisabled}
+                        onChange={() => toggleNode(trend.nodeId)}
+                        aria-describedby={isDisabled ? 'compare-limit-hint' : undefined}
+                      />
+                      <span className="app-check-item__name">{trend.nodeName}</span>
+                      <span className="app-muted">{trend.points.length} 条记录</span>
+                    </label>
+                  </li>
+                )
+              })}
             </ul>
             <p className="app-muted">
-              已选 {effectiveIds.length} / {MAX_COMPARE}；清空选择后图表回到空态。
+              已选 {effectiveIds.length} / {MAX_COMPARE}
+              {effectiveIds.length >= MAX_COMPARE && (
+                <>
+                  {' '}
+                  <span id="compare-limit-hint">
+                    · 已达对比上限，取消勾选任一节点后可选择其他节点
+                  </span>
+                </>
+              )}
+              {effectiveIds.length === 0 && ' · 清空选择后图表回到空态'}
             </p>
           </>
         )}

@@ -130,7 +130,7 @@ func TestOfflineProjectionAIStreamingFromPurityOnlyCache(t *testing.T) {
 }
 
 // T3 子集选择：全维度缓存 + 只选 ai ⇒ ai=ok；未选 purity 时汇总与在线同口径
-//（summarize：纯净度是关键证据，nil ⇒ unknown——镜像在线行为，不特判离线）。
+// （summarize：纯净度是关键证据，nil ⇒ unknown——镜像在线行为，不特判离线）。
 // 所选子集含 purity 且证据 ok ⇒ 汇总 ok（所选证据齐全时给正确成功结论）。
 func TestOfflineProjectionSubsetKeepsPositiveVerdict(t *testing.T) {
 	cached := fullCached()

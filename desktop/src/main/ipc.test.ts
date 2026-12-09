@@ -64,7 +64,8 @@ import { mkdirSync, mkdtempSync, writeFileSync, symlinkSync, rmSync } from 'node
 const DEV = 'http://127.0.0.1:5173'
 
 function senderEvent(url: string) {
-  return { senderFrame: { url }, sender: {} }
+  const frame = { url }
+  return { senderFrame: frame, sender: { mainFrame: frame, isDestroyed: () => false } }
 }
 
 beforeEach(() => {
@@ -102,6 +103,15 @@ describe('quitApp：受信退出桥接', () => {
     const handler = mocks.handlers.get(IPC.quitApp)
     expect(() => handler?.(senderEvent('https://example.com/phish'))).toThrow(/非受信页面/)
     expect(() => handler?.(senderEvent('http://127.0.0.1:51730/overview'))).toThrow(/非受信页面/)
+    expect(mocks.quit).not.toHaveBeenCalled()
+  })
+
+  it('拒绝缺失、已替换或非顶层的来源，即使其 URL 受信', () => {
+    const handler = mocks.handlers.get(IPC.quitApp)!
+    const current = senderEvent('app://ipcheck/overview')
+    expect(() => handler({ ...current, senderFrame: null })).toThrow()
+    expect(() => handler({ ...current, senderFrame: { url: current.senderFrame.url } })).toThrow()
+    expect(() => handler({ ...current, sender: { ...current.sender, isDestroyed: () => true } })).toThrow()
     expect(mocks.quit).not.toHaveBeenCalled()
   })
 })
@@ -176,11 +186,23 @@ describe('revealPath', () => {
   })
 
   it('路径穿越尝试应被拒绝', async () => {
+    const { join, basename } = await import('node:path')
+    const { realpathSync, existsSync } = await import('node:fs')
     const handler = mocks.handlers.get(IPC.revealPath)
-    // 直接拼接包含..的字符串，不要用join归一化
-    const traversal = `${testRoot}/../../etc/passwd`
+    const outsideFile = join(outsideDir!, 'outside.txt')
+    // 从 testRoot 的父目录拼出包含..的字符串，不要用join/resolve消掉..
+    const traversal = `${testRoot}/../${basename(outsideDir!)}/outside.txt`
     // 确认输入包含..
     expect(traversal).toContain('..')
+    // 确认目标真实存在
+    expect(existsSync(traversal)).toBe(true)
+    // 确认 realpath 解析到 outsideFile 且不在 root 内
+    const realTraversal = realpathSync(traversal)
+    const realOutside = realpathSync(outsideFile)
+    const realRoot = realpathSync(testRoot!)
+    expect(realTraversal).toBe(realOutside)
+    expect(realTraversal.startsWith(realRoot)).toBe(false)
+
     const result = await handler?.(senderEvent('app://ipcheck/settings'), traversal)
 
     expect(result).toBe(false)
@@ -188,9 +210,27 @@ describe('revealPath', () => {
   })
 
   it('兄弟目录应被拒绝', async () => {
-    const { join } = await import('node:path')
+    const { join, sep, relative } = await import('node:path')
+    const { realpathSync, existsSync } = await import('node:fs')
     const handler = mocks.handlers.get(IPC.revealPath)
     const siblingFile = join(siblingDir!, 'sibling.txt')
+
+    // 确认 sibling 真实存在且完整路径是 testRoot 的精确前缀
+    expect(existsSync(siblingFile)).toBe(true)
+    expect(siblingDir!.startsWith(testRoot!)).toBe(true)
+    expect(siblingDir!).not.toBe(testRoot!)
+
+    // 确认 realpath 后 sibling 不在 root 内：
+    // sibling 与 root 共享字符串前缀，但不以 root + sep 开头（不在目录边界内）
+    const realSibling = realpathSync(siblingFile)
+    const realRoot = realpathSync(testRoot!)
+    expect(realSibling.startsWith(realRoot)).toBe(true) // 字符串前缀存在
+    expect(realSibling).not.toBe(realRoot) // 不相等
+    expect(realSibling.startsWith(realRoot + sep)).toBe(false) // 不在目录边界内
+    // 或用 relative 明确证明跳出：relative 结果以 .. 开头
+    const rel = relative(realRoot, realSibling)
+    expect(rel.startsWith('..')).toBe(true)
+
     const result = await handler?.(senderEvent('app://ipcheck/settings'), siblingFile)
 
     expect(result).toBe(false)
@@ -218,11 +258,13 @@ describe('revealPath', () => {
 
   it.skipIf(process.platform !== 'darwin')('Darwin: 别名(/tmp)与物理路径(/private/tmp)混用应允许', async () => {
     const { join } = await import('node:path')
-    const tmpAlias = mkdtempSync('/tmp/ipc-test-')
-    const fileInTmp = join(tmpAlias, 'file.yaml')
-    writeFileSync(fileInTmp, 'content')
+    let tmpAlias: string | undefined
 
     try {
+      tmpAlias = mkdtempSync('/tmp/ipc-test-')
+      const fileInTmp = join(tmpAlias, 'file.yaml')
+      writeFileSync(fileInTmp, 'content')
+
       registerIpc({
         supervisor: {} as never,
         devServerUrl: DEV,
@@ -235,7 +277,9 @@ describe('revealPath', () => {
       expect(result).toBe(true)
       expect(mocks.showItemInFolder).toHaveBeenCalledWith(fileInTmp)
     } finally {
-      rmSync(tmpAlias, { recursive: true, force: true })
+      if (tmpAlias) {
+        rmSync(tmpAlias, { recursive: true, force: true })
+      }
     }
   })
 
@@ -272,12 +316,14 @@ describe('revealPath', () => {
 
     it.skipIf(process.platform !== 'darwin')('Darwin: 系统别名与物理路径等价，root物理target别名应允许', async () => {
       const { join } = await import('node:path')
-      const tmpAlias = mkdtempSync('/tmp/ipc-test-')
-      const tmpPhysical = tmpAlias.replace('/tmp/', '/private/tmp/')
-      const fileAlias = join(tmpAlias, 'file.txt')
-      writeFileSync(fileAlias, 'content')
+      let tmpAlias: string | undefined
 
       try {
+        tmpAlias = mkdtempSync('/tmp/ipc-test-')
+        const tmpPhysical = tmpAlias.replace('/tmp/', '/private/tmp/')
+        const fileAlias = join(tmpAlias, 'file.txt')
+        writeFileSync(fileAlias, 'content')
+
         registerIpc({
           supervisor: {} as never,
           devServerUrl: DEV,
@@ -290,7 +336,9 @@ describe('revealPath', () => {
         expect(result).toBe(true)
         expect(mocks.showItemInFolder).toHaveBeenCalledWith(fileAlias)
       } finally {
-        rmSync(tmpAlias, { recursive: true, force: true })
+        if (tmpAlias) {
+          rmSync(tmpAlias, { recursive: true, force: true })
+        }
       }
     })
 

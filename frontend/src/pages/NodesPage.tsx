@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { flushSync } from 'react-dom'
 import type { KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent } from 'react'
-import { useNavigate, useSearchParams } from 'react-router-dom'
+import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import {
   Banner,
@@ -15,14 +16,17 @@ import {
   cx,
 } from '@ipcheck/ui'
 import { PROTOCOL_LABELS } from '@ipcheck/contracts'
-import type { ProxyNode, PurityScore, RunNodeResult, Subscription } from '@ipcheck/contracts'
+import type { CreateRunRequest, ProxyNode, PurityScore, RunNodeResult, Subscription } from '@ipcheck/contracts'
 import { useEngine } from '../api/engine-context'
 import { useAllNodes, useNode, useRefreshSubscription, useSubscriptions } from '../api/catalog'
 import { useNodesLatestResults } from '../api/latest'
 import { useRecommendations } from '../api/m4'
 import { RUNS_KEY, createRun, listRuns } from '../api/runs'
-import { errorMessage } from '../api/client'
+import { ApiRequestError, errorMessage } from '../api/client'
 import { formatDateTime, formatNumber } from '../lib/format'
+import { createNodeCheckSession, isAcceptedNodeCheck } from '../lib/node-check-session'
+import type { NodeCheckScope } from '../lib/node-check-session'
+import { generateRequestId } from '../lib/request-id'
 import { describeSourceAccounting } from '../components/import-accounting'
 import { describeCron } from '../components/schedule-panel'
 import { CHECKS_UNAVAILABLE_HINT, CHECKS_UNAVAILABLE_NOTICE } from '../components/checks-gate'
@@ -30,6 +34,7 @@ import { ImportSubscriptionDialog } from '../components/import-subscription-dial
 import { NodeContextMenu } from '../components/node-context-menu'
 import { NodeDetailDrawer } from '../components/node-detail-drawer'
 import { needsRefreshHint, staleFor, staleMessage } from '../lib/config-stale'
+import { restoreFocusAfterClose, focusMainContent } from '../app/focus-target'
 import {
   badgeTone,
   driftChanged,
@@ -62,8 +67,49 @@ const CHECK_ITEMS_FOR_NODE_ACTIONS = ['ai', 'purity']
 
 const REGION_LOCAL = '__local__'
 
+const recheckSession = createNodeCheckSession()
+const CHECK_FEEDBACK = {
+  pending: '已有相关检查正在提交，请等待结果。',
+  unknown: '未能确认任务是否创建。请先查看检查记录，避免重复提交。',
+  not_started: '未能准备检查请求，未提交任务。',
+  queue_full: '检查队列已满，请等待当前任务结束后再试。',
+  scope_empty: '该订阅没有可检查的节点，请先刷新订阅。',
+}
+
+async function submitNodeCheck(scope: NodeCheckScope, body: CreateRunRequest, onStarted: () => void) {
+  let clientRequestId: string
+  try {
+    clientRequestId = generateRequestId()
+  } catch {
+    return 'not_started'
+  }
+  const reservation = recheckSession.reserve(scope)
+  if (reservation.status !== 'reserved') return reservation.status
+  let releaseReservation = false
+  try {
+    onStarted()
+    releaseReservation = isAcceptedNodeCheck(await createRun({ ...body, clientRequestId }))
+    return releaseReservation ? 'accepted' : 'unknown'
+  } catch (error) {
+    if (error instanceof ApiRequestError) {
+      if (error.status === 429 && error.code === 'QUEUE_FULL') {
+        releaseReservation = true
+        return 'queue_full'
+      }
+      if (scope.kind === 'subscription' && error.status === 422 && error.code === 'SCOPE_EMPTY') {
+        releaseReservation = true
+        return 'scope_empty'
+      }
+    }
+    return 'unknown'
+  } finally {
+    reservation.finish(releaseReservation)
+  }
+}
+
 export function NodesPage() {
   const navigate = useNavigate()
+  const location = useLocation()
   // 表1 跳转预设：概览 AI 全可用卡带 ?ai=AI 全可用；?ai=（空）= 清空筛选进入
   const [searchParams, setSearchParams] = useSearchParams()
   const { meta, hasCapability } = useEngine()
@@ -80,6 +126,7 @@ export function NodesPage() {
   const [protocol, setProtocol] = useState('')
   const [subscriptionId, setSubscriptionId] = useState('')
   const [selectedId, setSelectedId] = useState<string | null>(null)
+  const [triggerElement, setTriggerElement] = useState<HTMLElement | null>(null)
   const [importOpen, setImportOpen] = useState(false)
   // f623 ③（表7）：多选批量「检查所选」 + 地区筛选（表7 地区字段）。
   const [checkedIds, setCheckedIds] = useState<string[]>([])
@@ -92,7 +139,13 @@ export function NodesPage() {
   // 表7 订阅分组折叠；表10 右键菜单；复制成功的轻提示。
   const [collapsedGroups, setCollapsedGroups] = useState<string[]>([])
   const [contextMenu, setContextMenu] = useState<{ nodeId: string; x: number; y: number } | null>(null)
+  const [contextMenuRow, setContextMenuRow] = useState<HTMLElement | null>(null)
   const [toast, setToast] = useState<string | null>(null)
+  const { hasPending: hasPendingCheck } = useSyncExternalStore(
+    recheckSession.subscribe, recheckSession.getSnapshot,
+  )
+  const [recheckErrors, setRecheckErrors] = useState(new Map<string, string>())
+  const recheckGenerationRef = useRef(0)
 
   // 输入即查会把每次按键都变成一次请求，250ms 足够让用户打完一个词
   useEffect(() => {
@@ -106,6 +159,12 @@ export function NodesPage() {
     const timer = setTimeout(() => setToast(null), 2600)
     return () => clearTimeout(timer)
   }, [toast])
+
+  useLayoutEffect(() => {
+    return () => {
+      recheckGenerationRef.current += 1
+    }
+  }, [location.key])
 
   // Qoder v2/v3：搜索列表全量分页取回，不静默截断 200
   const nodeQuery = useMemo(
@@ -270,20 +329,32 @@ export function NodesPage() {
       return
     }
     if (checkedIds.length === 0 || batchBusy) return
-    setBatchBusy(true)
-    setBatchError(null)
+    const generation = recheckGenerationRef.current
+    const nodes = checkedIds.map((id) => ({
+      id,
+      subscriptionId: allNodes.find((node) => node.id === id)?.subscriptionId,
+    }))
+    let started = false
     try {
-      await createRun({
+      const outcome = await submitNodeCheck({ kind: 'nodes', nodes }, {
         nodeIds: checkedIds,
         scope: { kind: 'manual', nodeIds: checkedIds },
         checkItems: CHECK_ITEMS_FOR_NODE_ACTIONS,
+      }, () => {
+        started = true
+        setBatchBusy(true)
+        setBatchError(null)
       })
-      setCheckedIds([])
-      navigate('/runs')
-    } catch (error) {
-      setBatchError(errorMessage(error))
+      if (generation !== recheckGenerationRef.current) return
+      if (outcome === 'accepted') {
+        const submittedIds = new Set(checkedIds)
+        setCheckedIds((current) => current.filter((id) => !submittedIds.has(id)))
+        navigate('/runs')
+      } else {
+        setBatchError(CHECK_FEEDBACK[outcome])
+      }
     } finally {
-      setBatchBusy(false)
+      if (started) setBatchBusy(false)
     }
   }
 
@@ -330,33 +401,60 @@ export function NodesPage() {
       return
     }
     if (groupBusyId) return
-    setGroupBusyId(id)
-    setGroupError(null)
+    const generation = recheckGenerationRef.current
+    let started = false
     try {
-      await createRun({ scope: { kind: 'subscription', subscriptionId: id }, checkItems: CHECK_ITEMS_FOR_NODE_ACTIONS })
-      navigate('/runs')
-    } catch (error) {
-      setGroupError(errorMessage(error))
+      const outcome = await submitNodeCheck({ kind: 'subscription', subscriptionId: id }, {
+        scope: { kind: 'subscription', subscriptionId: id },
+        checkItems: CHECK_ITEMS_FOR_NODE_ACTIONS,
+      }, () => {
+        started = true
+        setGroupBusyId(id)
+        setGroupError(null)
+      })
+      if (generation !== recheckGenerationRef.current) return
+      if (outcome === 'accepted') navigate('/runs')
+      else setGroupError(CHECK_FEEDBACK[outcome])
     } finally {
-      setGroupBusyId(null)
+      if (started) setGroupBusyId(null)
     }
   }
 
-  const recheckNode = async (id: string) => {
+  const recheckNode = async (node: ProxyNode) => {
+    const { id } = node
+    const setError = (message?: string) => setRecheckErrors((prev) => {
+      const next = new Map(prev)
+      if (message) next.set(id, message)
+      else next.delete(id)
+      return next
+    })
     if (!checksReady) {
-      setBatchError(CHECKS_UNAVAILABLE_HINT)
+      setError(CHECKS_UNAVAILABLE_HINT)
       return
     }
-    setBatchError(null)
-    try {
-      await createRun({
-        nodeIds: [id],
-        scope: { kind: 'manual', nodeIds: [id] },
-        checkItems: CHECK_ITEMS_FOR_NODE_ACTIONS,
-      })
+    const generation = recheckGenerationRef.current
+    const outcome = await submitNodeCheck({ kind: 'nodes', nodes: [node] }, {
+      nodeIds: [id],
+      scope: { kind: 'manual', nodeIds: [id] },
+      checkItems: CHECK_ITEMS_FOR_NODE_ACTIONS,
+    }, () => setError())
+    if (generation !== recheckGenerationRef.current) return
+    if (outcome === 'accepted') {
+      const interaction = new AbortController()
+      for (const event of ['pointerdown', 'keydown', 'wheel']) {
+        window.addEventListener(event, () => interaction.abort(), { capture: true, signal: interaction.signal })
+      }
       navigate('/runs')
-    } catch (error) {
-      setBatchError(errorMessage(error))
+      requestAnimationFrame(() => {
+        const uninterrupted = !interaction.signal.aborted
+        interaction.abort()
+        if (uninterrupted && document.querySelector('a[href="/runs"][aria-current="page"]') &&
+            document.activeElement === document.body) focusMainContent()
+      })
+    } else if (selectedId !== id) {
+      setBatchError(CHECK_FEEDBACK[outcome])
+    } else if (outcome !== 'pending' && outcome !== 'unknown') {
+      setError(CHECK_FEEDBACK[outcome])
     }
   }
 
@@ -370,20 +468,24 @@ export function NodesPage() {
       return
     }
     if (staleNodes.length === 0 || staleBusy) return
-    setStaleBusy(true)
-    setBatchError(null)
+    const generation = recheckGenerationRef.current
     const ids = staleNodes.map((node) => node.id)
+    let started = false
     try {
-      await createRun({
+      const outcome = await submitNodeCheck({ kind: 'nodes', nodes: staleNodes }, {
         nodeIds: ids,
         scope: { kind: 'manual', nodeIds: ids },
         checkItems: CHECK_ITEMS_FOR_NODE_ACTIONS,
+      }, () => {
+        started = true
+        setStaleBusy(true)
+        setBatchError(null)
       })
-      navigate('/runs')
-    } catch (error) {
-      setBatchError(errorMessage(error))
+      if (generation !== recheckGenerationRef.current) return
+      if (outcome === 'accepted') navigate('/runs')
+      else setBatchError(CHECK_FEEDBACK[outcome])
     } finally {
-      setStaleBusy(false)
+      if (started) setStaleBusy(false)
     }
   }
 
@@ -391,8 +493,41 @@ export function NodesPage() {
     setCollapsedGroups((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]))
   }
 
+  /**
+   * F2 modal accessibility: 统一节点详情打开入口，保存触发元素用于关闭后焦点回归。
+   * 三条路径：详情按钮、行 Enter/Space、右键菜单"查看详情"。
+   */
+  const openDetail = (nodeId: string, origin: HTMLElement | null) => {
+    recheckGenerationRef.current += 1
+    setSelectedId(nodeId)
+    setTriggerElement(origin)
+  }
+
+  /**
+   * 关闭节点详情抽屉并恢复焦点。flushSync 确保背景解除隔离与焦点恢复在同一次提交。
+   * 卸载先同步提交：背景隔离随登记表在这次提交里解除，随后聚焦才不会被 inert 拒绝。
+   * 不延到下一帧——对话框移除后焦点会先落到 body，下一帧才回来。
+   * 回焦口径与首检引导「暂缓」共用（见 app/focus-target）：触发器现在不可用（被移除、禁用、
+   * 隐藏或仍在被隔离的子树里）就退到 #main-content，并以聚焦后的 activeElement 为准。
+   * 抽屉上面还有别的模态层时（背景仍被隔离），焦点属于那一层，不送回背景。
+   *
+   * F2 上下文失效：关闭时递增代数，使在途的重新检查请求响应到达时不覆盖新上下文。
+   */
+  const closeDetail = () => {
+    recheckGenerationRef.current += 1
+    const trigger = triggerElement
+    flushSync(() => {
+      setSelectedId(null)
+      setTriggerElement(null)
+    })
+    restoreFocusAfterClose(trigger)
+  }
+
   const onRowContextMenu = (node: ProxyNode) => (event: ReactMouseEvent) => {
     event.preventDefault()
+    recheckGenerationRef.current += 1
+    const row = event.currentTarget as HTMLElement
+    setContextMenuRow(row)
     setContextMenu({ nodeId: node.id, x: event.clientX, y: event.clientY })
   }
 
@@ -400,7 +535,9 @@ export function NodesPage() {
   const onRowKeyDown = (node: ProxyNode) => (event: ReactKeyboardEvent) => {
     if (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10')) {
       event.preventDefault()
-      const rect = (event.currentTarget as HTMLElement).getBoundingClientRect()
+      const row = event.currentTarget as HTMLElement
+      setContextMenuRow(row)
+      const rect = row.getBoundingClientRect()
       setContextMenu({ nodeId: node.id, x: rect.left + 24, y: rect.top + 8 })
     }
   }
@@ -450,13 +587,40 @@ export function NodesPage() {
               iconLeft={<IconPlus size={13} />}
               disabled={!subscriptionsEnabled}
               title={subscriptionsEnabled ? '导入订阅' : '本地引擎未就绪，订阅能力暂不可用'}
-              onClick={() => setImportOpen(true)}
+              onClick={() => {
+                recheckGenerationRef.current += 1
+                setImportOpen(true)
+              }}
             >
               导入订阅
             </Button>
           </>
         }
       />
+
+      {/* F2 全局在途反馈：从所有入口（抽屉、右键、行内）都可见，不依赖抽屉打开状态 */}
+      {hasPendingCheck && (
+        <div
+          role="status"
+          aria-live="polite"
+          style={{
+            position: 'fixed',
+            top: '80px',
+            right: '24px',
+            padding: '12px 20px',
+            backgroundColor: 'var(--color-bg-card)',
+            border: '1px solid var(--color-accent)',
+            borderRadius: '6px',
+            boxShadow: 'var(--shadow-sheet)',
+            zIndex: 'var(--z-banner)',
+            color: 'var(--color-text-primary)',
+            fontSize: '14px',
+            fontWeight: 500,
+          }}
+        >
+          正在提交检查请求…
+        </div>
+      )}
 
       {!subscriptionsEnabled && (
         <Banner
@@ -578,8 +742,8 @@ export function NodesPage() {
       )}
 
       <section className="app-nodes-section" aria-label="节点列表">
-        {batchError && <Banner tone="danger" title="检查发起失败" description={batchError} />}
-        {groupError && <Banner tone="danger" title="检查本组发起失败" description={groupError} />}
+        {batchError && <Banner tone="warning" title="检查未确认" description={batchError} />}
+        {groupError && <Banner tone="warning" title="本组检查未确认" description={groupError} />}
         {/* 配置修订失效提示（最新体检结果视图）：过期 ≠ 故障——历史结论照旧展示，
             只是明确说它跑在旧参数上，并给出重新体检的真实入口。无失效时本条不渲染，
             不产生空占位。 */}
@@ -782,14 +946,14 @@ export function NodesPage() {
                             'app-table__row--clickable',
                             node.id === selectedId && 'is-selected',
                           )}
-                          onClick={() => setSelectedId(node.id)}
+                          onClick={(event) => openDetail(node.id, event.currentTarget)}
                           onContextMenu={onRowContextMenu(node)}
                           onKeyDown={(event) => {
                             // 行内含复选框：来自子控件的 Space/Enter 交给子控件自己处理。
                             if (event.target !== event.currentTarget) return
                             if (event.key === 'Enter' || event.key === ' ') {
                               event.preventDefault()
-                              setSelectedId(node.id)
+                              openDetail(node.id, event.currentTarget)
                               return
                             }
                             onRowKeyDown(node)(event)
@@ -878,15 +1042,14 @@ export function NodesPage() {
                               <Button
                                 size="sm"
                                 variant="ghost"
-                                disabled={!checksReady}
+                                disabled={!checksReady || Boolean(recheckSession.getNodeStatus(node))}
                                 title={
-                                  checksReady
-                                    ? `按当前参数重新检查「${node.name}」`
-                                    : CHECKS_UNAVAILABLE_HINT
+                                  !checksReady ? CHECKS_UNAVAILABLE_HINT
+                                    : describeNodeCheckStatus(node) ?? `按当前参数重新检查「${node.name}」`
                                 }
                                 onClick={(event) => {
                                   event.stopPropagation()
-                                  void recheckNode(node.id)
+                                  void recheckNode(node)
                                 }}
                               >
                                 重新体检
@@ -897,7 +1060,7 @@ export function NodesPage() {
                               variant="ghost"
                               onClick={(event) => {
                                 event.stopPropagation()
-                                setSelectedId(node.id)
+                                openDetail(node.id, event.currentTarget as HTMLElement)
                               }}
                             >
                               详情 ›
@@ -922,8 +1085,12 @@ export function NodesPage() {
           subscriptionName={drawerSubscription?.name ?? ''}
           checksReady={checksReady}
           configStale={staleFor(staleById, detail.id)}
-          onClose={() => setSelectedId(null)}
-          onRecheck={() => void recheckNode(detail.id)}
+          recheckError={recheckErrors.get(detail.id)}
+          recheckUnknown={recheckSession.getNodeStatus(detail) === 'unknown'}
+          recheckBusy={recheckSession.getNodeStatus(detail) === 'pending'}
+          onNavigateToRuns={() => navigate('/runs')}
+          onClose={closeDetail}
+          onRecheck={() => void recheckNode(detail)}
         />
       )}
 
@@ -935,8 +1102,9 @@ export function NodesPage() {
           nodeName={contextNode.name}
           subscriptionUrl={contextSubscription?.url ?? ''}
           checksReady={checksReady}
-          onDetail={() => setSelectedId(contextNode.id)}
-          onRecheck={() => void recheckNode(contextNode.id)}
+          recheckUnavailable={describeNodeCheckStatus(contextNode)}
+          onDetail={() => openDetail(contextNode.id, contextMenuRow)}
+          onRecheck={() => void recheckNode(contextNode)}
           onCopied={(message) => setToast(message)}
           onClose={() => setContextMenu(null)}
         />
@@ -951,6 +1119,11 @@ export function NodesPage() {
       <ImportSubscriptionDialog open={importOpen} onClose={() => setImportOpen(false)} />
     </div>
   )
+}
+
+function describeNodeCheckStatus(node: ProxyNode): string | undefined {
+  const status = recheckSession.getNodeStatus(node)
+  return status ? CHECK_FEEDBACK[status] : undefined
 }
 
 function flagOf(region: string): string {

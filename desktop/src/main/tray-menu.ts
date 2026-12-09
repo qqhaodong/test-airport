@@ -53,6 +53,7 @@ export function engineStatusLine(snapshot: TraySnapshot): string {
       case 'restarting':
         return `引擎重启中（第 ${Math.max(engine.restarts, 1)} 次）`
       case 'unavailable':
+        if (engine.detail?.includes('目前无法确认它已停止')) return '引擎退出状态未确认'
         return '引擎不可用'
       case 'stopped':
         return '引擎已停止'

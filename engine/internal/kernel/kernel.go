@@ -19,12 +19,13 @@ import (
 	"net"
 	"net/http"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
+
+	"ipcheck/engine/internal/platform"
 )
 
 // Version 是当前锁定的 mihomo 版本。升级必须同时更新 Assets 里的官方 sha256。
@@ -538,37 +539,104 @@ func (p *PortPool) InUse() int {
 
 // Process 是一份受管内核进程。
 type Process struct {
-	cmd  *exec.Cmd
-	port int
-	done chan struct{}
-	err  error
+	pid               int
+	process           childProcess
+	port              int
+	done              chan struct{}
+	err               error
+	jobHandle         uintptr // Windows: 该进程的独立 Job Object 句柄；Unix: PID（用于 groupAlive）
+	jobMu             sync.RWMutex
+	jobOps            jobOperations
+	parentWatchCancel context.CancelFunc
+
+	// 并发安全和幂等性：Stop 可能被多次/并发调用
+	stopMu     sync.Mutex
+	stopResult error // terminal result，首次 Stop 的结果
+	stopped    bool  // 是否已停止（幂等标记）
 }
 
 // Start 启动内核进程；stdout/stderr 交给调用方接管（通常写日志文件）。
 func Start(binary string, args, env []string, dir string, stdout, stderr io.Writer) (*Process, error) {
-	cmd := exec.Command(binary, args...)
-	cmd.Dir = dir
-	cmd.Env = append(os.Environ(), env...)
-	cmd.Stdout = stdout
-	cmd.Stderr = stderr
-	cmd.SysProcAttr = sysProcAttr()
-	if err := cmd.Start(); err != nil {
-		return nil, fmt.Errorf("kernel: 启动内核失败: %w", err)
+	process, jobHandle, err := startPlatform(binary, args, env, dir, stdout, stderr)
+	if err != nil {
+		return nil, fmt.Errorf("kernel: %w", err)
 	}
-	p := &Process{cmd: cmd, done: make(chan struct{})}
+
+	p := &Process{
+		pid:       process.PID(),
+		process:   process,
+		jobHandle: jobHandle,
+		jobOps:    platformJobOperations{},
+		done:      make(chan struct{}),
+	}
+	watchCtx, stopWatch := context.WithCancel(context.Background())
+	p.parentWatchCancel = stopWatch
+
+	// 等待主进程退出
 	go func() {
-		p.err = cmd.Wait()
+		p.err = process.Wait()
 		close(p.done)
 	}()
+
+	// Keep parent monitoring until the entire Job/process group is empty. The root
+	// Wait may finish while descendants remain alive.
+	go func() {
+		stopParentWatchAfterJobExit(watchCtx, p.done, func() (bool, error) {
+			alive, err := p.groupAlive()
+			return !alive, err
+		}, stopWatch)
+	}()
+	go platform.WatchParent(watchCtx, 2*time.Second, func(parentErr error) {
+		if parentErr != nil {
+			_, _ = fmt.Fprintf(os.Stderr, "kernel: parent monitor failed; stopping kernel tree: %v\n", parentErr)
+		}
+		for {
+			if err := p.Stop(context.Background(), 500*time.Millisecond); err == nil {
+				return
+			} else {
+				_, _ = fmt.Fprintf(os.Stderr, "kernel: Stop after parent monitor event (%v) failed; retrying: %v\n", parentErr, err)
+			}
+			time.Sleep(500 * time.Millisecond)
+		}
+	})
+
 	return p, nil
+}
+
+func (p *Process) groupAlive() (bool, error) {
+	p.jobMu.RLock()
+	defer p.jobMu.RUnlock()
+	return p.jobOps.GroupAlive(p.jobHandle)
+}
+
+func (p *Process) killGroup() error {
+	p.jobMu.RLock()
+	defer p.jobMu.RUnlock()
+	return p.jobOps.KillGroup(p.jobHandle, p.process)
+}
+
+func (p *Process) waitJobExit(timeout time.Duration) error {
+	p.jobMu.RLock()
+	defer p.jobMu.RUnlock()
+	return p.jobOps.WaitExit(p.jobHandle, timeout)
+}
+
+func (p *Process) closeJobHandle() error {
+	p.jobMu.Lock()
+	defer p.jobMu.Unlock()
+	if p.jobHandle == 0 {
+		return nil
+	}
+	if err := p.jobOps.Close(p.jobHandle); err != nil {
+		return err
+	}
+	p.jobHandle = 0
+	return nil
 }
 
 // PID 返回内核进程号。
 func (p *Process) PID() int {
-	if p.cmd.Process == nil {
-		return 0
-	}
-	return p.cmd.Process.Pid
+	return p.pid
 }
 
 // Alive 表示进程还没退出。
@@ -617,18 +685,64 @@ func (p *Process) WaitReady(ctx context.Context, timeout time.Duration) error {
 //   - 主进程已经退出但派生子进程还在：不能一进来就 `return nil`；
 //   - 子进程忽略 SIGTERM：宽限期一到必须整组 SIGKILL；
 //   - 主进程退出得比 Wait 早：仍然要向 `-pid` 发信号，因为组还在。
+//
+// Windows 上使用 Job Object 管理进程树；Unix 上使用进程组。
+// 并发安全且幂等：多次/并发调用返回首次结果，不会重复操作或接触已关闭的句柄。
 func (p *Process) Stop(ctx context.Context, grace time.Duration) error {
+	p.stopMu.Lock()
+	defer p.stopMu.Unlock()
+
+	// 幂等：已成功停止过，返回首次结果
+	if p.stopped {
+		return p.stopResult
+	}
+
+	// 执行停止逻辑
+	err := p.doStop(ctx, grace)
+
+	// 只有成功停止才设置 stopped=true，失败时保留句柄和资源，允许后续重试
+	if err == nil {
+		p.stopped = true
+		p.stopResult = nil
+		if p.parentWatchCancel != nil {
+			p.parentWatchCancel()
+			p.parentWatchCancel = nil
+		}
+	}
+
+	return err
+}
+
+// doStop 实际停止逻辑（已持有 stopMu）。
+func (p *Process) doStop(ctx context.Context, grace time.Duration) error {
 	pid := p.PID()
 	if pid <= 0 {
 		return nil
 	}
-	terminate(p.cmd.Process)
+	select {
+	case <-p.done:
+	default:
+		if err := terminate(p.process); err != nil {
+			return fmt.Errorf("kernel: terminate root process: %w", err)
+		}
+	}
 
+	// 宽限期内轮询进程组是否还活着
 	deadline := time.Now().Add(grace)
-	for groupAlive(pid) {
+	for {
+		alive, err := p.groupAlive()
+		if err != nil {
+			// 查询失败：不能假定进程已清理，返回错误
+			return fmt.Errorf("kernel: 查询进程组状态失败: %w", err)
+		}
+		if !alive {
+			break
+		}
 		if ctx.Err() != nil || !time.Now().Before(deadline) {
-			// 调用方不再等待，或宽限期已到：硬杀整组。
-			killGroup(p.cmd.Process)
+			// 调用方不再等待，或宽限期已到：硬杀整组
+			if err := p.killGroup(); err != nil {
+				return fmt.Errorf("kernel: 终止进程组失败: %w", err)
+			}
 			break
 		}
 		select {
@@ -637,21 +751,55 @@ func (p *Process) Stop(ctx context.Context, grace time.Duration) error {
 		}
 	}
 
-	// SIGKILL 之后进程组可能还需要一点时间被内核回收。
+	// SIGKILL 之后进程组可能还需要一点时间被内核回收
 	killDeadline := time.Now().Add(2 * time.Second)
-	for groupAlive(pid) {
+	for {
+		alive, err := p.groupAlive()
+		if err != nil {
+			return fmt.Errorf("kernel: SIGKILL 后查询进程组失败: %w", err)
+		}
+		if !alive {
+			break
+		}
 		if !time.Now().Before(killDeadline) {
+			// 超时仍有活动进程：不清理句柄，保留资源所有权
 			return fmt.Errorf("kernel: 进程组 %d 在 SIGKILL 后仍有存活成员", pid)
 		}
-		killGroup(p.cmd.Process)
+		if err := p.killGroup(); err != nil {
+			return fmt.Errorf("kernel: 重复终止进程组失败: %w", err)
+		}
 		time.Sleep(20 * time.Millisecond)
 	}
 
-	// 主进程的 Wait 必须收掉，否则留下僵尸。
+	// Windows: 等待 Job 中所有进程退出（轮询 ActiveProcesses）
+	if err := p.waitJobExit(2 * time.Second); err != nil {
+		// Job 未能在期限内清理：不清理句柄，保留资源所有权
+		return fmt.Errorf("kernel: 等待 Job 清理失败: %w", err)
+	}
+
+	// 主进程的 Wait 必须收掉，否则留下僵尸
 	select {
 	case <-p.done:
-		return nil
 	case <-time.After(2 * time.Second):
+		// 主进程未回收：不清理句柄，保留资源所有权
 		return errors.New("kernel: 内核主进程未能在 SIGKILL 后回收")
 	}
+
+	// 确认 Job 已清空且主进程已回收，安全释放内核句柄。
+	var cleanupErr error
+	// 关闭 Job 句柄
+	if p.jobHandle != 0 {
+		if err := p.closeJobHandle(); err != nil {
+			cleanupErr = errors.Join(cleanupErr, fmt.Errorf("kernel: 关闭 Job 句柄失败: %w", err))
+		}
+	}
+
+	// 关闭 Windows 创建时进程句柄。
+	if p.jobHandle == 0 && p.process != nil {
+		if err := p.process.Close(); err != nil {
+			cleanupErr = errors.Join(cleanupErr, fmt.Errorf("kernel: 关闭进程句柄失败: %w", err))
+		}
+	}
+
+	return cleanupErr
 }
