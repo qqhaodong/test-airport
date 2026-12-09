@@ -22,7 +22,7 @@ import { engineBinaryName } from '../../../scripts/lib/target.mjs'
 import { applyMacDockIcon, resolveAppIconPaths } from './app-icon'
 import { buildContextMenuTemplate } from './context-menu'
 import { MINIMUM_WINDOW_SIZE, resolveInitialWindowSize } from './window-size'
-import { createBeforeQuitHandler } from './quit-flow'
+import { createBeforeQuitHandler, registerBeforeQuitListener } from './quit-flow'
 
 const devServerUrl = process.env.VITE_DEV_SERVER_URL
 const smokeMode = process.env.IPCHECK_SMOKE === '1'
@@ -684,10 +684,7 @@ if (!hasSingleInstanceLock) {
     },
   })
 
-  app.on('before-quit', (event) => {
-    event.preventDefault()
-    void attemptQuit()
-  })
+  registerBeforeQuitListener(app, attemptQuit)
 
   void bootstrap().catch((error: unknown) => {
     console.error('bootstrap failed', error)

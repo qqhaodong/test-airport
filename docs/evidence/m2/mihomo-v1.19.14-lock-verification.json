@@ -1,0 +1,48 @@
+{
+  "milestone": "M2",
+  "purpose": "Task 1 生产内核版本锁：用官方归档实测压缩资产摘要与解压产物摘要，并走完整生产安装/校验链路",
+  "verifiedAt": "2026-12-04T10:31:57Z",
+  "version": "1.19.14",
+  "trustRoot": "GitHub release 资产页展示的 sha256 平台 digest（GitHub 在资产上传时计算）；压缩摘要已由下载件复算逐字核对",
+  "productNote": "BinarySHA256 是官方压缩资产经确定性 gzip 解压后的产物摘要，任何人都可用同一归档复算；它不是发布方单独发布的校验文件",
+  "assets": [
+    {
+      "name": "mihomo-windows-amd64-v1.19.14.zip",
+      "archiveBytes": 12020648,
+      "archiveSha256": "f90193f8cd47c11ba23c3d4d09f79e287575a8df1c48bf380623c480b1d8c567",
+      "productBytes": 32796160,
+      "productSha256": "a89a46f37d844e479bbb9f9ac332564b8bdd4a080e980b6f6b6660f83e6291b9",
+      "officialPageDigest": "f90193f8cd47c11ba23c3d4d09f79e287575a8df1c48bf380623c480b1d8c567"
+    },
+    {
+      "name": "mihomo-darwin-arm64-v1.19.14.gz",
+      "archiveBytes": 10880733,
+      "archiveSha256": "5cfff7d4a41edc9b7eabaf9a5e26976626bafef78e77c76034dbbca6489cfd34",
+      "productBytes": 29693234,
+      "productSha256": "90821fc0f2bd52afe6a99e080a5e84b2f9a39d9a55197dcee9de4f01e37ead8b",
+      "officialPageDigest": "5cfff7d4a41edc9b7eabaf9a5e26976626bafef78e77c76034dbbca6489cfd34",
+      "binaryVersion": "Mihomo Meta v1.19.14 darwin arm64 with go1.25.1 Wed Sep 24 09:07:04 UTC 2025\nUse tags: with_gvisor"
+    },
+    {
+      "name": "mihomo-darwin-amd64-v1.19.14.gz",
+      "archiveBytes": 11848193,
+      "archiveSha256": "c92c230c4d7371058dac8fd4e756e9d151ae209bc7d8231e4713b535c9535fce",
+      "productBytes": 32445152,
+      "productSha256": "5956dbbc334bb0f4f5a3bca090db82ba0cdc96a5f2cac5a8030efe2ef00c5f06",
+      "officialPageDigest": "c92c230c4d7371058dac8fd4e756e9d151ae209bc7d8231e4713b535c9535fce"
+    },
+    {
+      "name": "mihomo-linux-amd64-v1.19.14.gz",
+      "archiveBytes": 12401011,
+      "archiveSha256": "54219a6f20e9d4e47378be6e33a66ce52cb450f58ee572d02bde7dcfd9679944",
+      "productBytes": 33833108,
+      "productSha256": "2cb9b28933e89113b376dbd83772ad78583be908f21c95d901ede306e0f70811",
+      "officialPageDigest": "54219a6f20e9d4e47378be6e33a66ce52cb450f58ee572d02bde7dcfd9679944"
+    }
+  ],
+  "commands": [
+    "IPCHECK_MIHOMO_ARCHIVE_DIR=\u003cofficial-assets\u003e IPCHECK_KERNEL_EVIDENCE_OUT=docs/evidence/m2/mihomo-v1.19.14-lock-verification.json go test -count=1 -run TestOfficialKernelAssetsMatchProductionLock ./internal/kernel",
+    "shasum -a 256 \u003casset\u003e.gz \u0026\u0026 gzip -dc \u003casset\u003e.gz | shasum -a 256",
+    "\u003cinstalled-mihomo\u003e -v"
+  ]
+}

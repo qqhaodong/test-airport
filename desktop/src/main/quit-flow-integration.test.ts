@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { createBeforeQuitHandler } from './quit-flow'
+import { createBeforeQuitHandler, registerBeforeQuitListener } from './quit-flow'
 
 /**
  * v6-r4: quit-flow Electron integration 回归测试
@@ -12,6 +12,39 @@ import { createBeforeQuitHandler } from './quit-flow'
  */
 
 describe('quit-flow Electron integration seam', () => {
+  it('prevents the Electron quit event and delegates to the quit handler', async () => {
+    let listener: ((event: { preventDefault: () => void }) => void) | undefined
+    const app = {
+      on: vi.fn((_event: 'before-quit', callback: (event: { preventDefault: () => void }) => void) => {
+        listener = callback
+      }),
+    }
+    const stopEngine = vi.fn().mockResolvedValue(undefined)
+    const onQuit = vi.fn()
+    const beforeQuit = createBeforeQuitHandler({
+      isQuitConfirmed: () => false,
+      setQuitConfirmed: vi.fn(),
+      hasTray: () => false,
+      hasActiveOrUnknownRun: vi.fn().mockResolvedValue(false),
+      requestTrayQuit: vi.fn(),
+      stopEngine,
+      reportStopFailure: vi.fn().mockResolvedValue(false),
+      onQuit,
+    })
+    const attempt = vi.fn(beforeQuit)
+    const event = { preventDefault: vi.fn() }
+
+    registerBeforeQuitListener(app, attempt)
+    listener?.(event)
+    await attempt.mock.results[0]?.value
+
+    expect(app.on).toHaveBeenCalledWith('before-quit', expect.any(Function))
+    expect(event.preventDefault).toHaveBeenCalledTimes(1)
+    expect(attempt).toHaveBeenCalledTimes(1)
+    expect(stopEngine).toHaveBeenCalledTimes(1)
+    expect(onQuit).toHaveBeenCalledTimes(1)
+  })
+
   it('stop 失败时保留应用运行状态，不调用 onQuit', async () => {
     let quitConfirmed = false
     const stopEngine = vi.fn().mockRejectedValue(new Error('引擎退出超时'))

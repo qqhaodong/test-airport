@@ -87,6 +87,10 @@ const MAX_RESTARTS = 3
 const MAX_FIRST_START_ATTEMPTS = 3
 /** Go 孤儿清理在终止后还会等待最多 3 秒；外层还需覆盖 helper 启动与身份查询。 */
 const ORPHAN_CLEANUP_HELPER_TIMEOUT_MS = 5000
+/** Unix 向已确认的遗留引擎发送 SIGTERM 后，最多等待它退出的时间。 */
+const UNIX_ORPHAN_EXIT_WAIT_MS = 3000
+const UNIX_ORPHAN_POLL_INTERVAL_MS = 50
+const UNIX_PROCESS_QUERY_TIMEOUT_MS = 1000
 const DEFAULT_BACKOFF_MS = [1000, 2000, 4000]
 
 /**
@@ -121,6 +125,8 @@ export class EngineSupervisor extends EventEmitter {
   private recoveryActive = false
   /** launch 串行化队列：任何时刻最多一个 launch 在执行，杜绝并发 spawn。 */
   private launchQueue: Promise<void> = Promise.resolve()
+  /** 正在运行或排队的 launch 数；重试不能为同一恢复过程重复排入启动。 */
+  private launchesPending = 0
   /** supervisor 主动终止中的孩子：它们的退出是预期结果，不得驱动状态机。 */
   private readonly terminatingChildren = new Set<ChildProcess>()
   private launchGeneration = 0
@@ -185,7 +191,11 @@ export class EngineSupervisor extends EventEmitter {
    * 把它归零会让用户以为「从来没失败过」。
    */
   async retry(): Promise<void> {
-    if (this.stopInFlight || (this.stopping && !this.shutdownUnconfirmed)) return
+    if (
+      this.stopInFlight ||
+      this.launchesPending > 0 ||
+      (this.stopping && !this.shutdownUnconfirmed)
+    ) return
     if (this.shutdownUnconfirmed) {
       this.stopping = false
     }
@@ -337,6 +347,7 @@ export class EngineSupervisor extends EventEmitter {
    */
   private launch(checkOrphan = false): Promise<void> {
     if (this.stopping) return Promise.resolve()
+    this.launchesPending++
     const generation = this.launchGeneration
     const isCurrent = () => !this.stopping && this.launchGeneration === generation
     const run = this.launchQueue.then(async () => {
@@ -356,11 +367,14 @@ export class EngineSupervisor extends EventEmitter {
       if (checkOrphan) await this.cleanupOrphan()
       if (isCurrent()) await this.doLaunch()
     })
-    this.launchQueue = run.then(
+    const trackedRun = run.finally(() => {
+      this.launchesPending--
+    })
+    this.launchQueue = trackedRun.then(
       () => undefined,
       () => undefined,
     )
-    return run
+    return trackedRun
   }
 
   private async doLaunch(): Promise<void> {
@@ -667,7 +681,7 @@ export class EngineSupervisor extends EventEmitter {
    *
    * 身份验证要求（双重校验）：
    * - PID 必须来自握手文件
-   * - Unix: ps 命令行必须包含 ipcheck-engine
+   * - Unix: ps 报告的可执行文件名必须为 ipcheck-engine，且 SIGTERM 后确认旧进程退出。
    * - Windows: engine 子命令会通过同一进程句柄核对完整路径与进程创建时间，
    *   再终止该句柄指向的进程。
    *
@@ -682,28 +696,17 @@ export class EngineSupervisor extends EventEmitter {
       // 只有握手文件本身不存在才能证明「没有记录过孤儿」。不要把 helper
       // 不存在、权限错误或其他 ENOENT 也当成清理成功。
       if (error && typeof error === 'object' && 'code' in error && error.code === 'ENOENT') return
-      if (process.platform === 'win32') {
-        throw new Error('cleanupOrphan: unable to read engine handshake', { cause: error })
-      }
-      console.warn('[engine] cleanupOrphan 失败（非阻断）:', error)
-      return
+      throw new Error('cleanupOrphan: unable to read engine handshake', { cause: error })
     }
 
     let parsedHandshake: unknown
     try {
       parsedHandshake = JSON.parse(raw)
     } catch (error) {
-      if (process.platform === 'win32') {
-        throw new Error('cleanupOrphan: invalid engine handshake JSON', { cause: error })
-      }
-      console.warn('[engine] cleanupOrphan 失败（非阻断）:', error)
-      return
+      throw new Error('cleanupOrphan: invalid engine handshake JSON', { cause: error })
     }
     if (!parsedHandshake || typeof parsedHandshake !== 'object' || Array.isArray(parsedHandshake)) {
-      const error = new Error('cleanupOrphan: invalid engine handshake shape')
-      if (process.platform === 'win32') throw error
-      console.warn('[engine] cleanupOrphan 失败（非阻断）:', error)
-      return
+      throw new Error('cleanupOrphan: invalid engine handshake shape')
     }
     const info = parsedHandshake as HandshakeInfo
 
@@ -711,11 +714,9 @@ export class EngineSupervisor extends EventEmitter {
     // 自己正在看护的孩子不是「孤儿」：它的生命周期由 launch/stop 的
     // 有界终止路径负责，这里补一刀只会把一次受控重启搅成失控重启。
     if (typeof info.pid === 'number' && info.pid === this.child?.pid) return
-    if (!Number.isSafeInteger(info.pid) || info.pid! <= 0 || info.pid! > 0x7fffffff) {
-      const error = new Error(`cleanupOrphan: invalid PID ${String(info.pid)}`)
-      if (process.platform === 'win32') throw error
-      console.warn('[engine] cleanupOrphan 失败（非阻断）:', error)
-      return
+    const pid = info.pid
+    if (typeof pid !== 'number' || !Number.isSafeInteger(pid) || pid <= 0 || pid > 0x7fffffff) {
+      throw new Error(`cleanupOrphan: invalid PID ${String(pid)}`)
     }
 
     if (process.platform === 'win32') {
@@ -730,18 +731,43 @@ export class EngineSupervisor extends EventEmitter {
       return
     }
 
-    // Unix 保留现有的命令行身份检查：只向确认仍是 ipcheck-engine 的 PID 发送
-    // SIGTERM，不因握手中记录的 PID 被复用而终止无关进程。
+    // Unix 只终止可执行文件名匹配的引擎。身份查询或终止失败时阻止替代进程
+    // 启动，避免与仍存活的旧引擎争用端口。
+    if (readUnixExecutableName(pid) !== 'ipcheck-engine') return
     try {
-      const command = execFileSync('ps', ['-p', String(info.pid), '-o', 'command='], {
-        encoding: 'utf8',
-      }).trim()
-      if (command.includes('ipcheck-engine')) process.kill(info.pid!, 'SIGTERM')
+      process.kill(pid, 'SIGTERM')
     } catch (error) {
-      console.warn(`[engine] cleanupOrphan: 无法确认或终止 Unix 孤儿进程（PID ${info.pid}）`, error)
+      if ((error as NodeJS.ErrnoException).code === 'ESRCH') return
+      const detail = error instanceof Error ? error.message : String(error)
+      throw new Error(`cleanupOrphan: unable to terminate Unix engine PID ${pid}: ${detail}`, {
+        cause: error,
+      })
     }
-  }
 
+    const deadline = Date.now() + UNIX_ORPHAN_EXIT_WAIT_MS
+    while (Date.now() < deadline) {
+      await delay(UNIX_ORPHAN_POLL_INTERVAL_MS)
+      if (readUnixExecutableName(pid) !== 'ipcheck-engine') return
+    }
+    throw new Error(`cleanupOrphan: timed out waiting for Unix engine PID ${pid} to exit`)
+  }
+}
+
+function readUnixExecutableName(pid: number): string | null {
+  try {
+    return execFileSync('/bin/ps', ['-p', String(pid), '-o', 'ucomm='], {
+      encoding: 'utf8',
+      timeout: UNIX_PROCESS_QUERY_TIMEOUT_MS,
+    }).trim()
+  } catch (error) {
+    // ps reports no matching row with status 1 and both streams empty.
+    const result = error as { status?: number; stdout?: string; stderr?: string }
+    if (result.status === 1 && result.stdout === '' && result.stderr === '') return null
+    const detail = error instanceof Error ? error.message : String(error)
+    throw new Error(`cleanupOrphan: unable to verify Unix process PID ${pid}: ${detail}`, {
+      cause: error,
+    })
+  }
 }
 
 /** 退避时长的人话：整秒用「秒」，不足一秒用「毫秒」（测试注入的是毫秒级）。 */

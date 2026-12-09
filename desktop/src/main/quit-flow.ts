@@ -9,6 +9,23 @@ export interface BeforeQuitDependencies {
   onQuit: () => void
 }
 
+export interface BeforeQuitApp {
+  on: (
+    event: 'before-quit',
+    listener: (event: { preventDefault: () => void }) => void,
+  ) => unknown
+}
+
+export function registerBeforeQuitListener(
+  app: BeforeQuitApp,
+  attemptQuit: () => Promise<void>,
+): void {
+  app.on('before-quit', (event) => {
+    event.preventDefault()
+    void attemptQuit()
+  })
+}
+
 export function createBeforeQuitHandler(dependencies: BeforeQuitDependencies): () => Promise<void> {
   let inFlight = false
   let completed = false
