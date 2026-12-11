@@ -230,6 +230,7 @@ func New(opts Options) (*Server, error) {
 				r.Get("/", s.handleListSubscriptions)
 				r.Post("/", s.handleCreateSubscription)
 				r.Get("/{id}", s.handleGetSubscription)
+				r.Get("/{id}/source-url", s.handleGetSubscriptionSourceURL)
 				r.Patch("/{id}", s.handleUpdateSubscription)
 				r.Delete("/{id}", s.handleDeleteSubscription)
 				r.Post("/{id}/refresh", s.handleRefreshSubscription)

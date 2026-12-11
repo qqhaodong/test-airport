@@ -237,7 +237,7 @@ export type SubscriptionNetworkMode = 'system' | 'direct'
 /** 阶段 A：请求 UA 口径（设计 §6）。custom 需配合 customUA。 */
 export type SubscriptionRequestProfile = 'clash' | 'generic' | 'custom'
 
-/** 订阅的对外表示。`url` 已脱敏（token/key 等查询参数被替换为 ***）。 */
+/** 订阅的对外表示。`url` 是脱敏展示地址：路径、用户信息与查询参数值均不回显。 */
 export interface Subscription {
   id: string
   name: string
@@ -429,6 +429,11 @@ export interface RefreshSubscriptionResponse extends ImportSourceAccounting {
 export interface SubscriptionListResponse {
   items: Subscription[]
   total: number
+}
+
+/** GET /api/v1/subscriptions/{id}/source-url：仅显式复制时返回库里的原始地址。 */
+export interface SubscriptionSourceUrlResponse {
+  url: string
 }
 
 export interface ProxyNodeListResponse {

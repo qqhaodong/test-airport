@@ -13,12 +13,21 @@ import { describeCron } from './schedule-panel'
 import { NetworkRequestProfileFields } from './import-subscription-dialog'
 
 /**
- * 检测脱敏占位符：URL 中任何参数值在 URL 解码后是否恰好为 ***。
+ * 检测脱敏占位符：路径被整体替换为 /***，或任意参数值在 URL 解码后恰好为 ***。
  * 不检测子串（如 prefix***suffix 是合法令牌）、不检测 Base64 形式（如 Kioq）。
  */
 function isSanitizedPlaceholder(url: string): boolean {
   try {
     const urlObj = new URL(url)
+    let path = urlObj.pathname
+    try {
+      path = decodeURIComponent(path)
+    } catch {
+      // 路径不是合法百分号编码时按原样比较；后端仍会做最终校验。
+    }
+    if (path === '/***') {
+      return true
+    }
     for (const [, value] of urlObj.searchParams) {
       if (value === '***') {
         return true

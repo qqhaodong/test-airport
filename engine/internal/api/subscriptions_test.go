@@ -540,8 +540,12 @@ func TestSanitizeURLRedactsWithLiteralStars(t *testing.T) {
 	if !strings.Contains(got, "token=***") || !strings.Contains(got, "key=***") {
 		t.Fatalf("敏感字段应替换为 ***: %s", got)
 	}
-	if !strings.Contains(got, "region=hk") {
-		t.Fatalf("非敏感字段不应被改动: %s", got)
+	// 展示口径：路径与所有查询参数值都可能承载凭据，统一脱敏为 ***。
+	if !strings.Contains(got, "region=***") {
+		t.Fatalf("所有查询参数值都应替换为 ***: %s", got)
+	}
+	if !strings.Contains(got, "/***") || strings.Contains(got, "/sub") {
+		t.Fatalf("路径应整体替换为 /***: %s", got)
 	}
 	if strings.Contains(got, "#") {
 		t.Fatalf("片段应被丢弃: %s", got)
@@ -601,5 +605,136 @@ func TestSubscriptionResponsesAreSanitizedButRefreshKeepsToken(t *testing.T) {
 	}
 	if refreshPayload.Imported != 0 || refreshPayload.Duplicated != 2 {
 		t.Fatalf("刷新应去重为 0/2，实际 %+v", refreshPayload)
+	}
+}
+
+func TestSubscriptionSourceURLAndSanitizedResponses(t *testing.T) {
+	fixture := newFixtureServer(t)
+	server := newStoreServer(t, nil)
+
+	rawURL := fixture.URL + "/ok?session=private-session&token=private-token&region=hk#frag"
+	createBody, _ := json.Marshal(map[string]string{"kind": "url", "name": "敏感订阅", "url": rawURL})
+	created := doJSON(server, http.MethodPost, "/api/v1/subscriptions", testToken, string(createBody))
+	if created.Code != http.StatusCreated {
+		t.Fatalf("导入应成功，实际 %d：%s", created.Code, created.Body.String())
+	}
+	var createdPayload struct {
+		Subscription struct {
+			ID  string `json:"id"`
+			URL string `json:"url"`
+		} `json:"subscription"`
+	}
+	if err := json.Unmarshal(created.Body.Bytes(), &createdPayload); err != nil {
+		t.Fatalf("解析导入响应失败: %v", err)
+	}
+	id := createdPayload.Subscription.ID
+	if id == "" {
+		t.Fatal("导入响应缺少订阅 id")
+	}
+
+	sensitive := []string{"private-session", "private-token", "frag"}
+	assertSanitized := func(recorder *httptest.ResponseRecorder, label string) {
+		t.Helper()
+		for _, secret := range sensitive {
+			if strings.Contains(recorder.Body.String(), secret) {
+				t.Fatalf("%s 泄漏敏感片段 %q：%s", label, secret, recorder.Body.String())
+			}
+		}
+		if !strings.Contains(recorder.Body.String(), "/***") {
+			t.Fatalf("%s 应把路径脱敏为 /***：%s", label, recorder.Body.String())
+		}
+		if !strings.Contains(recorder.Body.String(), "region=***") {
+			t.Fatalf("%s 应把所有查询参数值脱敏为 ***：%s", label, recorder.Body.String())
+		}
+	}
+
+	assertSanitized(created, "导入响应")
+	list := doJSON(server, http.MethodGet, "/api/v1/subscriptions", testToken, "")
+	assertSanitized(list, "订阅列表")
+	detail := doJSON(server, http.MethodGet, "/api/v1/subscriptions/"+id, testToken, "")
+	assertSanitized(detail, "订阅详情")
+
+	patchBody, _ := json.Marshal(map[string]string{"name": "改名后"})
+	edited := doJSON(server, http.MethodPatch, "/api/v1/subscriptions/"+id, testToken, string(patchBody))
+	if edited.Code != http.StatusOK {
+		t.Fatalf("编辑订阅应成功，实际 %d：%s", edited.Code, edited.Body.String())
+	}
+	assertSanitized(edited, "编辑响应")
+
+	// 显式复制是唯一明文出口：返回库里的原始地址，供「复制订阅地址」使用。
+	source := doJSON(server, http.MethodGet, "/api/v1/subscriptions/"+id+"/source-url", testToken, "")
+	if source.Code != http.StatusOK {
+		t.Fatalf("source-url 应成功，实际 %d：%s", source.Code, source.Body.String())
+	}
+	var sourcePayload struct {
+		URL string `json:"url"`
+	}
+	if err := json.Unmarshal(source.Body.Bytes(), &sourcePayload); err != nil {
+		t.Fatalf("解析 source-url 响应失败: %v", err)
+	}
+	if sourcePayload.URL != rawURL {
+		t.Fatalf("source-url 应返回原始地址，实际 %q 期望 %q", sourcePayload.URL, rawURL)
+	}
+
+	// 粘贴/文件导入没有可复制的订阅地址。
+	pasteBody, _ := json.Marshal(map[string]string{"kind": "paste", "name": "粘贴订阅", "content": fixtureSubscription()})
+	pasteCreated := doJSON(server, http.MethodPost, "/api/v1/subscriptions", testToken, string(pasteBody))
+	if pasteCreated.Code != http.StatusCreated {
+		t.Fatalf("粘贴导入应成功，实际 %d：%s", pasteCreated.Code, pasteCreated.Body.String())
+	}
+	var pastePayload struct {
+		Subscription struct {
+			ID string `json:"id"`
+		} `json:"subscription"`
+	}
+	if err := json.Unmarshal(pasteCreated.Body.Bytes(), &pastePayload); err != nil {
+		t.Fatalf("解析粘贴导入响应失败: %v", err)
+	}
+	pasteSource := doJSON(server, http.MethodGet, "/api/v1/subscriptions/"+pastePayload.Subscription.ID+"/source-url", testToken, "")
+	if pasteSource.Code != http.StatusBadRequest || !strings.Contains(pasteSource.Body.String(), "NO_SOURCE_URL") {
+		t.Fatalf("粘贴订阅的 source-url 应 400/NO_SOURCE_URL，实际 %d：%s", pasteSource.Code, pasteSource.Body.String())
+	}
+
+	// 旧脏数据可能带 userinfo；常规响应仍必须脱敏，source-url 才能取回原文。
+	dirty, err := server.store.CreateSubscription(context.Background(), store.Subscription{
+		Kind:    "url",
+		URL:     "https://dirty-user:dirty-pass@example.com/dirty-path?token=dirty-token&x=dirty-query#dirty-frag",
+		Enabled: true,
+	})
+	if err != nil {
+		t.Fatalf("写入脏订阅失败: %v", err)
+	}
+	dirtySecrets := []string{"dirty-user", "dirty-pass", "dirty-path", "dirty-token", "dirty-query", "dirty-frag"}
+	assertNoDirty := func(recorder *httptest.ResponseRecorder, label string) {
+		t.Helper()
+		for _, secret := range dirtySecrets {
+			if strings.Contains(recorder.Body.String(), secret) {
+				t.Fatalf("%s 泄漏脏数据 %q：%s", label, secret, recorder.Body.String())
+			}
+		}
+	}
+	dirtyList := doJSON(server, http.MethodGet, "/api/v1/subscriptions", testToken, "")
+	assertNoDirty(dirtyList, "含脏数据的订阅列表")
+	dirtyDetail := doJSON(server, http.MethodGet, "/api/v1/subscriptions/"+dirty.ID, testToken, "")
+	assertNoDirty(dirtyDetail, "含脏数据的订阅详情")
+	dirtySource := doJSON(server, http.MethodGet, "/api/v1/subscriptions/"+dirty.ID+"/source-url", testToken, "")
+	if dirtySource.Code != http.StatusOK {
+		t.Fatalf("脏订阅 source-url 应成功，实际 %d：%s", dirtySource.Code, dirtySource.Body.String())
+	}
+	var dirtySourcePayload struct {
+		URL string `json:"url"`
+	}
+	if err := json.Unmarshal(dirtySource.Body.Bytes(), &dirtySourcePayload); err != nil {
+		t.Fatalf("解析脏订阅 source-url 失败: %v", err)
+	}
+	if dirtySourcePayload.URL != "https://dirty-user:dirty-pass@example.com/dirty-path?token=dirty-token&x=dirty-query#dirty-frag" {
+		t.Fatalf("脏订阅 source-url 应返回库中原文，实际 %q", dirtySourcePayload.URL)
+	}
+
+	// 只读降级不挡读取：复制入口仍可用。
+	server.SetReadonly("kernel_invalid", "内核校验未通过")
+	readonlySource := doJSON(server, http.MethodGet, "/api/v1/subscriptions/"+id+"/source-url", testToken, "")
+	if readonlySource.Code != http.StatusOK {
+		t.Fatalf("只读态 source-url 仍应可读，实际 %d：%s", readonlySource.Code, readonlySource.Body.String())
 	}
 }

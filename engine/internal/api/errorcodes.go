@@ -76,6 +76,9 @@ var prdErrorByCode = map[string]prdError{
 	"SUB_CONTENT_UNSUPPORTED": {
 		"", "订阅源返回了登录页或 HTML 页面：换一个有效的订阅地址",
 	},
+	"NO_SOURCE_URL": {
+		"", "该订阅来自粘贴或文件导入，没有可复制的订阅地址",
+	},
 	"TOKEN_GENERATION_FAILED": {
 		"backend_error", "生成新令牌失败（系统随机源不可用），原令牌仍然有效：请重试或重启应用",
 	},

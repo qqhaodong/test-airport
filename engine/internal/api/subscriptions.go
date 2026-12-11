@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"sort"
 	"strings"
 
 	"github.com/go-chi/chi/v5"
@@ -135,6 +136,26 @@ func (s *Server) handleGetSubscription(w http.ResponseWriter, r *http.Request) {
 	s.writeJSON(w, http.StatusOK, s.subscriptionViewFor(r.Context(), item))
 }
 
+// handleGetSubscriptionSourceURL 只在用户显式复制时返回库里的原始订阅地址。
+// 列表/详情/创建/刷新/编辑响应一律脱敏；这里是唯一的明文出口，仍要求鉴权且只读可用。
+func (s *Server) handleGetSubscriptionSourceURL(w http.ResponseWriter, r *http.Request) {
+	id := chi.URLParam(r, "id")
+	item, err := s.store.GetSubscription(r.Context(), id)
+	if errors.Is(err, store.ErrNotFound) {
+		s.writeError(w, http.StatusNotFound, "NOT_FOUND", "订阅不存在", nil)
+		return
+	}
+	if err != nil {
+		s.writeError(w, http.StatusInternalServerError, "STORE_ERROR", "读取订阅失败", nil)
+		return
+	}
+	if item.Kind != "url" || strings.TrimSpace(item.URL) == "" {
+		s.writeError(w, http.StatusBadRequest, "NO_SOURCE_URL", "该订阅来自粘贴或文件，没有可复制的订阅地址", nil)
+		return
+	}
+	s.writeJSON(w, http.StatusOK, map[string]string{"url": item.URL})
+}
+
 func (s *Server) handleCreateSubscription(w http.ResponseWriter, r *http.Request) {
 	var req importRequest
 	// 不能用通用 decodeJSON：它的 1 MiB 截断会把 1–4 MiB 的文件/粘贴内容截成半截 JSON，
@@ -249,14 +270,14 @@ func (s *Server) handleCreateSubscription(w http.ResponseWriter, r *http.Request
 			store.Subscription{Name: name, Kind: kind, URL: displayURL, Enabled: true}, records, string(profilePayload),
 			func(updated store.Subscription, nodeList []store.Node) ([]byte, error) {
 				// 路径、任意查询参数和用户信息都可能包含凭据，不复制进重放记录。
-				updated.URL = redactImportSnapshotURL(updated.URL)
+				updated.URL = sanitizeDisplayURL(updated.URL)
 				return json.Marshal(importResponse{
 					Subscription: updated, Imported: accounting.Imported,
 					Duplicated: accounting.Duplicated, SourceCount: accounting.SourceCount, Skipped: accounting.Skipped,
 					ParsedDuplicates: accounting.ParsedDuplicates, StoredDuplicates: accounting.StoredDuplicates,
 					Issues: issues, Nodes: nodeList, ParsedKinds: accounting.ParsedKinds, SourceKinds: accounting.SourceKinds,
 					AccountingDegraded: accounting.ComparisonDegraded,
-					Source:             map[string]string{"kind": kind, "url": redactImportSnapshotURL(displayURL)}, Diagnostics: diagnostics,
+					Source:             map[string]string{"kind": kind, "url": sanitizeDisplayURL(displayURL)}, Diagnostics: diagnostics,
 				})
 			})
 		if errors.Is(err, store.ErrImportRequestConflict) {
@@ -322,28 +343,6 @@ func (s *Server) handleCreateSubscription(w http.ResponseWriter, r *http.Request
 		Source:             map[string]string{"kind": kind, "url": sanitizeDisplayURL(displayURL)},
 		Diagnostics:        diagnostics,
 	})
-}
-
-func redactImportSnapshotURL(raw string) string {
-	if raw == "" {
-		return ""
-	}
-	parsed, err := url.Parse(raw)
-	if err != nil || parsed.Host == "" {
-		return ""
-	}
-	hasDetails := parsed.User != nil || (parsed.Path != "" && parsed.Path != "/") || parsed.RawQuery != "" || parsed.Fragment != ""
-	parsed.User = nil
-	parsed.RawQuery = ""
-	parsed.ForceQuery = false
-	parsed.Fragment = ""
-	parsed.RawPath = ""
-	if hasDetails {
-		parsed.Path = "/***"
-	} else {
-		parsed.Path = ""
-	}
-	return parsed.String()
 }
 
 func (s *Server) handleUpdateSubscription(w http.ResponseWriter, r *http.Request) {
@@ -930,6 +929,11 @@ func (s *Server) validateImportURL(raw string) (*url.URL, error) {
 	if parsed.User != nil {
 		return nil, errors.New("订阅地址不能包含内嵌凭据")
 	}
+	// 列表/详情返回的是脱敏展示地址；把它原样提交回创建/导入/刷新会把占位符
+	// 落库并变成不可用订阅。与更新路径同口径拒绝，而不是静默接受。
+	if store.IsSanitizedPlaceholder(trimmed) {
+		return nil, errors.New("订阅地址不能是脱敏占位符，请提供完整的真实地址")
+	}
 	// Task 9：明确白名单之外，禁止回环/私网目标（SSRF 门）。IP 字面量与
 	// localhost 在导入时就能判定；其他主机名交给下载器拨号层守卫
 	// （subscription.Downloader.guardedDial / preflightTarget）在解析后逐跳校验，
@@ -979,29 +983,39 @@ func isForbiddenSubscriptionIP(ip net.IP) bool {
 // redactedQueryValue 是查询串里敏感字段的展示占位。
 const redactedQueryValue = "***"
 
-// sanitizeURL 去掉查询串中的敏感字段后用于展示与持久化。
+// sanitizeURL 生成可对外展示的地址：路径、用户信息、片段与全部查询参数值
+// 都可能承载订阅凭据，因此只保留协议、主机与端口；查询串保留参数名但值统一为 ***。
 //
-// 注意：url.Values.Encode 会把 `*` 转义成 `%2A`，直接落盘会变成 token=%2A%2A%2A。
-// 展示层要的是字面 `***`，所以编码后再把占位值的转义形式还原。
+// 注意：url.Values.Encode 会把 `*` 转义成 `%2A`，展示层要的是字面 `***`，
+// 所以这里手工拼 RawQuery，避免占位值被二次转义。
 func sanitizeURL(parsed *url.URL) string {
 	clone := *parsed
-	query := clone.Query()
-	redacted := false
-	for _, key := range []string{"token", "key", "access_token", "auth", "password"} {
-		if query.Has(key) {
-			query.Set(key, redactedQueryValue)
-			redacted = true
-		}
-	}
-	clone.RawQuery = query.Encode()
-	if redacted {
-		clone.RawQuery = strings.ReplaceAll(
-			clone.RawQuery,
-			url.QueryEscape(redactedQueryValue),
-			redactedQueryValue,
-		)
-	}
+	clone.User = nil
 	clone.Fragment = ""
+	clone.RawFragment = ""
+	clone.ForceQuery = false
+	clone.RawPath = ""
+	if clone.Path != "" && clone.Path != "/" {
+		clone.Path = "/***"
+		// url.URL.String 会把路径里的 * 转义成 %2A；RawPath 提供字面量形式，
+		// 保证对外展示与前端占位符判断看到的都是 /***。
+		clone.RawPath = "/***"
+	}
+	query := clone.Query()
+	if len(query) > 0 {
+		keys := make([]string, 0, len(query))
+		for key := range query {
+			keys = append(keys, key)
+		}
+		sort.Strings(keys)
+		masked := make([]string, 0, len(keys))
+		for _, key := range keys {
+			masked = append(masked, url.QueryEscape(key)+"="+redactedQueryValue)
+		}
+		clone.RawQuery = strings.Join(masked, "&")
+	} else if clone.RawQuery != "" {
+		clone.RawQuery = "redacted=" + redactedQueryValue
+	}
 	return clone.String()
 }
 
@@ -1018,7 +1032,8 @@ func sanitizeDisplayURL(raw string) string {
 	}
 	parsed, err := url.Parse(raw)
 	if err != nil {
-		return raw
+		// 无法解析的旧数据也不原样外发：宁可隐藏地址，也不泄漏其中可能的凭据。
+		return ""
 	}
 	return sanitizeURL(parsed)
 }

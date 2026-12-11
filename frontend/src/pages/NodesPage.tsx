@@ -1101,6 +1101,7 @@ export function NodesPage() {
           exitIp={latestFor(contextNode.id)?.exitIp?.ip ?? ''}
           nodeName={contextNode.name}
           subscriptionUrl={contextSubscription?.url ?? ''}
+          subscriptionId={contextSubscription?.id}
           checksReady={checksReady}
           recheckUnavailable={describeNodeCheckStatus(contextNode)}
           onDetail={() => openDetail(contextNode.id, contextMenuRow)}

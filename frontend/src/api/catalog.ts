@@ -8,6 +8,7 @@ import type {
   RefreshSubscriptionResponse,
   Subscription,
   SubscriptionListResponse,
+  SubscriptionSourceUrlResponse,
   UpdateSubscriptionRequest,
 } from '@ipcheck/contracts'
 import { apiRequest } from './client'
@@ -76,6 +77,14 @@ export function updateSubscription(
     body: JSON.stringify(patch),
     signal,
   })
+}
+
+/** 仅在用户显式复制订阅地址时取回库里的原始地址；常规响应一律脱敏。 */
+export function getSubscriptionSourceUrl(
+  id: string,
+  signal?: AbortSignal,
+): Promise<SubscriptionSourceUrlResponse> {
+  return apiRequest<SubscriptionSourceUrlResponse>(`/api/v1/subscriptions/${encodeURIComponent(id)}/source-url`, { signal })
 }
 
 export function deleteSubscription(id: string, signal?: AbortSignal): Promise<void> {

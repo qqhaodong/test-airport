@@ -27,13 +27,17 @@ import (
 // ErrNotFound 表示目标记录不存在。
 var ErrNotFound = errors.New("store: not found")
 
-// isSanitizedPlaceholder 检测 URL 中任何查询参数值在 URL 解码后是否恰好为 ***。
-// 不检测子串（如 prefix***suffix 是合法令牌）、不检测 Base64 形式（如 Kioq）。
-func isSanitizedPlaceholder(urlStr string) bool {
+// IsSanitizedPlaceholder 检测展示脱敏地址：路径段 /***、或任意查询参数值在
+// URL 解码后恰好为 ***。不检测子串（如 prefix***suffix 是合法令牌）、不检测
+// Base64 形式（如 Kioq）。导出供导入校验复用，避免新建/导入/重放漏掉占位符。
+func IsSanitizedPlaceholder(urlStr string) bool {
 	u, err := url.Parse(urlStr)
 	if err != nil {
 		// 解析失败当作合法 URL，由后端其他校验处理
 		return false
+	}
+	if u.Path == "/***" {
+		return true
 	}
 	for _, values := range u.Query() {
 		for _, value := range values {
@@ -749,7 +753,7 @@ func (s *Store) UpdateSubscriptionFull(ctx context.Context, id string, name *str
 		// 问题 01 防御：拒绝脱敏占位符地址，防止把响应中的 token=*** 写回数据库。
 		// 检测规则：URL 解码后，任何查询参数值是否恰好为 ***
 		// 允许：prefix***suffix、Kioq、%2B 等合法令牌
-		if isSanitizedPlaceholder(trimmed) {
+		if IsSanitizedPlaceholder(trimmed) {
 			return Subscription{}, fmt.Errorf("store: 订阅地址不能包含脱敏占位符，请提供完整的真实地址")
 		}
 		current.URL = trimmed
@@ -1375,7 +1379,7 @@ func (s *Store) UpdateSubscriptionWithSettings(
 		// 问题 01 防御：拒绝脱敏占位符地址
 		// 检测规则：URL 解码后，任何查询参数值是否恰好为 ***
 		// 允许：prefix***suffix、Kioq、%2B 等合法令牌
-		if isSanitizedPlaceholder(trimmed) {
+		if IsSanitizedPlaceholder(trimmed) {
 			return rollback(fmt.Errorf("store: 订阅地址不能包含脱敏占位符，请提供完整的真实地址"))
 		}
 		current.URL = trimmed

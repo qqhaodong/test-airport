@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react'
 import { cx } from '@ipcheck/ui'
 import { CHECKS_UNAVAILABLE_HINT } from './checks-gate'
+import { getSubscriptionSourceUrl } from '../api/catalog'
 import { clampMenuPosition, getMenuItems, handleMenuKeyboard } from '../lib/menu-keyboard'
 import { moveFocusRelative } from '../lib/focus-navigation'
 
@@ -18,6 +19,8 @@ export interface NodeContextMenuProps {
   y: number
   exitIp: string
   nodeName: string
+  /** 订阅 id：复制订阅地址时按需取回库里的原始地址，避免复制脱敏展示值。 */
+  subscriptionId?: string
   subscriptionUrl: string
   /** 引擎 checks 能力：false 时「重新检查此节点」与节点页其它检查入口一致地禁用。 */
   checksReady: boolean
@@ -54,7 +57,7 @@ async function copyText(text: string): Promise<boolean> {
 }
 
 export function NodeContextMenu(props: NodeContextMenuProps) {
-  const { x, y, exitIp, nodeName, subscriptionUrl, checksReady, recheckUnavailable, triggerElement, onDetail, onRecheck, onCopied, onClose } =
+  const { x, y, exitIp, nodeName, subscriptionId, subscriptionUrl, checksReady, recheckUnavailable, triggerElement, onDetail, onRecheck, onCopied, onClose } =
     props
   const menuRef = useRef<HTMLDivElement>(null)
 
@@ -146,6 +149,24 @@ export function NodeContextMenu(props: NodeContextMenuProps) {
     onCopied(ok ? `已复制${label}` : `复制${label}失败：剪贴板不可用`)
   }
 
+  const copySubscriptionUrl = async () => {
+    if (!subscriptionId) {
+      onCopied('该订阅来自粘贴或文件，没有地址')
+      return
+    }
+    try {
+      const { url } = await getSubscriptionSourceUrl(subscriptionId)
+      if (!url) {
+        onCopied('该订阅没有可复制的地址')
+        return
+      }
+      const ok = await copyText(url)
+      onCopied(ok ? '已复制订阅地址' : '复制订阅地址失败：剪贴板不可用')
+    } catch {
+      onCopied('订阅地址读取失败，请稍后重试')
+    }
+  }
+
   const items: Array<MenuItem | { key: string; divider: true }> = [
     { key: 'detail', label: '查看详情', run: onDetail },
     {
@@ -175,7 +196,7 @@ export function NodeContextMenu(props: NodeContextMenuProps) {
       label: '复制订阅地址',
       disabled: !subscriptionUrl,
       disabledTitle: '该订阅来自粘贴或文件，没有地址',
-      run: () => void copy('订阅地址', subscriptionUrl),
+      run: () => void copySubscriptionUrl(),
     },
   ]
 

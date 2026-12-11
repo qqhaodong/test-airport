@@ -215,7 +215,7 @@ describe('节点总账接真实数据', () => {
     expect(screen.getByTitle('还没有检查记录')).toBeTruthy()
     // 订阅分组头只留名称、节点数与更新时间，不再展示订阅地址（也就没有 token 外露的可能）
     expect(screen.getByRole('button', { name: /订阅分组 示例订阅/ })).toBeTruthy()
-    expect(screen.queryByText('https://example.com/sub?token=***')).toBeNull()
+    expect(screen.queryByText('https://example.com/***?token=***')).toBeNull()
     expect(document.body.textContent).not.toContain(SECRET)
   })
 
@@ -452,6 +452,30 @@ describe('节点总账接真实数据', () => {
     // Esc 关闭
     fireEvent.contextMenu(row)
     fireEvent.keyDown(window, { key: 'Escape' })
+    expect(screen.queryByTestId('node-context-menu')).toBeNull()
+  })
+
+  it('复制订阅地址经 source-url 取回原始地址，不复制脱敏展示值', async () => {
+    const writeText = vi.fn(async () => undefined)
+    Object.assign(navigator, { clipboard: { writeText } })
+    const rawSubscriptionURL = 'https://example.com/private?token=real-secret-token&region=hk'
+    renderNodes([
+      ...listRoutes(NODES),
+      {
+        method: 'GET',
+        path: /^\/api\/v1\/subscriptions\/[^/]+\/source-url$/,
+        respond: () => json({ url: rawSubscriptionURL }),
+      },
+    ])
+
+    await screen.findByText('香港-01')
+    const row = screen.getByText('香港-01').closest('[role="row"]') as HTMLElement
+    fireEvent.contextMenu(row)
+    fireEvent.click(await screen.findByRole('menuitem', { name: '复制订阅地址' }))
+
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith(rawSubscriptionURL))
+    expect(await screen.findByTestId('node-toast')).toBeTruthy()
+    expect(screen.getByTestId('node-toast').textContent).toBe('已复制订阅地址')
     expect(screen.queryByTestId('node-context-menu')).toBeNull()
   })
 

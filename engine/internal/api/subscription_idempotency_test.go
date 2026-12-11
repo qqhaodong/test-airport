@@ -137,8 +137,8 @@ func TestIdempotentURLImportPreservesResponseAndRequestProfile(t *testing.T) {
 	if err != nil || string(profile.NetworkMode) != "direct" || string(profile.Profile) != "custom" || profile.CustomUA != "SyntheticUA/9.9" {
 		t.Fatalf("请求配置未正确保存：%+v err=%v", profile, err)
 	}
-	if strings.Contains(first.Body.String(), "private-token") {
-		t.Fatal("响应不能泄露订阅 token")
+	if strings.Contains(first.Body.String(), "private-token") || strings.Contains(first.Body.String(), "private-session") || strings.Contains(first.Body.String(), "private-path") {
+		t.Fatal("响应不能泄露订阅路径、会话或 token")
 	}
 	var submitted importRequest
 	if err := json.Unmarshal([]byte(makeBody("url-key")), &submitted); err != nil {
