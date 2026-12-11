@@ -418,16 +418,19 @@ const SMOKE_ROUTES = [
 
 async function waitForSmokePaint(window: BrowserWindow): Promise<void> {
   window.webContents.invalidate()
-  const painted = window.webContents
-    .executeJavaScript(
-      'new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))',
-    )
-    .then(
-      () => true,
-      () => false,
-    )
-  const timedOut = new Promise<false>((resolve) => setTimeout(() => resolve(false), 250))
-  await Promise.race([painted, timedOut])
+  let timeout: NodeJS.Timeout | undefined
+  try {
+    await Promise.race([
+      window.webContents.executeJavaScript(
+        'new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))',
+      ),
+      new Promise<never>((_resolve, reject) => {
+        timeout = setTimeout(() => reject(new Error('smoke repaint timed out after 1000ms')), 1000)
+      }),
+    ])
+  } finally {
+    if (timeout) clearTimeout(timeout)
+  }
 }
 
 async function captureSmoke(window: BrowserWindow): Promise<void> {
