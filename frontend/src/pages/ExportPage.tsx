@@ -342,6 +342,8 @@ export function ExportPage() {
   // 两个下载动作共用同一道确认：关闭占位就一定要用户明确点头。
   // 之前是同步 window.confirm，只有一个字符串，说不清凭据范围、失效影响与
   // 危险动作；现在走产品内受控对话框，取消直接结算为 false、不发任何写请求。
+  // 文案必须与页面实际一致：关闭占位后实时预览与「复制」已经带出真实凭据，
+  // 不能再承诺「凭据不出现在界面里」。
   const confirmIfRealCredentials = async (action: '生成并下载' | '仅下载预览') => {
     if (draft.placeholder !== false) return true
     const count = draft.nodeIds.length
@@ -352,11 +354,12 @@ export function ExportPage() {
         <>
           <p className="app-muted">
             本次「{action}」会把当前草稿（模板「{templateLabel(draft.template)}」 · {count}{' '}
-            个节点）的真实密码 / UUID 写入导出文件；这些凭据只写进该文件，不会出现在报告、日志或界面里。
+            个节点）的真实密码 / UUID 写入导出文件。真实凭据不进入报告与日志，但并不只存在于该文件：占位已关闭，本页实时预览正在显示真实凭据，「复制」还会把含凭据的全文放进剪贴板。
           </p>
           <p className="app-muted">
             文件落在 exports 目录（文件 0600、目录 0700）。真实凭据本身不会自动失效：
-            任何拿到该文件的人都能直接使用这 {count} 个节点，请勿外发，也不要同步到公开位置。
+            任何拿到该文件、看到预览或读出剪贴板的人都能直接使用这 {count}{' '}
+            个节点，请勿外发，也不要同步到公开位置。
           </p>
           <p className="app-muted">
             <strong>确认后立即写入真实凭据。</strong>
@@ -387,7 +390,12 @@ export function ExportPage() {
     if (!preview.data) return
     try {
       await navigator.clipboard.writeText(preview.data.content)
-      setFeedback('配置全文已复制到剪贴板')
+      // 占位关闭时预览就是真实凭据全文，复制结果要如实说明剪贴板里现在是什么。
+      setFeedback(
+        preview.data.credential === 'real'
+          ? '配置全文已复制到剪贴板，其中含真实凭据，粘贴前请确认目标位置可信'
+          : '配置全文已复制到剪贴板',
+      )
     } catch {
       setFeedback('剪贴板不可用，请手动选择预览内容复制')
     }
@@ -470,7 +478,7 @@ export function ExportPage() {
                   <span>
                     {draft.placeholder !== false
                       ? '写入占位凭据（推荐；关闭后才会写真实密码）'
-                      : '当前会写入真实密码，请勿外发该文件'}
+                      : '当前预览与导出文件都含真实密码，请勿外发或外传'}
                   </span>
                 </label>
                 <span className="app-form-label">监听端口</span>
@@ -487,7 +495,8 @@ export function ExportPage() {
                 <span className="app-form-value">YAML · mihomo v1.19+</span>
               </div>
               <InlineNote>
-                真实凭据仅写入导出文件，不进入报告与日志；exports 目录请勿同步到公共位置。
+                真实凭据不进入报告与日志。默认写占位；关闭占位后，本页预览、「复制」与导出文件都会包含真实凭据，exports
+                目录请勿同步到公共位置。
               </InlineNote>
             </Card>
 
@@ -765,7 +774,8 @@ export function ExportPage() {
               </div>
             )}
             <InlineNote>
-              默认写入占位凭据；关闭占位需要二次确认。两个下载动作都由桌面端统一落盘并核验 0600 / 0700；仅下载预览不写入导出历史。
+              默认写入占位凭据；关闭占位后预览与「复制」即含真实凭据，下载前需要二次确认。两个下载动作都由桌面端统一落盘并核验
+              0600 / 0700；仅下载预览不写入导出历史。
             </InlineNote>
           </Card>
         </div>
@@ -1251,7 +1261,7 @@ function ServiceTab({
           </InlineNote>
         )}
         <InlineNote>
-          授权只绑定当前草稿与实际渲染内容：草稿或节点变化、令牌重置、服务停止或重启、引擎重启、以及 10 分钟到期都会立即失效并回落占位凭据。界面不展示真实凭据，订阅地址请勿外发。
+          授权只绑定当前草稿与实际渲染内容：草稿或节点变化、令牌重置、服务停止或重启、引擎重启、以及 10 分钟到期都会立即失效并回落占位凭据。本服务页不展示真实凭据（快速导出页在关闭占位后会显示），订阅地址请勿外发。
         </InlineNote>
       </Card>
 

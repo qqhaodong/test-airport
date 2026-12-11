@@ -1127,6 +1127,136 @@ describe('ExportPage 审查 rework2 回归', () => {
   })
 })
 
+describe('ExportPage 关闭占位后的凭据去向如实告知', () => {
+  beforeEach(() => {
+    resetHarness()
+    installBridge()
+  })
+
+  it('预览与复制已带出真实凭据时：页面说明如实，两个下载入口共用同一份确认文案，Esc 不落盘，确认后才写入', async () => {
+    const store = state()
+    const api = mockApi(routes(store), m4Meta())
+    const writeText = vi.fn<(text: string) => Promise<void>>(async () => undefined)
+    Object.assign(navigator, { clipboard: { writeText } })
+    const nativeConfirm = vi.spyOn(window, 'confirm')
+    renderRoute('/export')
+
+    // 默认占位：预览、剪贴板与复制反馈都只有占位凭据
+    const preview = await openQuickTab()
+    expect(preview.textContent).toContain('<YOUR_PASSWORD>')
+    expect(preview.textContent).not.toContain('real-pass')
+    fireEvent.click(screen.getByRole('button', { name: '复制' }))
+    await waitFor(() => expect(writeText).toHaveBeenCalledTimes(1))
+    expect(writeText.mock.calls[0]?.[0]).toContain('<YOUR_PASSWORD>')
+    expect(await screen.findByText('配置全文已复制到剪贴板')).toBeTruthy()
+    expect(screen.queryByRole('alertdialog')).toBeNull()
+
+    // 关闭占位是既有产品约定：预览立即按真实凭据重新生成，这一步不弹确认
+    fireEvent.click(screen.getByLabelText(/写入占位凭据/))
+    await waitFor(() =>
+      expect(screen.getByLabelText('配置预览内容').textContent).toContain('real-pass'),
+    )
+    expect(screen.getByText('真实凭据')).toBeTruthy()
+    expect(screen.queryByRole('alertdialog')).toBeNull()
+    expect(nativeConfirm).not.toHaveBeenCalled()
+
+    // 页面说明必须跟上实际：点名预览与复制，不再承诺「凭据不出现在界面」
+    expect(
+      screen.getByText(/关闭占位后，本页预览、「复制」与导出文件都会包含真实凭据/),
+    ).toBeTruthy()
+    expect(screen.getByText('当前预览与导出文件都含真实密码，请勿外发或外传')).toBeTruthy()
+    for (const stale of [
+      '不会出现在',
+      '只写进该文件',
+      '仅写入导出文件',
+      '关闭占位需要二次确认',
+      '界面不展示真实凭据',
+    ]) {
+      expect(document.body.textContent).not.toContain(stale)
+    }
+
+    // 复制：剪贴板拿到的是含真实凭据的全文，反馈如实说明
+    fireEvent.click(screen.getByRole('button', { name: '复制' }))
+    await waitFor(() => expect(writeText).toHaveBeenCalledTimes(2))
+    expect(writeText.mock.calls[1]?.[0]).toContain('real-pass')
+    expect(writeText.mock.calls[1]?.[0]).not.toContain('<YOUR_PASSWORD>')
+    expect(
+      await screen.findByText(/配置全文已复制到剪贴板，其中含真实凭据，粘贴前请确认目标位置可信/),
+    ).toBeTruthy()
+
+    // 两个下载入口共用同一份确认文案：如实点名预览与剪贴板，只差动作名
+    const expectTruthfulCopy = (dialog: HTMLElement, action: string) => {
+      expect(dialog.textContent).toContain(`本次「${action}」`)
+      expect(dialog.textContent).toContain('模板「精简配置」')
+      expect(dialog.textContent).toContain('1 个节点')
+      expect(dialog.textContent).toContain('真实密码 / UUID')
+      expect(dialog.textContent).toContain('本页实时预览正在显示真实凭据')
+      expect(dialog.textContent).toContain('「复制」还会把含凭据的全文放进剪贴板')
+      expect(dialog.textContent).toContain('看到预览或读出剪贴板')
+      expect(dialog.textContent).toContain('不会自动失效')
+      expect(dialog.textContent).toContain('0600')
+      expect(dialog.textContent).toContain('确认后立即写入真实凭据')
+      expect(dialog.textContent).not.toContain('不会出现在')
+      expect(dialog.textContent).not.toContain('只写进该文件')
+    }
+
+    const create = screen.getByRole('button', { name: '生成并下载' })
+    create.focus()
+    fireEvent.click(create)
+    const createDialog = await screen.findByRole('alertdialog', { name: /导出写入真实凭据/ })
+    expectTruthfulCopy(createDialog, '生成并下载')
+    const sharedCopy = createDialog.textContent ?? ''
+
+    // Esc 等价取消：不落盘，焦点归还触发按钮
+    fireEvent.keyDown(createDialog, { key: 'Escape' })
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull())
+    expect(api.count('/api/v1/exports', 'POST')).toBe(0)
+    expect(store.created).toHaveLength(0)
+    expect(document.activeElement).toBe(create)
+
+    const download = screen.getByRole('button', { name: '仅下载预览' })
+    download.focus()
+    fireEvent.click(download)
+    const downloadDialog = await screen.findByRole('alertdialog', { name: /导出写入真实凭据/ })
+    expectTruthfulCopy(downloadDialog, '仅下载预览')
+    expect(downloadDialog.textContent).toBe(sharedCopy.replace('生成并下载', '仅下载预览'))
+    fireEvent.click(within(downloadDialog).getByRole('button', { name: '取消' }))
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull())
+    expect(api.count('/api/v1/exports/save', 'POST')).toBe(0)
+    expect(api.count('/api/v1/exports', 'POST')).toBe(0)
+    expect(document.activeElement).toBe(download)
+
+    // 明确确认后才写入：请求带显式确认位，仅下载预览仍不写导出历史
+    fireEvent.click(download)
+    fireEvent.click(
+      within(await screen.findByRole('alertdialog')).getByRole('button', { name: '确认写入真实凭据' }),
+    )
+    await waitFor(() => expect(api.count('/api/v1/exports/save', 'POST')).toBe(1))
+    const saved = store.saved.at(0) as { draft: ExportDraft; confirmRealCredentials: boolean }
+    expect(saved.confirmRealCredentials).toBe(true)
+    expect(saved.draft.placeholder).toBe(false)
+    expect(saved.draft.nodeIds).toEqual([NODE_ID])
+    expect(api.count('/api/v1/exports', 'POST')).toBe(0)
+
+    // 重新打开占位：预览、剪贴板与复制反馈都回到占位口径
+    fireEvent.click(screen.getByLabelText(/当前预览与导出文件都含真实密码/))
+    await waitFor(() =>
+      expect(screen.getByLabelText('配置预览内容').textContent).not.toContain('real-pass'),
+    )
+    fireEvent.click(screen.getByRole('button', { name: '复制' }))
+    await waitFor(() => expect(writeText).toHaveBeenCalledTimes(3))
+    expect(writeText.mock.calls[2]?.[0]).not.toContain('real-pass')
+    await waitFor(() => expect(screen.getByText('配置全文已复制到剪贴板')).toBeTruthy())
+    expect(screen.queryByText(/其中含真实凭据/)).toBeNull()
+
+    // 源码级兜底：本页任何位置都不再写「凭据不出现在界面」一类与实际不符的承诺
+    const source = readFileSync(resolve(process.cwd(), 'frontend/src/pages/ExportPage.tsx'), 'utf8')
+    for (const stale of ['不会出现在', '只写进该文件', '仅写入导出文件', '界面不展示真实凭据']) {
+      expect(source).not.toContain(stale)
+    }
+  })
+})
+
 describe('ExportPage 分发真实凭据显式授权（安全门）', () => {
   beforeEach(() => {
     resetHarness()
