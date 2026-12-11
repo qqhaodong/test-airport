@@ -29,6 +29,7 @@ import {
   readFileSync,
   readdirSync,
   rmSync,
+  writeFileSync,
 } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -144,6 +145,23 @@ async function main() {
       existsSync(path.join(amd64Bundle, 'Contents', 'Resources', 'icon.png')) &&
         sha256Of(path.join(amd64Bundle, 'Contents', 'Resources', 'icon.png')) ===
           sha256Of(path.join(ROOT, 'desktop', 'assets', 'icon.png')),
+    )
+    const stubRuntime = path.join(tempRoot, 'External Electron')
+    writeFileSync(stubRuntime, '#!/bin/sh\nprintf "%s\\n" "$IPCHECK_QA_RESOURCES" "$1"\n', {
+      mode: 0o755,
+    })
+    const launch = spawnSync(path.join(amd64Bundle, 'Contents', 'MacOS', 'IPCheck'), [], {
+      encoding: 'utf8',
+      timeout: 5000,
+      env: { ...process.env, IPCHECK_QA_ELECTRON: stubRuntime },
+    })
+    const bundleResources = path.join(amd64Bundle, 'Contents', 'Resources')
+    check(
+      '集成：amd64 启动器将 bundle 资源目录与 app 传给外置 Electron',
+      launch.status === 0 &&
+        launch.stdout === `${bundleResources}\n${path.join(bundleResources, 'app')}\n` &&
+        existsSync(path.join(bundleResources, 'frontend', 'index.html')) &&
+        !existsSync(path.join(bundleResources, 'frontend', 'dist', 'index.html')),
     )
 
     // 产物内 NOTICE 真实文本断言（非硬编码）。

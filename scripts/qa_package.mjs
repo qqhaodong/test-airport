@@ -218,9 +218,9 @@ set -uo pipefail
 unset ELECTRON_RUN_AS_NODE
 CONTENTS="$(cd "$(dirname "$0")/.." && pwd)"
 BUNDLED="$CONTENTS/Frameworks/Electron.app/Contents/MacOS/Electron"
-APP_DIR="$CONTENTS/Resources/app"
-ENGINE="$CONTENTS/Resources/engine/ipcheck-engine"
-export IPCHECK_ENGINE_PATH="$ENGINE"
+export IPCHECK_QA_RESOURCES="$CONTENTS/Resources"
+APP_DIR="$IPCHECK_QA_RESOURCES/app"
+export IPCHECK_ENGINE_PATH="$IPCHECK_QA_RESOURCES/engine/ipcheck-engine"
 if [ -x "$BUNDLED" ]; then
   exec "$BUNDLED" "$APP_DIR" "$@"
 fi

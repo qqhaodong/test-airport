@@ -19,7 +19,8 @@ import { captureNativeQuitDialog } from './tray-native-evidence'
 import { IPC, isSafeExternalUrl, isTrustedRendererUrl } from '../shared/ipc-contract'
 import { engineBinaryPath } from './target'
 import { engineBinaryName } from '../../../scripts/lib/target.mjs'
-import { applyMacDockIcon, resolveAppIconPaths } from './app-icon'
+import { applyMacDockIcon } from './app-icon'
+import { resolveAppResourcePaths } from './app-resources'
 import { buildContextMenuTemplate } from './context-menu'
 import { MINIMUM_WINDOW_SIZE, resolveInitialWindowSize } from './window-size'
 import { createBeforeQuitHandler, registerBeforeQuitListener } from './quit-flow'
@@ -50,12 +51,12 @@ if (process.env.IPCHECK_USER_DATA) {
 
 app.setName('IPCheck')
 
-const appIconPaths = () =>
-  resolveAppIconPaths({
-    isPackaged: app.isPackaged,
-    appPath: app.getAppPath(),
-    resourcesPath: process.resourcesPath,
-  })
+const appResources = resolveAppResourcePaths({
+  isPackaged: app.isPackaged,
+  appPath: app.getAppPath(),
+  resourcesPath: process.resourcesPath,
+  qaResourcesPath: process.env.IPCHECK_QA_RESOURCES,
+})
 
 protocol.registerSchemesAsPrivileged([
   {
@@ -72,12 +73,6 @@ protocol.registerSchemesAsPrivileged([
 const userDataDir = () => app.getPath('userData')
 const dataDir = () => path.join(userDataDir(), 'data')
 const logsDir = () => path.join(userDataDir(), 'logs')
-
-function frontendRoot(): string {
-  return app.isPackaged
-    ? path.join(process.resourcesPath, 'frontend')
-    : path.join(app.getAppPath(), '..', 'frontend', 'dist')
-}
 
 function engineBinaryPathForApp(): string {
   if (process.env.IPCHECK_ENGINE_PATH) return path.resolve(process.env.IPCHECK_ENGINE_PATH)
@@ -140,7 +135,7 @@ async function createWindow(): Promise<BrowserWindow> {
     minHeight: MINIMUM_WINDOW_SIZE.height,
     show: false,
     title: 'IPCheck 节点体检台',
-    icon: appIconPaths().png,
+    icon: appResources.png,
     // macOS: 隐藏标题栏但保留红绿灯；Windows/Linux: 使用系统标题栏
     ...(process.platform === 'darwin'
       ? { titleBarStyle: 'hiddenInset' as const, trafficLightPosition: { x: 18, y: 19 } }
@@ -736,14 +731,14 @@ function installAppMenu(): void {
 
 async function bootstrap(): Promise<void> {
   await app.whenReady()
-  const icon = nativeImage.createFromPath(appIconPaths().png)
+  const icon = nativeImage.createFromPath(appResources.png)
   const macDock = app.dock
   const dock = macDock
     ? { setIcon: (image: NativeImage) => macDock.setIcon(image) }
     : undefined
   applyMacDockIcon(process.platform, dock, icon)
   hardenSession(session.defaultSession)
-  registerAppProtocol(frontendRoot())
+  registerAppProtocol(appResources.frontend)
   installAppMenu()
   registerIpc({
     supervisor,
