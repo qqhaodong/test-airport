@@ -238,8 +238,9 @@ async function main() {
       `status=${imported.status} imported=${imported.json?.imported} issues=${imported.json?.issues?.length}`,
     )
     check(
-      '订阅地址中的 token 被脱敏为 ***',
-      imported.json?.subscription?.url?.includes('token=***') &&
+      '订阅地址只保留来源和路径占位符',
+      imported.json?.subscription?.url === `${fixture.base}/***` &&
+        imported.json?.source?.url === `${fixture.base}/***` &&
         !imported.text.includes(SECRET),
       imported.json?.subscription?.url,
     )

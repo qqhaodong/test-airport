@@ -428,7 +428,7 @@ describe('设置七页：双队列调度与缓存管理（表30 / 表35）', () 
     fireEvent.click(within(subList).getByRole('button', { name: '编辑' }))
     const dialog = await screen.findByRole('dialog', { name: '编辑订阅' })
     // 地址以只读脱敏文本展示（替换入口单独提供）
-    expect(within(dialog).getByText('https://example.com/***?token=***')).toBeTruthy()
+    expect(within(dialog).getByText('https://example.com/***')).toBeTruthy()
     expect(within(dialog).getByLabelText('启用订阅')).toBeTruthy()
     fireEvent.change(within(dialog).getByLabelText('更新频率'), { target: { value: '0 9 * * *' } })
     fireEvent.click(within(dialog).getByRole('button', { name: '保存' }))

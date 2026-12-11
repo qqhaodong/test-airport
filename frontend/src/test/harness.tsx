@@ -116,7 +116,7 @@ export const TEST_SUBSCRIPTION: Subscription = {
   id: 'sub-1',
   name: '示例订阅',
   kind: 'url',
-  url: 'https://example.com/***?token=***',
+  url: 'https://example.com/***',
   enabled: true,
   nodeCount: 2,
   createdAt: '2026-11-05T00:00:00Z',

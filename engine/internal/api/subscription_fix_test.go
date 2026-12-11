@@ -49,7 +49,7 @@ func (s *testSource) wasRequestedWithToken(token string) bool {
 }
 
 // TestIssue01_EditDialogDoesNotWriteBackSanitizedMask 验证问题 01 的修复：
-// 编辑订阅时，不能把响应中的脱敏掩码（token=***）写回数据库。
+// 编辑订阅时，不能把响应中的脱敏地址写回数据库。
 // 前端和后端都应该拒绝包含 *** 的地址。
 func TestIssue01_EditDialogDoesNotWriteBackSanitizedMask(t *testing.T) {
 	source := newTestSource(t)
@@ -73,8 +73,8 @@ func TestIssue01_EditDialogDoesNotWriteBackSanitizedMask(t *testing.T) {
 	subID := importResult.Subscription.ID
 
 	// 2. 验证响应中的 URL 已脱敏
-	if !strings.Contains(importResult.Subscription.URL, "token=***") {
-		t.Fatalf("导入响应应该包含脱敏令牌，实际：%s", importResult.Subscription.URL)
+	if !strings.Contains(importResult.Subscription.URL, "/***") || strings.Contains(importResult.Subscription.URL, "?") {
+		t.Fatalf("导入响应应该隐藏路径和查询串，实际：%s", importResult.Subscription.URL)
 	}
 	if strings.Contains(importResult.Subscription.URL, "real-secret-token") {
 		t.Fatal("导入响应不应泄露真实令牌")
@@ -89,8 +89,8 @@ func TestIssue01_EditDialogDoesNotWriteBackSanitizedMask(t *testing.T) {
 		t.Fatalf("数据库应保留真实令牌用于刷新，实际：%s", dbSub.URL)
 	}
 
-	// 4. 尝试用带掩码的地址编辑订阅（构造脱敏后的地址）
-	sanitizedURL := strings.ReplaceAll(testURL, "real-secret-token", "***")
+	// 4. 尝试把展示地址写回。
+	sanitizedURL := importResult.Subscription.URL
 	editBody := `{
 		"name": "Updated Name",
 		"url": "` + sanitizedURL + `"

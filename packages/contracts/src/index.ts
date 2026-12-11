@@ -237,7 +237,7 @@ export type SubscriptionNetworkMode = 'system' | 'direct'
 /** 阶段 A：请求 UA 口径（设计 §6）。custom 需配合 customUA。 */
 export type SubscriptionRequestProfile = 'clash' | 'generic' | 'custom'
 
-/** 订阅的对外表示。`url` 是脱敏展示地址：路径、用户信息与查询参数值均不回显。 */
+/** 订阅的对外表示。`url` 是脱敏展示地址，以 `/***` 表示已隐藏的地址部分。 */
 export interface Subscription {
   id: string
   name: string

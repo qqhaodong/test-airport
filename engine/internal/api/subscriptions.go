@@ -11,7 +11,6 @@ import (
 	"net/http"
 	"net/url"
 	"os"
-	"sort"
 	"strings"
 
 	"github.com/go-chi/chi/v5"
@@ -183,7 +182,7 @@ func (s *Server) handleCreateSubscription(w http.ResponseWriter, r *http.Request
 		requestHash = fmt.Sprintf("%x", sha256.Sum256(requestBytes))
 		response, err := s.store.FindSubscriptionImport(r.Context(), req.ClientRequestID, requestHash)
 		if err == nil {
-			s.writeJSON(w, http.StatusCreated, json.RawMessage(response))
+			s.writeImportResponseSnapshot(w, response)
 			return
 		}
 		if errors.Is(err, store.ErrImportRequestConflict) {
@@ -288,7 +287,7 @@ func (s *Server) handleCreateSubscription(w http.ResponseWriter, r *http.Request
 			s.writeError(w, http.StatusInternalServerError, "STORE_ERROR", "保存导入结果失败，请重试", nil)
 			return
 		}
-		s.writeJSON(w, http.StatusCreated, json.RawMessage(payload))
+		s.writeImportResponseSnapshot(w, payload)
 		return
 	}
 	created, err := s.store.CreateSubscription(r.Context(), store.Subscription{
@@ -343,6 +342,21 @@ func (s *Server) handleCreateSubscription(w http.ResponseWriter, r *http.Request
 		Source:             map[string]string{"kind": kind, "url": sanitizeDisplayURL(displayURL)},
 		Diagnostics:        diagnostics,
 	})
+}
+
+// writeImportResponseSnapshot 用当前规则脱敏历史幂等响应。导入开始时查到旧
+// 响应，或完成下载后在事务内查到同键响应，都经过这里。
+func (s *Server) writeImportResponseSnapshot(w http.ResponseWriter, payload []byte) {
+	var response *importResponse
+	if err := json.Unmarshal(payload, &response); err != nil || response == nil {
+		s.writeError(w, http.StatusInternalServerError, "STORE_ERROR", "读取导入记录失败，请重试", nil)
+		return
+	}
+	response.Subscription = sanitizeSubscription(response.Subscription)
+	if raw := response.Source["url"]; raw != "" {
+		response.Source["url"] = sanitizeDisplayURL(raw)
+	}
+	s.writeJSON(w, http.StatusCreated, response)
 }
 
 func (s *Server) handleUpdateSubscription(w http.ResponseWriter, r *http.Request) {
@@ -980,59 +994,33 @@ func isForbiddenSubscriptionIP(ip net.IP) bool {
 	return subscription.IsForbiddenTargetIP(ip)
 }
 
-// redactedQueryValue 是查询串里敏感字段的展示占位。
-const redactedQueryValue = "***"
-
-// sanitizeURL 生成可对外展示的地址：路径、用户信息、片段与全部查询参数值
-// 都可能承载订阅凭据，因此只保留协议、主机与端口；查询串保留参数名但值统一为 ***。
-//
-// 注意：url.Values.Encode 会把 `*` 转义成 `%2A`，展示层要的是字面 `***`，
-// 所以这里手工拼 RawQuery，避免占位值被二次转义。
+// sanitizeURL 生成对外展示地址。路径、用户信息、片段和查询串都可能承载
+// 凭据；有这些内容时只显示固定路径占位符，不回显任何路径或查询内容。
 func sanitizeURL(parsed *url.URL) string {
-	clone := *parsed
-	clone.User = nil
-	clone.Fragment = ""
-	clone.RawFragment = ""
-	clone.ForceQuery = false
-	clone.RawPath = ""
-	if clone.Path != "" && clone.Path != "/" {
-		clone.Path = "/***"
-		// url.URL.String 会把路径里的 * 转义成 %2A；RawPath 提供字面量形式，
-		// 保证对外展示与前端占位符判断看到的都是 /***。
-		clone.RawPath = "/***"
+	display := url.URL{Scheme: parsed.Scheme, Host: parsed.Host, Path: parsed.Path}
+	path := parsed.EscapedPath()
+	if (path != "" && path != "/") || parsed.User != nil || parsed.RawQuery != "" ||
+		parsed.ForceQuery || parsed.Fragment != "" {
+		display.Path = "/***"
+		display.RawPath = "/***"
 	}
-	query := clone.Query()
-	if len(query) > 0 {
-		keys := make([]string, 0, len(query))
-		for key := range query {
-			keys = append(keys, key)
-		}
-		sort.Strings(keys)
-		masked := make([]string, 0, len(keys))
-		for _, key := range keys {
-			masked = append(masked, url.QueryEscape(key)+"="+redactedQueryValue)
-		}
-		clone.RawQuery = strings.Join(masked, "&")
-	} else if clone.RawQuery != "" {
-		clone.RawQuery = "redacted=" + redactedQueryValue
-	}
-	return clone.String()
+	return display.String()
 }
 
-// sanitizeSubscription 生成用于外发的副本：源地址可能带令牌，接口只暴露脱敏形式。
-// 数据库里保留原始地址，供 refresh 使用；明文不出接口、不进界面。
+// sanitizeSubscription 生成对外副本，刷新继续使用库中保存的源地址。
 func sanitizeSubscription(item store.Subscription) store.Subscription {
 	item.URL = sanitizeDisplayURL(item.URL)
 	return item
 }
 
+// sanitizeDisplayURL 仅保留 HTTP(S) 来源及安全的展示占位符。无法解析的旧值
+// 不原样外发。
 func sanitizeDisplayURL(raw string) string {
 	if raw == "" {
 		return ""
 	}
 	parsed, err := url.Parse(raw)
-	if err != nil {
-		// 无法解析的旧数据也不原样外发：宁可隐藏地址，也不泄漏其中可能的凭据。
+	if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Hostname() == "" {
 		return ""
 	}
 	return sanitizeURL(parsed)

@@ -575,8 +575,9 @@ async function main() {
   )
   const urlImport = green.responses.find((item) => item.name === 'import-url')
   check(
-    '绿样本：同一次运行的导入响应已把 token 脱敏为 ***（秘密在场但不出接口）',
-    Boolean(urlImport?.text.includes('token=***')) &&
+    '绿样本：导入响应只保留来源和路径占位符',
+    urlImport?.json?.subscription?.url === `${fixture.base}/***` &&
+      urlImport?.json?.source?.url === `${fixture.base}/***` &&
       !urlImport.text.includes(SECRETS.subscriptionToken),
     `status=${urlImport?.status} url=${urlImport?.json?.subscription?.url ?? ''}`,
   )

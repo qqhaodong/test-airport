@@ -5,12 +5,15 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
+	"net/http/httptest"
 	"path/filepath"
 	"reflect"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"ipcheck/engine/internal/store"
 )
@@ -22,6 +25,111 @@ func idempotentImportBody(t *testing.T, key, content string) string {
 		t.Fatal(err)
 	}
 	return string(b)
+}
+
+func idempotentURLImportRequest(t *testing.T, key, rawURL string) (string, string) {
+	t.Helper()
+	request := importRequest{ClientRequestID: key, Kind: "url", URL: rawURL}
+	body, err := json.Marshal(request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(body), fmt.Sprintf("%x", sha256.Sum256(body))
+}
+
+func seedLegacyURLImportSnapshot(t *testing.T, st *store.Store, key, requestHash, rawURL, snapshotURL string) {
+	t.Helper()
+	_, err := st.CreateSubscriptionImport(
+		context.Background(), key, requestHash,
+		store.Subscription{Name: "synthetic", Kind: "url", URL: rawURL, Enabled: true},
+		[]store.NodeRecord{{Name: "synthetic-node", Protocol: "ss", Host: "example.test", Port: 8388, Fingerprint: "synthetic"}},
+		`{}`,
+		func(updated store.Subscription, nodes []store.Node) ([]byte, error) {
+			updated.URL = snapshotURL
+			return json.Marshal(importResponse{
+				Subscription: updated,
+				Imported:     len(nodes),
+				Nodes:        nodes,
+				Source:       map[string]string{"kind": "url", "url": snapshotURL},
+			})
+		},
+	)
+	if err != nil {
+		t.Fatalf("写入合成旧幂等快照失败: %v", err)
+	}
+}
+
+func assertSafeLegacyURLReplay(t *testing.T, recorder *httptest.ResponseRecorder, wantURL string) {
+	t.Helper()
+	if recorder.Code != http.StatusCreated {
+		t.Fatalf("旧幂等快照重放应成功，实际 %d: %s", recorder.Code, recorder.Body.String())
+	}
+	for _, secret := range []string{"credential-name", "access_token", "private-value", "encoded-value", "private-path"} {
+		if strings.Contains(recorder.Body.String(), secret) {
+			t.Fatalf("旧幂等快照泄漏了敏感字段 %q", secret)
+		}
+	}
+	var response importResponse
+	if err := json.Unmarshal(recorder.Body.Bytes(), &response); err != nil {
+		t.Fatal(err)
+	}
+	if response.Subscription.URL != wantURL || response.Source["url"] != wantURL {
+		t.Fatal("旧幂等快照的订阅地址和来源地址都应脱敏")
+	}
+	if response.Imported != 1 || response.Subscription.ID == "" || len(response.Nodes) != 1 ||
+		response.Nodes[0].SubscriptionID != response.Subscription.ID {
+		t.Fatal("旧幂等快照应保留导入计数及节点归属")
+	}
+}
+
+func TestLegacyIdempotencySnapshotsAreSanitizedOnBothReplayPaths(t *testing.T) {
+	const rawURL = "http://127.0.0.1:1/private-path?credential-name=private-value&%61ccess_token=encoded-value"
+
+	t.Run("initial lookup", func(t *testing.T) {
+		server := newStoreServer(t, nil)
+		body, requestHash := idempotentURLImportRequest(t, "legacy-fast-path", rawURL)
+		const oldDisplayURL = "http://127.0.0.1:1/***?access_token=***&credential-name=***"
+		seedLegacyURLImportSnapshot(t, server.store, "legacy-fast-path", requestHash, rawURL, oldDisplayURL)
+
+		replay := doJSON(server, http.MethodPost, "/api/v1/subscriptions", testToken, body)
+		assertSafeLegacyURLReplay(t, replay, "http://127.0.0.1:1/***")
+	})
+
+	t.Run("transactional duplicate", func(t *testing.T) {
+		server := newStoreServer(t, nil)
+		started := make(chan struct{})
+		download, release := context.WithCancel(t.Context())
+		defer release()
+		source := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			close(started)
+			select {
+			case <-download.Done():
+				_, _ = io.WriteString(w, fixtureSubscription())
+			case <-r.Context().Done():
+			}
+		}))
+		t.Cleanup(source.Close)
+		rawURL := source.URL + "/private-path?credential-name=private-value&%61ccess_token=encoded-value"
+		body, requestHash := idempotentURLImportRequest(t, "legacy-transaction-path", rawURL)
+		result := make(chan *httptest.ResponseRecorder, 1)
+		go func() {
+			result <- doJSON(server, http.MethodPost, "/api/v1/subscriptions", testToken, body)
+		}()
+		select {
+		case <-started:
+		case <-time.After(5 * time.Second):
+			t.Fatal("合成导入请求未进入下载器")
+		}
+
+		seedLegacyURLImportSnapshot(t, server.store, "legacy-transaction-path", requestHash, rawURL, rawURL)
+		release()
+		select {
+		case replay := <-result:
+			assertSafeLegacyURLReplay(t, replay, source.URL+"/***")
+		case <-time.After(5 * time.Second):
+			t.Fatal("事务内重复请求未完成")
+		}
+	})
 }
 
 func TestImportRequestIDReplaysAcrossRestart(t *testing.T) {
@@ -137,8 +245,8 @@ func TestIdempotentURLImportPreservesResponseAndRequestProfile(t *testing.T) {
 	if err != nil || string(profile.NetworkMode) != "direct" || string(profile.Profile) != "custom" || profile.CustomUA != "SyntheticUA/9.9" {
 		t.Fatalf("请求配置未正确保存：%+v err=%v", profile, err)
 	}
-	if strings.Contains(first.Body.String(), "private-token") || strings.Contains(first.Body.String(), "private-session") || strings.Contains(first.Body.String(), "private-path") {
-		t.Fatal("响应不能泄露订阅路径、会话或 token")
+	if strings.Contains(first.Body.String(), "private-token") || strings.Contains(first.Body.String(), "private-session") || strings.Contains(first.Body.String(), "private-path") || strings.Contains(first.Body.String(), "session=") || strings.Contains(first.Body.String(), "token=") {
+		t.Fatal("响应不能泄露订阅路径、参数名、会话或 token")
 	}
 	var submitted importRequest
 	if err := json.Unmarshal([]byte(makeBody("url-key")), &submitted); err != nil {
@@ -152,7 +260,7 @@ func TestIdempotentURLImportPreservesResponseAndRequestProfile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(string(saved), "private-token") || strings.Contains(string(saved), "private-session") || strings.Contains(string(saved), "private-path") || strings.Contains(string(saved), "synthetic-pass") {
+	if strings.Contains(string(saved), "private-token") || strings.Contains(string(saved), "private-session") || strings.Contains(string(saved), "private-path") || strings.Contains(string(saved), "session=") || strings.Contains(string(saved), "token=") || strings.Contains(string(saved), "synthetic-pass") {
 		t.Fatal("持久化的重放响应不能包含订阅 token 或节点凭据")
 	}
 	// 模拟用户没有收到首次响应：同键重复请求必须获得原响应，且不再请求源站。

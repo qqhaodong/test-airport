@@ -79,7 +79,7 @@ func newFixtureServer(t *testing.T) *httptest.Server {
 	})
 	mux.HandleFunc("/needs-token", func(w http.ResponseWriter, r *http.Request) {
 		// 只有带正确令牌才返回订阅：用来证明 refresh 用的是落库原文而不是脱敏串
-		if r.URL.Query().Get("token") != "good-token" {
+		if r.URL.RawQuery != "%70rivate-key=good%2Btoken" {
 			w.WriteHeader(http.StatusUnauthorized)
 			return
 		}
@@ -537,12 +537,13 @@ func TestSanitizeURLRedactsWithLiteralStars(t *testing.T) {
 	if strings.Contains(got, "%2A") {
 		t.Fatalf("占位符被二次转义: %s", got)
 	}
-	if !strings.Contains(got, "token=***") || !strings.Contains(got, "key=***") {
-		t.Fatalf("敏感字段应替换为 ***: %s", got)
+	if strings.Contains(got, "?") {
+		t.Fatalf("展示地址不应保留查询串: %s", got)
 	}
-	// 展示口径：路径与所有查询参数值都可能承载凭据，统一脱敏为 ***。
-	if !strings.Contains(got, "region=***") {
-		t.Fatalf("所有查询参数值都应替换为 ***: %s", got)
+	for _, secret := range []string{"token", "key", "region", "abc123", "k2", "hk"} {
+		if strings.Contains(got, secret) {
+			t.Fatalf("脱敏 URL 泄露了查询内容 %q: %s", secret, got)
+		}
 	}
 	if !strings.Contains(got, "/***") || strings.Contains(got, "/sub") {
 		t.Fatalf("路径应整体替换为 /***: %s", got)
@@ -552,19 +553,37 @@ func TestSanitizeURLRedactsWithLiteralStars(t *testing.T) {
 	}
 }
 
-func TestSubscriptionResponsesAreSanitizedButRefreshKeepsToken(t *testing.T) {
+func TestSanitizeURLHidesEncodedQueryNamesAndMalformedParts(t *testing.T) {
+	cases := map[string]string{
+		"https://example.com?credential-name=private-value&%61ccess_token=encoded-secret": "https://example.com/***",
+		"https://example.com/?%ZZ=malformed-secret":                                       "https://example.com/***",
+		"https://example.com?key-only":                                                    "https://example.com/***",
+		"https://example.com#private-fragment":                                            "https://example.com/***",
+		"https://example.com/":                                                            "https://example.com/",
+		"https://example.com/%2F":                                                         "https://example.com/***",
+		"https://example.com/%ZZ?credential-name=private-value":                           "",
+		"opaque:private-path?credential-name=private-value":                               "",
+	}
+	for raw, want := range cases {
+		if got := sanitizeDisplayURL(raw); got != want {
+			t.Errorf("合成 URL %q 脱敏为 %q，期望 %q", raw, got, want)
+		}
+	}
+}
+
+func TestSubscriptionResponsesAreSanitizedButRefreshKeepsOriginalQuery(t *testing.T) {
 	fixture := newFixtureServer(t)
 	server := newStoreServer(t, nil)
 
 	body, _ := json.Marshal(map[string]string{
 		"kind": "url",
-		"url":  fixture.URL + "/needs-token?token=good-token",
+		"url":  fixture.URL + "/needs-token?%70rivate-key=good%2Btoken",
 	})
 	created := doJSON(server, http.MethodPost, "/api/v1/subscriptions", testToken, string(body))
 	if created.Code != http.StatusCreated {
 		t.Fatalf("导入应成功，实际 %d：%s", created.Code, created.Body.String())
 	}
-	if strings.Contains(created.Body.String(), "good-token") {
+	if strings.Contains(created.Body.String(), "good+token") || strings.Contains(created.Body.String(), "private-key") {
 		t.Fatalf("导入响应泄漏了令牌：%s", created.Body.String())
 	}
 	var payload struct {
@@ -576,15 +595,15 @@ func TestSubscriptionResponsesAreSanitizedButRefreshKeepsToken(t *testing.T) {
 	if err := json.Unmarshal(created.Body.Bytes(), &payload); err != nil {
 		t.Fatalf("解析导入响应失败: %v", err)
 	}
-	if !strings.Contains(payload.Subscription.URL, "token=***") {
-		t.Fatalf("响应里的地址应脱敏为 ***：%s", payload.Subscription.URL)
+	if strings.Contains(payload.Subscription.URL, "?") || strings.Contains(payload.Subscription.URL, "private-key") {
+		t.Fatalf("响应里的查询名和值都应脱敏：%s", payload.Subscription.URL)
 	}
 
 	list := doJSON(server, http.MethodGet, "/api/v1/subscriptions", testToken, "")
-	if strings.Contains(list.Body.String(), "good-token") {
+	if list.Code != http.StatusOK || strings.Contains(list.Body.String(), "good+token") || strings.Contains(list.Body.String(), "private-key") {
 		t.Fatalf("订阅列表泄漏了令牌：%s", list.Body.String())
 	}
-	if !strings.Contains(list.Body.String(), "token=***") {
+	if !strings.Contains(list.Body.String(), fixture.URL+"/***") || strings.Contains(list.Body.String(), "?") {
 		t.Fatalf("订阅列表应展示脱敏地址：%s", list.Body.String())
 	}
 
@@ -593,8 +612,11 @@ func TestSubscriptionResponsesAreSanitizedButRefreshKeepsToken(t *testing.T) {
 	if refreshed.Code != http.StatusOK {
 		t.Fatalf("刷新应成功，实际 %d：%s", refreshed.Code, refreshed.Body.String())
 	}
-	if strings.Contains(refreshed.Body.String(), "good-token") {
-		t.Fatalf("刷新响应泄漏了令牌：%s", refreshed.Body.String())
+	if strings.Contains(refreshed.Body.String(), "good+token") || strings.Contains(refreshed.Body.String(), "private-key") {
+		t.Fatalf("刷新响应泄漏了查询参数名或令牌：%s", refreshed.Body.String())
+	}
+	if strings.Contains(refreshed.Body.String(), "?") {
+		t.Fatalf("刷新响应不应回显查询串：%s", refreshed.Body.String())
 	}
 	var refreshPayload struct {
 		Imported   int `json:"imported"`
@@ -612,7 +634,7 @@ func TestSubscriptionSourceURLAndSanitizedResponses(t *testing.T) {
 	fixture := newFixtureServer(t)
 	server := newStoreServer(t, nil)
 
-	rawURL := fixture.URL + "/ok?session=private-session&token=private-token&region=hk#frag"
+	rawURL := fixture.URL + "/ok?session-name=private-session&%74oken=private-token&region=hk#frag"
 	createBody, _ := json.Marshal(map[string]string{"kind": "url", "name": "敏感订阅", "url": rawURL})
 	created := doJSON(server, http.MethodPost, "/api/v1/subscriptions", testToken, string(createBody))
 	if created.Code != http.StatusCreated {
@@ -632,7 +654,7 @@ func TestSubscriptionSourceURLAndSanitizedResponses(t *testing.T) {
 		t.Fatal("导入响应缺少订阅 id")
 	}
 
-	sensitive := []string{"private-session", "private-token", "frag"}
+	sensitive := []string{"session-name", "private-session", "%74oken", "token", "private-token", "region=", "frag"}
 	assertSanitized := func(recorder *httptest.ResponseRecorder, label string) {
 		t.Helper()
 		for _, secret := range sensitive {
@@ -643,8 +665,8 @@ func TestSubscriptionSourceURLAndSanitizedResponses(t *testing.T) {
 		if !strings.Contains(recorder.Body.String(), "/***") {
 			t.Fatalf("%s 应把路径脱敏为 /***：%s", label, recorder.Body.String())
 		}
-		if !strings.Contains(recorder.Body.String(), "region=***") {
-			t.Fatalf("%s 应把所有查询参数值脱敏为 ***：%s", label, recorder.Body.String())
+		if strings.Contains(recorder.Body.String(), "?") {
+			t.Fatalf("%s 不应回显查询串：%s", label, recorder.Body.String())
 		}
 	}
 
@@ -662,7 +684,12 @@ func TestSubscriptionSourceURLAndSanitizedResponses(t *testing.T) {
 	assertSanitized(edited, "编辑响应")
 
 	// 显式复制是唯一明文出口：返回库里的原始地址，供「复制订阅地址」使用。
-	source := doJSON(server, http.MethodGet, "/api/v1/subscriptions/"+id+"/source-url", testToken, "")
+	sourcePath := "/api/v1/subscriptions/" + id + "/source-url"
+	unauthorized := doJSON(server, http.MethodGet, sourcePath, "", "")
+	if unauthorized.Code != http.StatusUnauthorized || strings.Contains(unauthorized.Body.String(), "private-token") {
+		t.Fatal("未认证的复制请求不能读取订阅原地址")
+	}
+	source := doJSON(server, http.MethodGet, sourcePath, testToken, "")
 	if source.Code != http.StatusOK {
 		t.Fatalf("source-url 应成功，实际 %d：%s", source.Code, source.Body.String())
 	}
@@ -674,6 +701,9 @@ func TestSubscriptionSourceURLAndSanitizedResponses(t *testing.T) {
 	}
 	if sourcePayload.URL != rawURL {
 		t.Fatalf("source-url 应返回原始地址，实际 %q 期望 %q", sourcePayload.URL, rawURL)
+	}
+	if source.Header().Get("Cache-Control") != "no-store" {
+		t.Fatal("复制响应必须禁止缓存")
 	}
 
 	// 粘贴/文件导入没有可复制的订阅地址。
@@ -704,7 +734,7 @@ func TestSubscriptionSourceURLAndSanitizedResponses(t *testing.T) {
 	if err != nil {
 		t.Fatalf("写入脏订阅失败: %v", err)
 	}
-	dirtySecrets := []string{"dirty-user", "dirty-pass", "dirty-path", "dirty-token", "dirty-query", "dirty-frag"}
+	dirtySecrets := []string{"dirty-user", "dirty-pass", "dirty-path", "token", "dirty-token", "x=", "dirty-query", "dirty-frag"}
 	assertNoDirty := func(recorder *httptest.ResponseRecorder, label string) {
 		t.Helper()
 		for _, secret := range dirtySecrets {
