@@ -126,6 +126,8 @@ func clashConfig(node *yaml.Node) (nodeconfig.RuntimeConfig, []ConfigProblem) {
 		return clashHysteria2Config(entry)
 	case "vless":
 		return clashVLESSConfig(entry)
+	case "socks5":
+		return clashSocks5Config(entry)
 	default:
 		return nodeconfig.RuntimeConfig{}, []ConfigProblem{{
 			Diagnostic: nodeconfig.Diagnostic{Field: "type", Code: nodeconfig.CodeUnsupported, Message: "协议不在锁定内核的支持范围内"},
@@ -347,12 +349,16 @@ func configReality(entry clashEntry) (*nodeconfig.RealityOptions, []ConfigProble
 		}}
 	}
 	inner := newClashEntry(node)
-	reality := &nodeconfig.RealityOptions{
-		PublicKey: inner.scalar("public-key"),
-		ShortID:   inner.scalar("short-id"),
+	supportMLKEM, problems := yamlBoolField(inner, "support-x25519mlkem768")
+	for i := range problems {
+		problems[i].Field = "reality-opts." + problems[i].Field
 	}
-	problems := make([]ConfigProblem, 0)
-	allowed := fieldSet("public-key", "short-id")
+	reality := &nodeconfig.RealityOptions{
+		PublicKey:             inner.scalar("public-key"),
+		ShortID:               inner.scalar("short-id"),
+		SupportX25519MLKEM768: supportMLKEM,
+	}
+	allowed := fieldSet("public-key", "short-id", "support-x25519mlkem768")
 	for key, keyNode := range inner.keys {
 		if _, ok := allowed[key]; ok {
 			continue
@@ -501,6 +507,87 @@ func clashHysteria2Config(entry clashEntry) (nodeconfig.RuntimeConfig, []ConfigP
 	return cfg, problems
 }
 
+// clashSocks5Config 保留用户名、密码、UDP 及本应用支持的 SOCKS5 TLS 参数。
+// 内核 SNI 使用 server。客户端证书等未建模的字段由 allowlist 诊断。
+func clashSocks5Config(entry clashEntry) (nodeconfig.RuntimeConfig, []ConfigProblem) {
+	cfg, problems := baseClashConfig(entry, nodeconfig.ProtocolSocks5)
+
+	tlsEnabled, tlsProblems := yamlBoolField(entry, "tls")
+	problems = append(problems, tlsProblems...)
+	skipCertVerify, skipCertVerifyProblems := yamlBoolField(entry, "skip-cert-verify")
+	problems = append(problems, skipCertVerifyProblems...)
+	udp, udpProblems := yamlBoolField(entry, "udp")
+	problems = append(problems, udpProblems...)
+	tls := nodeconfig.TLSOptions{
+		Enabled:                tlsEnabled,
+		SkipCertVerify:         skipCertVerify,
+		CertificateFingerprint: entry.scalar("fingerprint"),
+	}
+	cfg.TLS = tls
+	cfg.Transport = nodeconfig.TransportOptions{Type: nodeconfig.TransportTCP}
+	cfg.Socks5 = &nodeconfig.Socks5Options{
+		Username: yamlRawScalar(entry.fields["username"]),
+		Password: yamlRawScalar(entry.fields["password"]),
+		UDP:      udp,
+	}
+	for _, key := range []string{"username", "password", "fingerprint"} {
+		if node := entry.fields[key]; node != nil && node.Kind != yaml.ScalarNode {
+			problems = append(problems, ConfigProblem{
+				Diagnostic: nodeconfig.Diagnostic{Field: key, Code: nodeconfig.CodeInvalid, Message: "应为单个标量值"},
+				Line:       entry.line(key),
+			})
+		}
+	}
+
+	// socks5 是纯 TCP 出站：出现 network/ws-opts 等传输参数按冲突报告，
+	// 其余未知字段由 checkUnknownFields 统一按字段名+行号报出。
+	if node := entry.fields["network"]; node != nil && !strings.EqualFold(entry.scalar("network"), "tcp") {
+		problems = append(problems, ConfigProblem{
+			Diagnostic: nodeconfig.Diagnostic{
+				Field:   "network",
+				Code:    nodeconfig.CodeConflict,
+				Message: "SOCKS5 只支持 TCP 传输",
+			},
+			Line: node.Line,
+		})
+	}
+	if entry.fields["ws-opts"] != nil {
+		problems = append(problems, ConfigProblem{
+			Diagnostic: nodeconfig.Diagnostic{
+				Field:   "ws-opts",
+				Code:    nodeconfig.CodeConflict,
+				Message: "SOCKS5 不支持 WebSocket 传输",
+			},
+			Line: entry.line("ws-opts"),
+		})
+	}
+
+	problems = append(problems, checkUnknownFields(entry, fieldSet(
+		"name", "type", "server", "port", "username", "password", "tls", "udp",
+		"skip-cert-verify", "fingerprint", "network", "ws-opts",
+	))...)
+	return cfg, problems
+}
+
+func yamlBoolField(entry clashEntry, key string) (bool, []ConfigProblem) {
+	node := entry.fields[key]
+	if node == nil {
+		return false, nil
+	}
+	value, ok := yamlBoolValue(node)
+	if ok {
+		return value, nil
+	}
+	return false, []ConfigProblem{{
+		Diagnostic: nodeconfig.Diagnostic{
+			Field:   key,
+			Code:    nodeconfig.CodeInvalid,
+			Message: "应为布尔值",
+		},
+		Line: entry.line(key),
+	}}
+}
+
 func clashVLESSConfig(entry clashEntry) (nodeconfig.RuntimeConfig, []ConfigProblem) {
 	cfg, problems := baseClashConfig(entry, nodeconfig.ProtocolVLESS)
 	uuid := entry.scalar("uuid")
@@ -574,6 +661,19 @@ func configHysteria2Ports(entry clashEntry) ([]nodeconfig.PortRange, []ConfigPro
 	default:
 		return ports, problems
 	}
+}
+
+// yamlBoolValue 严格解析 YAML 布尔标量（support-x25519mlkem768 这类开关用）。
+// 与 yamlTruthy 的宽松口径不同：非布尔值必须报错，不能把 "maybe" 静默当 false。
+func yamlBoolValue(node *yaml.Node) (bool, bool) {
+	if node == nil || node.Kind != yaml.ScalarNode || node.ShortTag() != "!!bool" {
+		return false, false
+	}
+	var value bool
+	if err := node.Decode(&value); err != nil {
+		return false, false
+	}
+	return value, true
 }
 
 func yamlStringList(node *yaml.Node) ([]string, bool) {

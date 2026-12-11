@@ -1,5 +1,4 @@
-// Package subscription 解析订阅内容：ss / vmess / trojan / hysteria2 摘要与
-// 版本化规范运行配置（含 vless）。
+// Package subscription 解析代理节点摘要与版本化规范运行配置。
 //
 // 只做解析与规范化，不抓网络；抓取由 api 层用带超时的 HTTP 客户端完成。
 // 节点的凭据保存在 Node.Credential 或 nodeconfig 参数块中，绝不写入错误信息或日志。
@@ -27,7 +26,7 @@ type Node struct {
 	Port        int
 	Transport   string
 	TLS         bool
-	Credential  string
+	Credential  string `json:"-"`
 	Fingerprint string
 	// Region 是从节点名推导出的地区代码（如 HK / JP / US）；推不出为空。
 	// 它是「按地区」检查范围的唯一数据来源，不参与协议配置。
@@ -55,7 +54,7 @@ type Issue struct {
 	Kind   string `json:"kind"`
 }
 
-var supportedSchemes = []string{"ss", "vmess", "trojan", "vless", "hysteria2", "hy2"}
+var supportedSchemes = []string{"ss", "vmess", "trojan", "vless", "hysteria2", "hy2", "socks5"}
 
 // SupportedSchemes 返回支持的协议前缀。
 func SupportedSchemes() []string { return append([]string(nil), supportedSchemes...) }
@@ -86,6 +85,8 @@ func ParseURI(raw string) (Node, error) {
 		node, err = parseTrojan(line)
 	case "vless":
 		node, err = parseVless(line)
+	case "socks5":
+		node, err = parseSocks5(line)
 	case "hysteria2", "hy2":
 		node, err = parseHysteria2(line)
 	default:
@@ -337,6 +338,35 @@ func parseTrojan(raw string) (Node, error) {
 		Transport:  defaultTransport(query.Get("type")),
 		TLS:        true,
 		Credential: password,
+	}
+	node.Fingerprint = fingerprint(node)
+	return node, nil
+}
+
+// parseSocks5 提取 socks5:// 链接的摘要字段。凭据是 userinfo（username[:password]），
+// 完整执行参数由 socks5ConfigFromURI 产出规范配置。
+func parseSocks5(raw string) (Node, error) {
+	parsed, err := url.Parse(raw)
+	if err != nil {
+		return Node{}, &ParseError{Kind: "malformed", Message: "socks5 链接无法解析"}
+	}
+	host := parsed.Hostname()
+	port, err := toPort(parsed.Port())
+	if err != nil {
+		return Node{}, err
+	}
+	if host == "" {
+		return Node{}, &ParseError{Kind: "missing_field", Message: "socks5 缺少服务器地址"}
+	}
+	query := parsed.Query()
+	node := Node{
+		Name:       defaultName(fragment(parsed), host, port),
+		Protocol:   "socks5",
+		Host:       host,
+		Port:       port,
+		Transport:  "tcp",
+		TLS:        queryTruthy(query.Get("tls")),
+		Credential: userinfoSecret(parsed),
 	}
 	node.Fingerprint = fingerprint(node)
 	return node, nil

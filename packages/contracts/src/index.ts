@@ -264,7 +264,7 @@ export interface Subscription {
 }
 
 /** Go 侧协议标识；界面文案见 PROTOCOL_LABELS。 */
-export type NodeProtocol = 'ss' | 'vmess' | 'trojan' | 'vless' | 'hysteria2'
+export type NodeProtocol = 'ss' | 'vmess' | 'trojan' | 'vless' | 'hysteria2' | 'socks5'
 
 export const PROTOCOL_LABELS: Record<NodeProtocol, string> = {
   ss: 'SS',
@@ -272,6 +272,7 @@ export const PROTOCOL_LABELS: Record<NodeProtocol, string> = {
   trojan: 'Trojan',
   vless: 'VLESS',
   hysteria2: 'Hysteria2',
+  socks5: 'SOCKS5',
 }
 
 /**

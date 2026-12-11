@@ -9,7 +9,7 @@ import (
 )
 
 // Clash / mihomo 订阅的 proxies 段是 YAML 列表。这里把它逐条映射成 Node：
-// 规格内的 ss / vmess / trojan / hysteria2 完整解析；其余协议、缺字段、重复项
+// 规格内的 ss / vmess / trojan / vless / hysteria2 / socks5 完整解析；其余协议、缺字段、重复项
 // 只记为一条带行号的 Issue，不让整份订阅失败（一条坏节点不该毁掉整份订阅）。
 // 错误信息只描述「第几行、什么原因」，不回显原始行内容，避免泄漏密码 / UUID。
 
@@ -170,6 +170,8 @@ func clashProxyNode(entry *yaml.Node) (Node, error) {
 		return clashVless(fields)
 	case "hysteria2", "hy2":
 		return clashHysteria2(fields)
+	case "socks5":
+		return clashSocks5(fields)
 	default:
 		return Node{}, &ParseError{
 			Kind:    "unsupported_protocol",
@@ -329,6 +331,35 @@ func clashHysteria2(fields map[string]*yaml.Node) (Node, error) {
 	}), nil
 }
 
+// clashSocks5 提取 Clash/mihomo YAML 里 socks5 条目的摘要字段。
+// 摘要只保留接入点/协议/TLS 与 userinfo 凭据；username/password/udp 等执行
+// 参数由规范解析器（clashSocks5Config）配对到 Node.Config。
+func clashSocks5(fields map[string]*yaml.Node) (Node, error) {
+	host := yamlScalar(fields["server"])
+	if host == "" {
+		return Node{}, &ParseError{Kind: "missing_field", Message: "socks5 节点缺少 server"}
+	}
+	port, err := clashPort(fields["port"])
+	if err != nil {
+		return Node{}, err
+	}
+	username := yamlRawScalar(fields["username"])
+	password := yamlRawScalar(fields["password"])
+	credential := username
+	if password != "" {
+		credential = username + ":" + password
+	}
+	return finishClashNode(Node{
+		Name:       yamlScalar(fields["name"]),
+		Protocol:   "socks5",
+		Host:       host,
+		Port:       port,
+		Transport:  "tcp",
+		TLS:        yamlTruthy(fields["tls"]),
+		Credential: credential,
+	}), nil
+}
+
 // finishClashNode 补齐节点名、地区与指纹，与链接解析出口保持一致。
 func finishClashNode(node Node) Node {
 	node.Name = defaultName(node.Name, node.Host, node.Port)
@@ -419,6 +450,17 @@ func yamlScalar(node *yaml.Node) string {
 		return ""
 	}
 	return strings.TrimSpace(node.Value)
+}
+
+// yamlRawScalar 返回解码后的标量原值。认证字段首尾空格也属于凭据。
+func yamlRawScalar(node *yaml.Node) string {
+	if node == nil || node.Kind != yaml.ScalarNode {
+		return ""
+	}
+	if node.ShortTag() == "!!null" {
+		return ""
+	}
+	return node.Value
 }
 
 func yamlTruthy(node *yaml.Node) bool {

@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 // SchemaVersion 是当前运行配置的结构版本。任何会改变字段语义的调整都必须提升它。
@@ -28,6 +29,7 @@ const (
 	ProtocolTrojan      Protocol = "trojan"
 	ProtocolVLESS       Protocol = "vless"
 	ProtocolHysteria2   Protocol = "hysteria2"
+	ProtocolSocks5      Protocol = "socks5"
 )
 
 // TransportType 是接入传输层类型；Hysteria2 固定为 QUIC。
@@ -89,6 +91,9 @@ type TransportOptions struct {
 type RealityOptions struct {
 	PublicKey string `json:"publicKey"`
 	ShortID   string `json:"shortId,omitempty"`
+	// SupportX25519MLKEM768 对应 mihomo reality-opts.support-x25519mlkem768，
+	// 锁定内核 v1.19.14 会把它透传给 REALITY/TLS 配置；默认 false 与旧数据一致。
+	SupportX25519MLKEM768 bool `json:"supportX25519MLKEM768,omitempty"`
 }
 
 // VLESSOptions 是 VLESS 协议参数。
@@ -133,6 +138,13 @@ type Hysteria2Options struct {
 	Down         string      `json:"down,omitempty"`
 }
 
+// Socks5Options 是 SOCKS5 认证和 UDP 参数。TLS 由 TLSOptions 保存，SNI 使用 server。
+type Socks5Options struct {
+	Username string `json:"username,omitempty"`
+	Password string `json:"password,omitempty"`
+	UDP      bool   `json:"udp,omitempty"`
+}
+
 // RuntimeConfig 是版本化的规范节点配置：公共接入点 + TLS + 传输 + 协议参数。
 // 它不参与公开 JSON 序列化；前端只看到摘要字段。
 type RuntimeConfig struct {
@@ -148,6 +160,7 @@ type RuntimeConfig struct {
 	Trojan      *TrojanOptions      `json:"trojan,omitempty"`
 	Shadowsocks *ShadowsocksOptions `json:"shadowsocks,omitempty"`
 	Hysteria2   *Hysteria2Options   `json:"hysteria2,omitempty"`
+	Socks5      *Socks5Options      `json:"socks5,omitempty"`
 }
 
 // Normalize 把配置整理成唯一表示，并返回字段级诊断。
@@ -171,7 +184,7 @@ func (c *RuntimeConfig) Normalize() []Diagnostic {
 
 	c.Protocol = Protocol(strings.ToLower(strings.TrimSpace(string(c.Protocol))))
 	switch c.Protocol {
-	case ProtocolShadowsocks, ProtocolVMess, ProtocolTrojan, ProtocolVLESS, ProtocolHysteria2:
+	case ProtocolShadowsocks, ProtocolVMess, ProtocolTrojan, ProtocolVLESS, ProtocolHysteria2, ProtocolSocks5:
 	default:
 		diags = append(diags, Diagnostic{
 			Field:   "protocol",
@@ -194,6 +207,8 @@ func (c *RuntimeConfig) Normalize() []Diagnostic {
 	switch c.Protocol {
 	case ProtocolVLESS:
 		diags = append(diags, c.normalizeVLESS()...)
+	case ProtocolSocks5:
+		diags = append(diags, c.normalizeSocks5()...)
 	case ProtocolHysteria2:
 		diags = append(diags, c.normalizeHysteria2()...)
 	case ProtocolTrojan:
@@ -352,6 +367,57 @@ func (c *RuntimeConfig) normalizeVLESS() []Diagnostic {
 	return diags
 }
 
+func (c *RuntimeConfig) normalizeSocks5() []Diagnostic {
+	diags := make([]Diagnostic, 0)
+	if c.Socks5 == nil {
+		return append(diags, Diagnostic{Field: "socks5", Code: CodeMissing, Message: "缺少 SOCKS5 参数块"})
+	}
+
+	// SOCKS5 凭据是认证字节串，首尾空格也是凭据的一部分。mihomo 只在
+	// username 非空时发送认证，因此孤立的 password 不能作为有效配置。
+	if c.Socks5.Username == "" && c.Socks5.Password != "" {
+		diags = append(diags, Diagnostic{
+			Field:   "socks5.username",
+			Code:    CodeMissing,
+			Message: "SOCKS5 密码认证需要用户名",
+		})
+	}
+	if len(c.Socks5.Username) > 255 || !utf8.ValidString(c.Socks5.Username) {
+		diags = append(diags, Diagnostic{Field: "socks5.username", Code: CodeInvalid, Message: "用户名须为不超过 255 字节的 UTF-8 文本"})
+	}
+	if len(c.Socks5.Password) > 255 || !utf8.ValidString(c.Socks5.Password) {
+		diags = append(diags, Diagnostic{Field: "socks5.password", Code: CodeInvalid, Message: "密码须为不超过 255 字节的 UTF-8 文本"})
+	}
+
+	if c.Transport.Type != TransportTCP {
+		diags = append(diags, Diagnostic{
+			Field:   "transport.type",
+			Code:    CodeConflict,
+			Message: "SOCKS5 只支持 TCP 传输",
+		})
+	}
+
+	if c.TLS.Enabled {
+		// mihomo socks5 的 TLS 只认 tls/skip-cert-verify/fingerprint，SNI 固定为
+		// server；alpn、client-fingerprint 与自定义 SNI 没有对应字段，不能静默丢弃。
+		if len(c.TLS.ALPN) > 0 {
+			diags = append(diags, Diagnostic{Field: "tls.alpn", Code: CodeConflict, Message: "SOCKS5 TLS 不支持 ALPN"})
+		}
+		if c.TLS.ClientFingerprint != "" {
+			diags = append(diags, Diagnostic{Field: "tls.clientFingerprint", Code: CodeConflict, Message: "SOCKS5 TLS 不支持 client-fingerprint"})
+		}
+		if c.TLS.ServerName != "" && !strings.EqualFold(c.TLS.ServerName, c.Server.Host) {
+			diags = append(diags, Diagnostic{Field: "tls.serverName", Code: CodeConflict, Message: "SOCKS5 TLS 的 SNI 固定为 server，不支持自定义 SNI"})
+		}
+		// 规范化掉不可配置字段：Enabled 时 normalizeTLS 会把空 SNI 补成 host，
+		// 保留它会让身份携带一个 mihomo 实际不会使用的值。
+		c.TLS.ServerName = ""
+		c.TLS.ALPN = nil
+		c.TLS.ClientFingerprint = ""
+	}
+	return diags
+}
+
 func (c *RuntimeConfig) normalizeHysteria2() []Diagnostic {
 	diags := make([]Diagnostic, 0)
 	if c.Hysteria2 == nil {
@@ -489,6 +555,10 @@ func (c RuntimeConfig) Clone() RuntimeConfig {
 	if c.Shadowsocks != nil {
 		ss := *c.Shadowsocks
 		clone.Shadowsocks = &ss
+	}
+	if c.Socks5 != nil {
+		socks5 := *c.Socks5
+		clone.Socks5 = &socks5
 	}
 	if c.Hysteria2 != nil {
 		hy2 := *c.Hysteria2

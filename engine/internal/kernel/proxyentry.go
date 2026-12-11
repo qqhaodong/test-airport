@@ -10,7 +10,7 @@ package kernel
 // 全都丢；现在只有这一处知道「RuntimeConfig → mihomo 字段」怎么映射，
 // 参数语义在三处输出逐字段一致。
 //
-// 私密字段纪律：占位模式下 UUID、密码、混淆密码、WS 认证头值写占位符；
+// 私密字段纪律：占位模式下 UUID、用户名、密码、混淆密码、WS 认证头值写占位符；
 // SNI、ALPN、REALITY 公钥/short-id、证书指纹不是凭据，原样保留。
 // 条目里绝不出现规范配置的 Name 字段——调用方传入最终名称
 // （检查路径固定 ipcheck-node，外部配置的节点名不影响内部名称）。
@@ -36,6 +36,9 @@ const (
 	// 头里可能带 token/cookie，占位模式下不外发；Host 头是路由元数据
 	// （与 server 同域），保留它导入后才需要补的只有凭据本身。
 	PlaceholderWSHeaderValue = "<YOUR_WS_HEADER>"
+	// PlaceholderUsername 与 PlaceholderPassword 配套：占位导出时
+	// socks5 的认证对整体替换，避免半真半假地址被误用。
+	PlaceholderUsername = "<YOUR_USERNAME>"
 )
 
 // proxyEntryYAML 是 mihomo 单节点条目的完整字段集。
@@ -51,6 +54,7 @@ type proxyEntryYAML struct {
 	// 协议参数（各协议按需取用，yaml omitempty 保证不输出无关键）。
 	Cipher   string `yaml:"cipher,omitempty"`
 	Password string `yaml:"password,omitempty"`
+	Username string `yaml:"username,omitempty"`
 	UUID     string `yaml:"uuid,omitempty"`
 	AlterID  int    `yaml:"alterId,omitempty"`
 	UDP      bool   `yaml:"udp,omitempty"`
@@ -86,6 +90,9 @@ type wsOptsYAML struct {
 type realityOptsYAML struct {
 	PublicKey string `yaml:"public-key"`
 	ShortID   string `yaml:"short-id,omitempty"`
+	// SupportX25519MLKEM768 与 mihomo v1.19.14 reality-opts 同名透传；
+	// 它不是凭据，真实值与占位模式都原样保留。
+	SupportX25519MLKEM768 bool `yaml:"support-x25519mlkem768,omitempty"`
 }
 
 // proxyNameYAML 控制节点名称标量的序列化风格：保守白名单内 plain 裸写，
@@ -262,10 +269,37 @@ func proxyFieldsFrom(cfg *nodeconfig.RuntimeConfig, placeholder bool) (proxyEntr
 		applyTLS(&entry, cfg, placeholder)
 		if cfg.Reality != nil {
 			entry.RealityOpts = &realityOptsYAML{
-				PublicKey: cfg.Reality.PublicKey,
-				ShortID:   cfg.Reality.ShortID,
+				PublicKey:             cfg.Reality.PublicKey,
+				ShortID:               cfg.Reality.ShortID,
+				SupportX25519MLKEM768: cfg.Reality.SupportX25519MLKEM768,
 			}
 		}
+
+	case nodeconfig.ProtocolSocks5:
+		if cfg.Socks5 == nil {
+			return entry, errors.New("kernel: socks5 节点缺少参数块")
+		}
+		// mihomo socks5 是纯 TCP 出站；规范层已保证 transport=tcp，
+		// 这里再挡一次手工构造的 ws/quic 配置，绝不静默丢传输参数。
+		if cfg.Transport.Type != "" && cfg.Transport.Type != nodeconfig.TransportTCP {
+			return entry, fmt.Errorf("%w: socks5 不支持传输类型 %s", ErrUnsupportedTransport, cfg.Transport.Type)
+		}
+		entry.Username = cfg.Socks5.Username
+		entry.Password = cfg.Socks5.Password
+		entry.UDP = cfg.Socks5.UDP
+		if placeholder {
+			if entry.Username != "" {
+				entry.Username = PlaceholderUsername
+			}
+			if entry.Password != "" {
+				entry.Password = PlaceholderPassword
+			}
+		}
+		// 本应用支持 SOCKS5 的 tls/skip-cert-verify/fingerprint，
+		// SNI 固定为 server；规范层已拒绝 alpn/client-fingerprint/自定义 SNI。
+		entry.TLS = cfg.TLS.Enabled
+		entry.SkipCertVerify = cfg.TLS.SkipCertVerify
+		entry.Fingerprint = cfg.TLS.CertificateFingerprint
 
 	case nodeconfig.ProtocolHysteria2:
 		if cfg.Hysteria2 == nil {

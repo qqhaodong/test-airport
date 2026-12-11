@@ -19,11 +19,12 @@ describe('OpenAPI 生成的路由表', () => {
   })
 })
 
-describe('节点协议契约：vless 进入公开枚举', () => {
-  it('协议标签表覆盖全部协议并含 vless', () => {
+describe('节点协议契约', () => {
+  it('协议标签表覆盖全部协议并含 vless 和 socks5', () => {
     const keys = Object.keys(PROTOCOL_LABELS) as NodeProtocol[]
-    expect(keys.sort()).toEqual(['hysteria2', 'ss', 'trojan', 'vless', 'vmess'])
+    expect(keys.sort()).toEqual(['hysteria2', 'socks5', 'ss', 'trojan', 'vless', 'vmess'])
     expect(PROTOCOL_LABELS.vless).toBe('VLESS')
+    expect(PROTOCOL_LABELS.socks5).toBe('SOCKS5')
   })
 
   it('vless 节点可按公开摘要契约表达（不含凭据明文）', () => {

@@ -137,7 +137,7 @@ export function NetworkRequestProfileFields({
 const KIND_TIPS: Record<SubscriptionKind, string> = {
   url: '引擎会用 15 秒超时拉取该地址，只接受 http/https；地址里的 token / key 会被脱敏后保存与展示。',
   paste:
-    '每行一条 ss:// vmess:// vless:// trojan:// hysteria2:// 链接、整份 base64 订阅，或 Clash / mihomo YAML（proxies 段）。YAML 里不支持的协议和缺字段条目会逐条列出并标出行号，其余节点照常导入。',
+    '每行一条 ss:// vmess:// vless:// trojan:// hysteria2:// socks5:// 链接、整份 base64 订阅，或 Clash / mihomo YAML（proxies 段）。YAML 里不支持的协议和缺字段条目会逐条列出并标出行号，其余节点照常导入。',
   file:
     '读取本地 .txt / .conf / .yaml / .yml 订阅文件（链接列表、base64 或 Clash / mihomo YAML），内容不会离开本机，只提交给本地引擎解析。',
 }

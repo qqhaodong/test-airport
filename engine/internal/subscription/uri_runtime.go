@@ -115,6 +115,38 @@ func unknownQueryProblems(query url.Values, allowed map[string]struct{}) []Confi
 	return problems
 }
 
+func parseURIQuery(parsed *url.URL) (url.Values, []ConfigProblem) {
+	query, err := url.ParseQuery(parsed.RawQuery)
+	if err == nil {
+		return query, nil
+	}
+	return query, []ConfigProblem{{
+		Diagnostic: nodeconfig.Diagnostic{Field: "query", Code: nodeconfig.CodeInvalid, Message: "查询参数编码不正确"},
+	}}
+}
+
+func queryBoolValue(query url.Values, key string) (bool, []ConfigProblem) {
+	values, present := query[key]
+	if !present {
+		return false, nil
+	}
+	if len(values) != 1 {
+		return false, []ConfigProblem{{
+			Diagnostic: nodeconfig.Diagnostic{Field: key, Code: nodeconfig.CodeInvalid, Message: "参数只能出现一次"},
+		}}
+	}
+	switch strings.ToLower(strings.TrimSpace(values[0])) {
+	case "1", "true", "yes", "on":
+		return true, nil
+	case "0", "false", "no", "off":
+		return false, nil
+	default:
+		return false, []ConfigProblem{{
+			Diagnostic: nodeconfig.Diagnostic{Field: key, Code: nodeconfig.CodeInvalid, Message: "应为布尔值"},
+		}}
+	}
+}
+
 func vlessConfigFromURI(raw string) (nodeconfig.RuntimeConfig, []ConfigProblem) {
 	parsed, err := url.Parse(raw)
 	if err != nil {
@@ -141,7 +173,8 @@ func vlessConfigFromURI(raw string) (nodeconfig.RuntimeConfig, []ConfigProblem) 
 		problems = append(problems, ConfigProblem{Diagnostic: nodeconfig.Diagnostic{Field: "uuid", Code: nodeconfig.CodeMissing, Message: "缺少 VLESS 用户 ID"}})
 	}
 
-	query := parsed.Query()
+	query, queryProblems := parseURIQuery(parsed)
+	problems = append(problems, queryProblems...)
 	security := strings.ToLower(strings.TrimSpace(query.Get("security")))
 	reality := false
 	tlsEnabled := false
@@ -180,7 +213,10 @@ func vlessConfigFromURI(raw string) (nodeconfig.RuntimeConfig, []ConfigProblem) 
 		CertificateFingerprint: query.Get("pinnedPeerCertificateChainSha256"),
 	}
 
-	if reality || query.Get("pbk") != "" || query.Get("sid") != "" {
+	mlkem, mlkemProblems := queryBoolValue(query, "support-x25519mlkem768")
+	problems = append(problems, mlkemProblems...)
+	_, hasMLKEM := query["support-x25519mlkem768"]
+	if reality || query.Get("pbk") != "" || query.Get("sid") != "" || hasMLKEM {
 		if !reality {
 			if query.Get("pbk") != "" {
 				problems = append(problems, ConfigProblem{Diagnostic: nodeconfig.Diagnostic{Field: "pbk", Code: nodeconfig.CodeConflict, Message: "REALITY 公钥需要 security=reality"}})
@@ -188,10 +224,14 @@ func vlessConfigFromURI(raw string) (nodeconfig.RuntimeConfig, []ConfigProblem) 
 			if query.Get("sid") != "" {
 				problems = append(problems, ConfigProblem{Diagnostic: nodeconfig.Diagnostic{Field: "sid", Code: nodeconfig.CodeConflict, Message: "REALITY short-id 需要 security=reality"}})
 			}
+			if hasMLKEM && len(mlkemProblems) == 0 {
+				problems = append(problems, ConfigProblem{Diagnostic: nodeconfig.Diagnostic{Field: "support-x25519mlkem768", Code: nodeconfig.CodeConflict, Message: "REALITY ML-KEM 开关需要 security=reality"}})
+			}
 		}
 		cfg.Reality = &nodeconfig.RealityOptions{
-			PublicKey: query.Get("pbk"),
-			ShortID:   query.Get("sid"),
+			PublicKey:             query.Get("pbk"),
+			ShortID:               query.Get("sid"),
+			SupportX25519MLKEM768: mlkem,
 		}
 	}
 
@@ -216,6 +256,7 @@ func vlessConfigFromURI(raw string) (nodeconfig.RuntimeConfig, []ConfigProblem) 
 
 	allowed := fieldSet(
 		"encryption", "security", "sni", "fp", "alpn", "flow", "pbk", "sid",
+		"support-x25519mlkem768",
 		"type", "host", "path", "allowInsecure", "insecure",
 		"pinnedPeerCertificateChainSha256",
 	)
@@ -506,6 +547,68 @@ func trojanConfigFromURI(raw string) (nodeconfig.RuntimeConfig, []ConfigProblem)
 	allowed := fieldSet(
 		"sni", "peer", "alpn", "allowInsecure", "insecure", "fp", "type",
 		"network", "path", "host", "security",
+	)
+	problems = append(problems, unknownQueryProblems(query, allowed)...)
+	return cfg, problems
+}
+
+// socks5ConfigFromURI 保留 URI 的用户认证、UDP 及本应用支持的 SOCKS5 TLS 参数。
+func socks5ConfigFromURI(raw string) (nodeconfig.RuntimeConfig, []ConfigProblem) {
+	parsed, err := url.Parse(raw)
+	if err != nil {
+		return nodeconfig.RuntimeConfig{}, []ConfigProblem{{
+			Diagnostic: nodeconfig.Diagnostic{Field: "", Code: nodeconfig.CodeInvalid, Message: "socks5 链接无法解析"},
+		}}
+	}
+	cfg := newConfig(nodeconfig.ProtocolSocks5, fragment(parsed))
+	problems := make([]ConfigProblem, 0)
+
+	cfg.Server.Host = parsed.Hostname()
+	if cfg.Server.Host == "" {
+		problems = append(problems, ConfigProblem{Diagnostic: nodeconfig.Diagnostic{Field: "server", Code: nodeconfig.CodeMissing, Message: "缺少服务器地址"}})
+	}
+	port, portProblems := configURLPort(parsed)
+	problems = append(problems, portProblems...)
+	cfg.Server.Port = port
+
+	if parsed.Path != "" && parsed.Path != "/" {
+		problems = append(problems, ConfigProblem{Diagnostic: nodeconfig.Diagnostic{
+			Field: "path", Code: nodeconfig.CodeUnsupported, Message: "SOCKS5 链接不支持路径参数",
+		}})
+	}
+	query, queryProblems := parseURIQuery(parsed)
+	problems = append(problems, queryProblems...)
+	tlsEnabled, tlsProblems := queryBoolValue(query, "tls")
+	problems = append(problems, tlsProblems...)
+	udp, udpProblems := queryBoolValue(query, "udp")
+	problems = append(problems, udpProblems...)
+	skipCertVerify := false
+	for _, key := range []string{"skip-cert-verify", "allowInsecure", "insecure"} {
+		value, boolProblems := queryBoolValue(query, key)
+		problems = append(problems, boolProblems...)
+		skipCertVerify = skipCertVerify || value
+	}
+	cfg.TLS = nodeconfig.TLSOptions{
+		Enabled:                tlsEnabled,
+		SkipCertVerify:         skipCertVerify,
+		CertificateFingerprint: query.Get("fingerprint"),
+	}
+	cfg.Transport = nodeconfig.TransportOptions{Type: nodeconfig.TransportTCP}
+
+	username := ""
+	password := ""
+	if parsed.User != nil {
+		username = parsed.User.Username()
+		password, _ = parsed.User.Password()
+	}
+	cfg.Socks5 = &nodeconfig.Socks5Options{
+		Username: username,
+		Password: password,
+		UDP:      udp,
+	}
+
+	allowed := fieldSet(
+		"tls", "udp", "skip-cert-verify", "allowInsecure", "insecure", "fingerprint",
 	)
 	problems = append(problems, unknownQueryProblems(query, allowed)...)
 	return cfg, problems

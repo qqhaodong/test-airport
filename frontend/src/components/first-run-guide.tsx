@@ -1353,7 +1353,7 @@ function FirstRunGuideContent({
         disabled={pasteItem.status === 'pending'}
         spellCheck={false}
         placeholder={
-          '每行一条 ss:// vmess:// vless:// trojan:// hysteria2:// 链接，或整份 base64 订阅\n也可以直接粘贴 Clash / mihomo YAML（含 proxies: 段）'
+          '每行一条 ss:// vmess:// vless:// trojan:// hysteria2:// socks5:// 链接，或整份 base64 订阅\n也可以直接粘贴 Clash / mihomo YAML（含 proxies: 段）'
         }
         onChange={(event) => updatePaste(event.target.value)}
       />

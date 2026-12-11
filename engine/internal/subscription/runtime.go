@@ -125,6 +125,8 @@ func ParseURIConfig(raw string) (nodeconfig.RuntimeConfig, error) {
 		cfg, problems = vmessConfigFromURI(line)
 	case "trojan":
 		cfg, problems = trojanConfigFromURI(line)
+	case "socks5":
+		cfg, problems = socks5ConfigFromURI(line)
 	default:
 		return nodeconfig.RuntimeConfig{}, &ParseError{
 			Kind:    "unsupported_scheme",
