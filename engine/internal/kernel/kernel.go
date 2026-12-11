@@ -730,7 +730,13 @@ func (p *Process) Stop(ctx context.Context, grace time.Duration) error {
 // doStop 实际停止逻辑（已持有 stopMu）。
 func (p *Process) doStop(ctx context.Context, grace time.Duration) error {
 	if process, ok := p.process.(guardedChildProcess); ok {
-		return process.stop(ctx, grace)
+		if err := process.stop(ctx, grace); err != nil {
+			return err
+		}
+		// The guardian has finished. Wait for the outer waiter to publish p.err
+		// and close p.done so Alive observes the exit when Stop returns.
+		<-p.done
+		return nil
 	}
 	pid := p.PID()
 	if pid <= 0 {
