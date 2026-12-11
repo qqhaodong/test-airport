@@ -2,28 +2,11 @@
 
 package main
 
-// 真实 launcher → engine → kernel 链路的父进程退出集成测试（审查 P1）。
-//
-// 与 internal/check 里的进程级测试不同，这里不用「测试二进制扮演引擎」：
-//  1. 用 `go build` 现场构建 cmd/ipcheck-engine 的**真实二进制**并运行它；
-//  2. 由独立的 launcher 进程（本测试二进制再入）按桌面端同样的方式拉起引擎
-//     （-dev / -data-dir / IPCHECK_TOKEN / IPCHECK_MIHOMO_BINARY），导入订阅、
-//     发起检查，等内核真的监听端口后写 ready.json——然后**不做任何清理**；
-//  3. 外层测试用 SIGKILL 让 launcher 直接消失（模拟 Electron 崩溃/被强杀）；
-//  4. 引擎靠自己生产代码里的 platform.WatchParent 发现父进程变化 → requestShutdown
-//     → stopActiveRuns → executor defer 整组回收内核 → 进程退出。
-//
-// 断言全部是进程级的：内核 PID 在退出前存活、父进程是引擎；launcher 死后引擎在
-// 有界时间内消失；内核 PID 随之消失；端口不再监听；握手文件与含凭据的任务目录被删。
-//
-// 环境缺口（如实记录）：Electron 本体无法在无显示环境里 headless 启动，launcher
-// 由测试进程扮演；它复刻的是同一份启动契约（参数、环境变量、退出即不管子进程），
-// 引擎与内核两段都是真实二进制/真实进程。
-
 import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -45,6 +28,8 @@ import (
 const (
 	launcherHelperEnv = "IPCHECK_LAUNCHER_HELPER"
 	launcherRootEnv   = "IPCHECK_LAUNCHER_ROOT"
+	launcherEngineEnv = "IPCHECK_LAUNCHER_ENGINE"
+	launcherPipeEnv   = "IPCHECK_LAUNCHER_TEST_PIPE"
 	launcherToken     = "launcher-test-token"
 )
 
@@ -56,13 +41,11 @@ const (
 
 // launcherReady 是 launcher 交给外层测试的事实：谁在跑、内核是谁的孩子、任务是否在跑。
 type launcherReady struct {
-	EnginePID   int    `json:"enginePid"`
-	KernelPID   int    `json:"kernelPid"`
-	KernelPPID  int    `json:"kernelPpid"`
-	KernelPort  string `json:"kernelPort"`
-	JobID       string `json:"jobId"`
-	JobStatus   string `json:"jobStatus"`
-	KernelChild bool   `json:"kernelChildOfEngine"`
+	EnginePID  int    `json:"enginePid"`
+	KernelPID  int    `json:"kernelPid"`
+	KernelPPID int    `json:"kernelPpid"`
+	KernelPort string `json:"kernelPort"`
+	JobStatus  string `json:"jobStatus"`
 }
 
 // TestMain 让同一个测试二进制在 launcher 模式下扮演「桌面主进程」。
@@ -73,8 +56,8 @@ func TestMain(m *testing.M) {
 	os.Exit(m.Run())
 }
 
-// TestLauncherExitStopsEngineAndKernel 是主体：真实 launcher 退出（被强杀）后，
-// 引擎必须靠生产 WatchParent 自行退出，并带走运行中的内核。
+// The launcher starts the real engine, runs a check with a listening synthetic
+// kernel, and leaves cleanup to the production processes after SIGKILL.
 func TestLauncherExitStopsEngineAndKernel(t *testing.T) {
 	if os.Getenv(launcherHelperEnv) == "1" {
 		t.Skip("launcher 助手模式由 TestMain 直接执行")
@@ -89,118 +72,199 @@ func TestLauncherExitStopsEngineAndKernel(t *testing.T) {
 		t.Skip("缺少 python3，无法运行内核桩")
 	}
 
-	root := t.TempDir()
-	engineBin := filepath.Join(root, "ipcheck-engine")
+	engineBin := filepath.Join(t.TempDir(), "ipcheck-engine")
 	buildEngineBinary(t, engineBin)
+	t.Run("parent_watch", func(t *testing.T) {
+		testLauncherCrash(t, engineBin, false, false)
+	})
+	if runtime.GOOS == "darwin" {
+		t.Run("managed_launcher_sigkill", func(t *testing.T) {
+			testLauncherCrash(t, engineBin, true, false)
+		})
+		t.Run("managed_engine_sigkill", func(t *testing.T) {
+			testLauncherCrash(t, engineBin, true, true)
+		})
+		t.Run("launcher_disconnected_before_handshake", func(t *testing.T) {
+			testDisconnectedLauncher(t, engineBin)
+		})
+	}
+}
+
+func testLauncherCrash(t *testing.T, engineBin string, withPipe, killEngine bool) {
+	t.Helper()
+	root := t.TempDir()
 	writeHangingKernel(t, root)
 	if err := os.MkdirAll(filepath.Join(root, "data"), 0o700); err != nil {
 		t.Fatalf("创建数据目录失败: %v", err)
 	}
 
-	var output strings.Builder
+	output, err := os.Create(filepath.Join(root, "launcher.log"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer output.Close()
 	launcher := exec.Command(os.Args[0], "-test.run=^$")
 	launcher.Env = append(os.Environ(),
 		launcherHelperEnv+"=1",
 		launcherRootEnv+"="+root,
+		launcherEngineEnv+"="+engineBin,
+		launcherPipeEnv+"="+strconv.FormatBool(withPipe),
 	)
-	launcher.Stdout = &output
-	launcher.Stderr = &output
+	launcher.Stdout = output
+	launcher.Stderr = output
 	if err := launcher.Start(); err != nil {
 		t.Fatalf("启动 launcher 失败: %v", err)
 	}
-	launcherAlive := true
+	launcherDone := make(chan error, 1)
+	go func() { launcherDone <- launcher.Wait(); close(launcherDone) }()
 	t.Cleanup(func() {
-		if launcherAlive && launcher.Process != nil {
-			_ = launcher.Process.Kill()
-			_, _ = launcher.Process.Wait()
-		}
+		_ = launcher.Process.Kill()
+		<-launcherDone
 	})
 
-	ready := waitReady(t, filepath.Join(root, "ready.json"), &output)
+	ready := waitReady(t, filepath.Join(root, "ready.json"), output.Name())
 	enginePID, kernelPID := ready.EnginePID, ready.KernelPID
+	guardianPID := 0
 
-	// 兜底：测试中途失败也不能把引擎/内核留在机器上。
-	t.Cleanup(func() {
-		if enginePID > 0 && pidAlive(enginePID) {
-			_ = syscall.Kill(enginePID, syscall.SIGKILL)
+	requireProcessRelation(t, enginePID, launcher.Process.Pid, 0)
+	requireProcessRelation(t, kernelPID, ready.KernelPPID, kernelPID)
+	if runtime.GOOS == "darwin" {
+		guardianPID = ready.KernelPPID
+		command := requireProcessRelation(t, guardianPID, enginePID, guardianPID)
+		if !strings.Contains(command, "/ipcheck-engine --kernel-guardian ") {
+			t.Fatalf("内核父进程不是本次启动的守卫")
 		}
-		if kernelPID > 0 && kernelPID != enginePID && pidAlive(kernelPID) {
-			_ = syscall.Kill(kernelPID, syscall.SIGKILL)
-		}
-	})
-
-	// 前置事实：引擎在跑、内核在跑、内核是引擎的直接子进程、任务真的在运行中。
-	if !pidAlive(enginePID) {
-		t.Fatalf("引擎进程 %d 未存活（launcher 未真正拉起引擎）\n%s", enginePID, output.String())
-	}
-	if !pidAlive(kernelPID) {
-		t.Fatalf("内核进程 %d 未存活\n%s", kernelPID, output.String())
-	}
-	if ready.KernelPPID != enginePID {
-		t.Fatalf("内核的父进程是 %d，不是引擎 %d——链路不是 launcher→engine→kernel\n%s",
-			ready.KernelPPID, enginePID, output.String())
+	} else if ready.KernelPPID != enginePID {
+		t.Fatalf("内核的父进程是 %d，期望 %d", ready.KernelPPID, enginePID)
 	}
 	if ready.JobStatus != "running" {
-		t.Fatalf("检查任务状态是 %q，期望 running（内核必须处于运行中才能验证回收）\n%s",
-			ready.JobStatus, output.String())
+		t.Fatalf("检查任务状态是 %q，期望 running", ready.JobStatus)
 	}
 
-	// 真实父进程消失：SIGKILL 不给 launcher 任何清理机会，等价于 Electron 崩溃/被强杀。
-	if err := launcher.Process.Signal(syscall.SIGKILL); err != nil {
-		t.Fatalf("强杀 launcher 失败: %v", err)
-	}
-	waitCh := make(chan error, 1)
-	go func() { waitCh <- launcher.Wait() }()
-	select {
-	case <-waitCh:
-		launcherAlive = false
-	case <-time.After(5 * time.Second):
-		t.Fatalf("launcher 未在限时内退出\n%s", output.String())
-	}
-	if pidAlive(launcher.Process.Pid) {
-		t.Fatal("launcher 被强杀后仍然存活")
-	}
-
-	// 生产 WatchParent 必须在有界时间内发现父进程消失并让引擎退出。
-	started := time.Now()
-	waitPIDGone(t, enginePID, engineExitBudget)
-	engineExit := time.Since(started)
-
-	// 引擎退出即代表关闭协调走完：内核必须已经被整组回收。
-	kernelStarted := time.Now()
-	waitPIDGone(t, kernelPID, kernelExitBudget)
-	kernelExit := time.Since(kernelStarted)
-
-	t.Logf("父进程被强杀后：引擎 %d 在 %s 内退出，内核 %d 在 %s 内被回收", enginePID, engineExit, kernelPID, kernelExit)
-
-	// 引擎日志必须留下生产 WatchParent 的关闭记录：这是"由父进程退出驱动"的直接证据，
-	// 而不是被测试额外发了 SIGTERM 或走了 /internal/shutdown。
-	logData, err := os.ReadFile(filepath.Join(root, "engine.log"))
-	if err != nil {
-		t.Fatalf("读取引擎日志失败: %v", err)
-	}
-	if !strings.Contains(string(logData), "parent process exited") {
-		t.Fatalf("引擎日志里没有父进程退出记录，说明退出不是 WatchParent 驱动的:\n%s", string(logData))
-	}
-
-	// 不能再监听：端口、握手文件、含凭据的任务目录都必须清理干净。
-	if ready.KernelPort != "" {
-		conn, err := net.DialTimeout("tcp", net.JoinHostPort("127.0.0.1", ready.KernelPort), 300*time.Millisecond)
-		if err == nil {
-			_ = conn.Close()
-			t.Fatalf("父进程退出后内核仍在监听 %s（孤儿内核）", ready.KernelPort)
+	// Do not use a PID alone for a signal after the observation window.
+	identities := make(map[int]string)
+	for _, pid := range []int{kernelPID, guardianPID, enginePID} {
+		if pid > 0 {
+			identity, err := queryTestProcessIdentity(pid)
+			if err != nil {
+				t.Fatalf("读取测试进程 %d 的身份失败: %v", pid, err)
+			}
+			identities[pid] = identity
 		}
 	}
-	if _, err := os.Stat(handshake.FilePath(filepath.Join(root, "data"))); !os.IsNotExist(err) {
-		t.Fatal("引擎退出后握手文件必须被删除")
+	t.Cleanup(func() {
+		if !t.Failed() {
+			return
+		}
+		for pid, identity := range identities {
+			if observed, err := queryTestProcessIdentity(pid); err == nil && observed == identity {
+				_ = syscall.Kill(pid, syscall.SIGKILL)
+			}
+		}
+	})
+
+	started := time.Now()
+	if killEngine {
+		if observed, err := queryTestProcessIdentity(enginePID); err != nil || observed != identities[enginePID] {
+			t.Fatalf("强杀前无法确认本次启动的引擎 %d", enginePID)
+		}
+		if err := syscall.Kill(enginePID, syscall.SIGKILL); err != nil {
+			t.Fatal(err)
+		}
+	} else {
+		if err := launcher.Process.Kill(); err != nil {
+			t.Fatal(err)
+		}
+		select {
+		case err := <-launcherDone:
+			var exitErr *exec.ExitError
+			if !errors.As(err, &exitErr) || exitErr.Sys().(syscall.WaitStatus).Signal() != syscall.SIGKILL {
+				t.Fatalf("launcher 未因 SIGKILL 退出: %v", err)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatal("launcher 未在限时内退出")
+		}
+	}
+	waitPIDGone(t, enginePID, engineExitBudget)
+	waitPIDGone(t, kernelPID, kernelExitBudget)
+	if guardianPID > 0 {
+		waitPIDGone(t, guardianPID, kernelExitBudget)
+	}
+	t.Logf("SIGKILL 后引擎和内核在 %s 内退出", time.Since(started))
+
+	if portDialable(ready.KernelPort) {
+		t.Fatalf("退出后内核仍在监听 %s", ready.KernelPort)
 	}
 	runtimeDir := filepath.Join(root, "data", "runtime")
 	entries, err := os.ReadDir(runtimeDir)
 	if err != nil && !os.IsNotExist(err) {
 		t.Fatalf("读取运行时目录失败: %v", err)
 	}
-	for _, entry := range entries {
-		t.Fatalf("退出后仍残留任务目录 %s（含凭据配置）", entry.Name())
+	if len(entries) > 0 {
+		t.Fatalf("退出后仍残留任务目录，共 %d 个", len(entries))
+	}
+	if killEngine {
+		if !pidAlive(launcher.Process.Pid) {
+			t.Fatal("只强杀了引擎时，launcher 应继续运行")
+		}
+		return
+	}
+
+	if !withPipe {
+		logData, err := os.ReadFile(filepath.Join(root, "engine.log"))
+		if err != nil {
+			t.Fatalf("读取引擎日志失败: %v", err)
+		}
+		if !strings.Contains(string(logData), "parent process exited") {
+			t.Fatalf("引擎日志缺少 launcher 退出记录:\n%s", string(logData))
+		}
+	}
+
+	if _, err := os.Stat(handshake.FilePath(filepath.Join(root, "data"))); !os.IsNotExist(err) {
+		t.Fatal("引擎退出后握手文件必须被删除")
+	}
+}
+
+func queryTestProcessIdentity(pid int) (string, error) {
+	output, err := exec.Command("ps", "-ww", "-p", strconv.Itoa(pid), "-o", "lstart=,command=").Output()
+	return strings.TrimSpace(string(output)), err
+}
+
+func requireProcessRelation(t *testing.T, pid, parent, group int) string {
+	t.Helper()
+	output, err := exec.Command("ps", "-ww", "-p", strconv.Itoa(pid), "-o", "ppid=,pgid=,command=").Output()
+	if err != nil {
+		t.Fatalf("确认测试进程 %d 归属: %v", pid, err)
+	}
+	fields := strings.Fields(string(output))
+	if len(fields) < 3 || fields[0] != strconv.Itoa(parent) || group > 0 && fields[1] != strconv.Itoa(group) {
+		t.Fatalf("PID %d 的父进程或组不匹配: %s", pid, output)
+	}
+	return strings.Join(fields[2:], " ")
+}
+
+func testDisconnectedLauncher(t *testing.T, engineBin string) {
+	t.Helper()
+	dataDir := filepath.Join(t.TempDir(), "data")
+	reader, writer, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reader.Close()
+	if err := writer.Close(); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	engine := exec.CommandContext(ctx, engineBin, "-dev", "-data-dir", dataDir)
+	engine.Env = append(os.Environ(), "IPCHECK_LAUNCHER_LIFETIME=1")
+	engine.ExtraFiles = []*os.File{nil, nil, reader}
+	output, err := engine.CombinedOutput()
+	if err == nil || !strings.Contains(string(output), "launcher lifetime channel closed") {
+		t.Fatalf("引擎应拒绝已断开的启动通道: %v\n%s", err, output)
+	}
+	if _, err := os.Stat(dataDir); !os.IsNotExist(err) {
+		t.Fatalf("断开启动通道后引擎仍创建了数据目录: %v", err)
 	}
 }
 
@@ -222,7 +286,7 @@ func buildEngineBinary(t *testing.T, out string) {
 
 // writeHangingKernel 生成「记录自身 PID 与父 PID → exec 挂起模式的假内核」包装脚本。
 //
-// exec 不换 PID，所以 pid 文件里的 $$ 就是内核进程本身，$PPID 是拉起它的引擎进程；
+// exec 不换 PID，所以 pid 文件里的 $$ 就是内核进程本身，$PPID 是拉起它的进程；
 // 这两个值让测试能按进程树断言，而不是只看配置文件出现。
 func writeHangingKernel(t *testing.T, root string) (binaryPath, pidFile string) {
 	t.Helper()
@@ -258,7 +322,7 @@ func writeHangingKernel(t *testing.T, root string) (binaryPath, pidFile string) 
 }
 
 // waitReady 等 launcher 给出就绪事实；超时把所有输出抛出来便于定位。
-func waitReady(t *testing.T, path string, output *strings.Builder) launcherReady {
+func waitReady(t *testing.T, path, logPath string) launcherReady {
 	t.Helper()
 	deadline := time.Now().Add(60 * time.Second)
 	for time.Now().Before(deadline) {
@@ -271,7 +335,8 @@ func waitReady(t *testing.T, path string, output *strings.Builder) launcherReady
 		}
 		time.Sleep(50 * time.Millisecond)
 	}
-	t.Fatalf("launcher 未在限时内就绪\n%s", output.String())
+	output, _ := os.ReadFile(logPath)
+	t.Fatalf("launcher 未在限时内就绪\n%s", output)
 	return launcherReady{}
 }
 
@@ -309,20 +374,52 @@ func runLauncherHelper() int {
 	}
 	defer func() { _ = logFile.Close() }()
 
-	engine := exec.Command(filepath.Join(root, "ipcheck-engine"), "-dev", "-port", "0", "-data-dir", dataDir)
+	engine := exec.Command(os.Getenv(launcherEngineEnv), "-dev", "-port", "0", "-data-dir", dataDir)
 	engine.Env = append(os.Environ(),
 		"IPCHECK_TOKEN="+launcherToken,
 		"IPCHECK_TEST_KERNEL=1",
 		"IPCHECK_MIHOMO_BINARY="+filepath.Join(root, "bin", "mihomo"),
 		"IPCHECK_LOG_LEVEL=debug",
+		"IPCHECK_LAUNCHER_LIFETIME=0",
 	)
 	engine.Stdout = logFile
 	engine.Stderr = logFile
+	var logWriter *os.File
+	if os.Getenv(launcherPipeEnv) == "true" {
+		reader, writer, err := os.Pipe()
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "launcher: 建立生命周期管道失败: %v\n", err)
+			return 1
+		}
+		defer reader.Close()
+		defer writer.Close()
+		engine.ExtraFiles = []*os.File{nil, nil, reader}
+		engine.Env = append(engine.Env, "IPCHECK_LAUNCHER_LIFETIME=1")
+
+		// Electron owns the log reader. It closes along with the lifetime pipe
+		// if Electron is killed, before the engine can finish logging its exit.
+		var logReader *os.File
+		logReader, logWriter, err = os.Pipe()
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "launcher: 建立日志管道失败: %v\n", err)
+			return 1
+		}
+		defer logReader.Close()
+		defer logWriter.Close()
+		engine.Stdout = logWriter
+		engine.Stderr = logWriter
+		go io.Copy(logFile, logReader)
+	}
 	if err := engine.Start(); err != nil {
 		fmt.Fprintf(os.Stderr, "launcher: 启动引擎失败: %v\n", err)
 		return 1
 	}
-	// 故意不 Wait、不 Kill：父进程死得干净利落，才能验证引擎自己的看护逻辑。
+	if logWriter != nil {
+		_ = logWriter.Close()
+	}
+	// Reap a dead engine while the launcher is still alive. The launcher never
+	// stops the engine or the kernel.
+	go engine.Wait()
 
 	info, err := waitHandshake(dataDir, 30*time.Second)
 	if err != nil {
@@ -355,13 +452,11 @@ func runLauncherHelper() int {
 	}
 
 	ready := launcherReady{
-		EnginePID:   info.PID,
-		KernelPID:   kernelPID,
-		KernelPPID:  kernelPPID,
-		KernelPort:  port,
-		JobID:       jobID,
-		JobStatus:   status,
-		KernelChild: kernelPPID == info.PID,
+		EnginePID:  info.PID,
+		KernelPID:  kernelPID,
+		KernelPPID: kernelPPID,
+		KernelPort: port,
+		JobStatus:  status,
 	}
 	payload, err := json.Marshal(ready)
 	if err != nil {

@@ -10,6 +10,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"log/slog"
 	"net"
 	"net/http"
@@ -84,6 +85,57 @@ func run() error {
 	logLevel := envString("IPCHECK_LOG_LEVEL", "info")
 	logger := newLogger(logLevel)
 
+	launcherLifetime, err := platform.OpenLauncherLifetime()
+	if err != nil {
+		return err
+	}
+	// SIGTERM, /internal/shutdown and launcher loss cancel the tasks derived
+	// from appCtx. The managed Darwin launcher can disappear before handshake.
+	appCtx, appCancel := context.WithCancel(context.Background())
+	defer appCancel()
+	var shutdownOnce sync.Once
+	shutdownCh := make(chan struct{})
+	requestShutdown := func() {
+		shutdownOnce.Do(func() {
+			appCancel()
+			close(shutdownCh)
+		})
+	}
+	onParentExit := func(parentErr error) {
+		if parentErr != nil {
+			logger.Warn("parent process monitor failed; shutting down", "error", parentErr)
+		} else {
+			logger.Warn("parent process exited; shutting down")
+		}
+		requestShutdown()
+	}
+	if launcherLifetime != nil {
+		// When Electron dies it also closes the log readers. Let writes to
+		// stderr return EPIPE while the lifetime watcher shuts down the engine.
+		brokenPipe := make(chan os.Signal, 1)
+		signal.Notify(brokenPipe, syscall.SIGPIPE)
+		defer signal.Stop(brokenPipe)
+		defer func() {
+			appCancel()
+			_ = launcherLifetime.Close()
+		}()
+		go func() {
+			var data [1]byte
+			_, err := launcherLifetime.Read(data[:])
+			if appCtx.Err() != nil {
+				return
+			}
+			switch err {
+			case io.EOF:
+				onParentExit(nil)
+			case nil:
+				onParentExit(errors.New("unexpected data on launcher lifetime channel"))
+			default:
+				onParentExit(err)
+			}
+		}()
+	}
+
 	// C1 生产启动闸门：正式模式必须使用完整、可验证、且覆盖当前平台的版本锁。
 	// 空摘要 / 非官方下载前缀 / 未登记平台都在这里失败，绝不"先起来再说"。
 	// 开发模式不拦（夹具仅限 -dev + IPCHECK_TEST_KERNEL），但也绝不放宽安装校验。
@@ -145,22 +197,10 @@ func run() error {
 	}
 
 	startedAt := time.Now()
-	// 应用级父上下文：任务级 ctx 都从它派生。SIGTERM / /internal/shutdown /
-	// 父进程退出三条路径都会取消它，让活动检查（含内核进程组）能被真正打断。
-	appCtx, appCancel := context.WithCancel(context.Background())
-	defer appCancel()
-	var shutdownOnce sync.Once
-	shutdownCh := make(chan struct{})
-	requestShutdown := func() {
-		shutdownOnce.Do(func() {
-			appCancel()
-			close(shutdownCh)
-		})
-	}
 
 	// 本地数据库：与握手文件同在 dataDir，权限 0600。迁移在 Open 内幂等执行。
 	// 启动即打开（而不是首次请求才打开），保证 /api/v1/meta 的计数一开始就是真实值。
-	startupCtx, startupCancel := context.WithTimeout(context.Background(), 10*time.Second)
+	startupCtx, startupCancel := context.WithTimeout(appCtx, 10*time.Second)
 	subscriptionStore, storeErr := store.Open(startupCtx, filepath.Join(absDataDir, "ipcheck.db"))
 	if storeErr != nil {
 		startupCancel()
@@ -171,7 +211,7 @@ func run() error {
 	// 强退对账：上一次进程没走完退出清理时，check_runs 里会留下 queued/running
 	// 的幽灵运行。启动时统一改成 interrupted（已完成的结果保留），否则界面会
 	// 永远显示「运行中」。只改状态，不动 run/recovery 计数与任何历史记录。
-	reconcileCtx, reconcileCancel := context.WithTimeout(context.Background(), 5*time.Second)
+	reconcileCtx, reconcileCancel := context.WithTimeout(appCtx, 5*time.Second)
 	reconcileInterruptedRuns(reconcileCtx, subscriptionStore, logger)
 	reconcileCancel()
 
@@ -187,7 +227,7 @@ func run() error {
 
 	// 分发服务：令牌持久化在 settings 里，重启后订阅地址不变（PRD 5.1.6（2））。
 	// 只监听 127.0.0.1，不对外暴露；每次拉取都落一条记录（30 天淘汰）。
-	tokenCtx, tokenCancel := context.WithTimeout(context.Background(), 3*time.Second)
+	tokenCtx, tokenCancel := context.WithTimeout(appCtx, 3*time.Second)
 	distributionToken, tokenErr := subscriptionStore.GetSetting(tokenCtx, "distribution.token")
 	if tokenErr != nil || strings.TrimSpace(distributionToken) == "" {
 		generated, genErr := distribute.NewToken()
@@ -412,6 +452,9 @@ func run() error {
 	// 只读降级时不启动调度器后台循环：触发本身不写库，但执行体（自动刷新 /
 	// 定时检查）是写路径。入口守卫已经挡住它们，这里连循环都不起——只读期间
 	// 不留任何可能写数据的后台活动（防御纵深，两处缺一不可）。
+	if err := appCtx.Err(); err != nil {
+		return err
+	}
 	if readonly, cause, reason := engineAPI.ReadonlyState(); readonly {
 		logger.Warn("只读模式下调度器不启动", "cause", cause, "reason", reason)
 	} else {
@@ -432,6 +475,9 @@ func run() error {
 		Version:          version,
 		BaseURL:          fmt.Sprintf("http://127.0.0.1:%d", tcpAddr.Port),
 	}
+	if err := appCtx.Err(); err != nil {
+		return err
+	}
 	if err := handshake.Write(absDataDir, info); err != nil {
 		return err
 	}
@@ -440,6 +486,9 @@ func run() error {
 			logger.Warn("remove handshake file failed", "error", err)
 		}
 	}()
+	if err := appCtx.Err(); err != nil {
+		return err
+	}
 
 	server := &http.Server{
 		Handler:           engineAPI,
@@ -461,16 +510,9 @@ func run() error {
 		}
 	}()
 
-	watchCtx, stopWatch := context.WithCancel(context.Background())
-	defer stopWatch()
-	go platform.WatchParent(watchCtx, 2*time.Second, func(parentErr error) {
-		if parentErr != nil {
-			logger.Warn("parent process monitor failed; shutting down", "error", parentErr)
-		} else {
-			logger.Warn("parent process exited; shutting down")
-		}
-		requestShutdown()
-	})
+	if launcherLifetime == nil {
+		go platform.WatchParent(appCtx, 2*time.Second, onParentExit)
+	}
 
 	logger.Info("engine listening",
 		"addr", listener.Addr().String(),

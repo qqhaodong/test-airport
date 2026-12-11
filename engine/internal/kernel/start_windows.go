@@ -64,7 +64,7 @@ type pipeCleanup struct {
 // startPlatform 是 Windows 专用的进程启动路径。
 // 使用 STARTUPINFOEX + PROC_THREAD_ATTRIBUTE_JOB_LIST 原子创建进程并分配到 Job。
 // 返回：创建时句柄 owner、Job 句柄、deferred stdio cleanup、error。
-func startPlatform(binary string, args, env []string, dir string, stdout, stderr io.Writer) (childProcess, uintptr, func() error, error) {
+func startPlatform(binary string, args, env []string, dir string, stdout, stderr io.Writer, _ bool) (childProcess, uintptr, func() error, error) {
 	// 需要将 io.Writer 转换为 *os.File（CreateProcessW 需要文件句柄）
 	stdoutFile, stderrFile, pipeCleanup, err := writerToFile(stdout, stderr)
 	if err != nil {

@@ -560,7 +560,11 @@ type Process struct {
 
 // Start 启动内核进程；stdout/stderr 交给调用方接管（通常写日志文件）。
 func Start(binary string, args, env []string, dir string, stdout, stderr io.Writer) (*Process, error) {
-	process, jobHandle, stdioCleanup, err := startPlatform(binary, args, env, dir, stdout, stderr)
+	return startKernelProcess(binary, args, env, dir, stdout, stderr, false)
+}
+
+func startKernelProcess(binary string, args, env []string, dir string, stdout, stderr io.Writer, ownsWorkDir bool) (*Process, error) {
+	process, jobHandle, stdioCleanup, err := startPlatform(binary, args, env, dir, stdout, stderr, ownsWorkDir)
 	if err != nil {
 		return nil, fmt.Errorf("kernel: %w", err)
 	}
@@ -575,21 +579,27 @@ func Start(binary string, args, env []string, dir string, stdout, stderr io.Writ
 	}
 	watchCtx, stopWatch := context.WithCancel(context.Background())
 	p.parentWatchCancel = stopWatch
+	_, guarded := process.(guardedChildProcess)
 
-	// 等待主进程退出
+	// On Darwin the guardian's Wait includes termination of the whole group.
 	go func() {
 		p.err = process.Wait()
 		close(p.done)
+		if guarded {
+			stopWatch()
+		}
 	}()
 
 	// Keep parent monitoring until the entire Job/process group is empty. The root
 	// Wait may finish while descendants remain alive.
-	go func() {
-		stopParentWatchAfterJobExit(watchCtx, p.done, func() (bool, error) {
-			alive, err := p.groupAlive()
-			return !alive, err
-		}, stopWatch)
-	}()
+	if !guarded {
+		go func() {
+			stopParentWatchAfterJobExit(watchCtx, p.done, func() (bool, error) {
+				alive, err := p.groupAlive()
+				return !alive, err
+			}, stopWatch)
+		}()
+	}
 	go platform.WatchParent(watchCtx, 2*time.Second, func(parentErr error) {
 		if parentErr != nil {
 			_, _ = fmt.Fprintf(os.Stderr, "kernel: parent monitor failed; stopping kernel tree: %v\n", parentErr)
@@ -719,6 +729,9 @@ func (p *Process) Stop(ctx context.Context, grace time.Duration) error {
 
 // doStop 实际停止逻辑（已持有 stopMu）。
 func (p *Process) doStop(ctx context.Context, grace time.Duration) error {
+	if process, ok := p.process.(guardedChildProcess); ok {
+		return process.stop(ctx, grace)
+	}
 	pid := p.PID()
 	if pid <= 0 {
 		return nil

@@ -132,7 +132,7 @@ func (m *Manager) OpenNode(ctx context.Context, node NodeSpec) (Endpoint, func()
 	}
 	cleanup.closeLog = closeLog
 
-	process, err := Start(binary, []string{"-d", dir, "-f", configPath}, nil, dir, logWriter, logWriter)
+	process, err := startKernelProcess(binary, []string{"-d", dir, "-f", configPath}, nil, dir, logWriter, logWriter, true)
 	if err != nil {
 		// Check if error contains pending cleanup
 		if cleanupHandle, hasPending := HasPendingCleanup(err); hasPending {

@@ -15,6 +15,10 @@ type childProcess interface {
 	Close() error
 }
 
+type guardedChildProcess interface {
+	stop(ctx context.Context, grace time.Duration) error
+}
+
 type processHandleOps interface {
 	Wait(handle uintptr) error
 	Terminate(handle uintptr) error

@@ -1,4 +1,4 @@
-//go:build !windows
+//go:build !windows && !darwin
 
 package kernel
 
@@ -12,7 +12,7 @@ import (
 // startPlatform 是 Unix 专用的进程启动路径。
 // 使用标准 os/exec，进程组由 Setpgid 自动管理。
 // 返回：进程控制器、进程组标识、deferred stdio cleanup（Unix 为 nil）、error。
-func startPlatform(binary string, args, env []string, dir string, stdout, stderr io.Writer) (childProcess, uintptr, func() error, error) {
+func startPlatform(binary string, args, env []string, dir string, stdout, stderr io.Writer, _ bool) (childProcess, uintptr, func() error, error) {
 	cmd := exec.Command(binary, args...)
 	cmd.Dir = dir
 	cmd.Env = append(os.Environ(), env...)

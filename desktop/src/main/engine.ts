@@ -405,6 +405,7 @@ export class EngineSupervisor extends EventEmitter {
     this.spawnError = null
     if (this.stopping || this.shutdownUnconfirmed) return
 
+    const hasLauncherLifetime = process.platform === 'darwin'
     const child = (this.options.spawnProcess ?? spawn)(this.options.enginePath, [], {
       env: {
         ...process.env,
@@ -414,10 +415,11 @@ export class EngineSupervisor extends EventEmitter {
         // 阶段 A 返工：托管模式通知 Go 侧接入代理解析桥（fd 3/4 继承管道）；
         // 独立引擎无此标志，system 模式显式 503，不静默直连。
         IPCHECK_PROXY_BRIDGE: '1',
+        ...(hasLauncherLifetime ? { IPCHECK_LAUNCHER_LIFETIME: '1' } : {}),
       },
       // fd 3/4 是阶段 A 的代理解析能力通道（请求/响应两个专用继承管道）；
-      // stdout/stderr 照旧只接日志，通道不复用会落盘的流。
-      stdio: ['ignore', 'pipe', 'pipe', 'pipe', 'pipe'],
+      // macOS 的 fd 5 持有到 Electron 退出，由系统关闭，单独用于监测应用生命周期。
+      stdio: ['ignore', 'pipe', 'pipe', 'pipe', 'pipe', ...(hasLauncherLifetime ? ['pipe' as const] : [])],
       detached: process.platform !== 'win32',
       windowsHide: true,
     })
