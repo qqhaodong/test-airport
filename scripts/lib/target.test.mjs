@@ -15,19 +15,19 @@ describe('引擎产物路径：Node 架构名必须映射到 Go 命名', () => {
   it('Intel macOS 解析到 darwin-amd64，而不是 darwin-x64', () => {
     expect(engineDirName('darwin', 'x64')).toBe('darwin-amd64')
     expect(engineArtifactPath('/repo', 'darwin', 'x64')).toBe(
-      '/repo/build/engine/darwin-amd64/ipcheck-engine',
+      path.join('/repo', 'build', 'engine', 'darwin-amd64', 'ipcheck-engine'),
     )
   })
 
   it('Apple Silicon 解析到 darwin-arm64', () => {
     expect(engineArtifactPath('/repo', 'darwin', 'arm64')).toBe(
-      '/repo/build/engine/darwin-arm64/ipcheck-engine',
+      path.join('/repo', 'build', 'engine', 'darwin-arm64', 'ipcheck-engine'),
     )
   })
 
   it('Windows 带 .exe，ia32 映射到 386', () => {
     expect(engineArtifactPath('C:/repo', 'win32', 'ia32')).toBe(
-      'C:/repo/build/engine/win32-386/ipcheck-engine.exe',
+      path.join('C:/repo', 'build', 'engine', 'win32-386', 'ipcheck-engine.exe'),
     )
   })
 

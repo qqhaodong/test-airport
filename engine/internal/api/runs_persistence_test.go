@@ -254,6 +254,7 @@ func TestNodesLatestResultsAggregatesPerNode(t *testing.T) {
 	if err != nil {
 		t.Fatalf("打开数据库失败: %v", err)
 	}
+	t.Cleanup(func() { _ = st.Close() })
 
 	mustSave := func(t *testing.T, job check.Job) {
 		t.Helper()

@@ -549,6 +549,9 @@ type Process struct {
 	jobOps            jobOperations
 	parentWatchCancel context.CancelFunc
 
+	// stdioCleanup boundedly drains and closes stdio pipes (Windows only)
+	stdioCleanup func() error
+
 	// 并发安全和幂等性：Stop 可能被多次/并发调用
 	stopMu     sync.Mutex
 	stopResult error // terminal result，首次 Stop 的结果
@@ -557,17 +560,18 @@ type Process struct {
 
 // Start 启动内核进程；stdout/stderr 交给调用方接管（通常写日志文件）。
 func Start(binary string, args, env []string, dir string, stdout, stderr io.Writer) (*Process, error) {
-	process, jobHandle, err := startPlatform(binary, args, env, dir, stdout, stderr)
+	process, jobHandle, stdioCleanup, err := startPlatform(binary, args, env, dir, stdout, stderr)
 	if err != nil {
 		return nil, fmt.Errorf("kernel: %w", err)
 	}
 
 	p := &Process{
-		pid:       process.PID(),
-		process:   process,
-		jobHandle: jobHandle,
-		jobOps:    platformJobOperations{},
-		done:      make(chan struct{}),
+		pid:          process.PID(),
+		process:      process,
+		jobHandle:    jobHandle,
+		jobOps:       platformJobOperations{},
+		done:         make(chan struct{}),
+		stdioCleanup: stdioCleanup,
 	}
 	watchCtx, stopWatch := context.WithCancel(context.Background())
 	p.parentWatchCancel = stopWatch
@@ -787,6 +791,21 @@ func (p *Process) doStop(ctx context.Context, grace time.Duration) error {
 
 	// 确认 Job 已清空且主进程已回收，安全释放内核句柄。
 	var cleanupErr error
+
+	// Windows: Bounded drain of stdio pipes after Job termination.
+	// All process write ends are now closed, so copy goroutines should finish.
+	// Stdio cleanup timeout is non-critical - Job and process are terminated,
+	// pipes will drain eventually or be closed when parent exits.
+	if p.stdioCleanup != nil {
+		drainErr := p.stdioCleanup()
+		if drainErr != nil {
+			// Report non-critical error but don't fail Stop
+			// Job/process handles will be released regardless
+			_, _ = fmt.Fprintf(os.Stderr, "kernel: stdio cleanup failed (non-critical): %v\n", drainErr)
+		}
+		p.stdioCleanup = nil
+	}
+
 	// 关闭 Job 句柄
 	if p.jobHandle != 0 {
 		if err := p.closeJobHandle(); err != nil {

@@ -197,7 +197,9 @@ async function main() {
           pageWs = page.webSocketDebuggerUrl
           break
         }
-      } catch {}
+      } catch {
+        // Electron may not have opened its debugging endpoint yet.
+      }
       await sleep(500)
     }
 

@@ -1,3 +1,4 @@
+import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import {
   engineArtifactPath,
@@ -49,19 +50,19 @@ describe('桌面壳查找路径与构建脚本产物路径一致', () => {
 
   it('Intel macOS 查找 darwin-amd64/ipcheck-engine', () => {
     expect(engineBinaryPath(root, 'darwin', 'x64')).toBe(
-      '/tmp/ipcheck-root/build/engine/darwin-amd64/ipcheck-engine',
+      path.join(root, 'build', 'engine', 'darwin-amd64', 'ipcheck-engine'),
     )
   })
 
   it('Apple Silicon 查找 darwin-arm64/ipcheck-engine', () => {
     expect(engineBinaryPath(root, 'darwin', 'arm64')).toBe(
-      '/tmp/ipcheck-root/build/engine/darwin-arm64/ipcheck-engine',
+      path.join(root, 'build', 'engine', 'darwin-arm64', 'ipcheck-engine'),
     )
   })
 
   it('Windows 产物带 .exe 后缀', () => {
     expect(engineBinaryPath(root, 'win32', 'x64')).toBe(
-      '/tmp/ipcheck-root/build/engine/win32-amd64/ipcheck-engine.exe',
+      path.join(root, 'build', 'engine', 'win32-amd64', 'ipcheck-engine.exe'),
     )
   })
 

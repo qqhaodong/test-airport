@@ -25,6 +25,8 @@ import { SubscriptionEditDialog } from './subscription-edit-dialog'
 import { CHECKS_UNAVAILABLE_HINT, CHECKS_UNAVAILABLE_NOTICE } from './checks-gate'
 import { useRefreshSubscription, useSubscriptions } from '../api/catalog'
 import { describeSourceAccounting } from './import-accounting'
+import { getMenuItems, handleMenuKeyboard } from '../lib/menu-keyboard'
+import { moveFocusRelative } from '../lib/focus-navigation'
 
 const ALL_ITEMS: CheckItem[] = ['ai', 'streaming', 'purity', 'speed']
 
@@ -103,6 +105,8 @@ export function SchedulePanel({ enabled, checksReady }: { enabled: boolean; chec
   const [menuFor, setMenuFor] = useState<string | null>(null)
   const [message, setMessage] = useState<string | null>(null)
   const [formError, setFormError] = useState<string | null>(null)
+  const menuTriggerRefs = useRef<Map<string, HTMLElement>>(new Map())
+  const menuListRefs = useRef<Map<string, HTMLDivElement>>(new Map())
 
   const scheduler: SchedulerState | undefined = query.data?.scheduler
   const items = query.data?.items ?? []
@@ -193,6 +197,7 @@ export function SchedulePanel({ enabled, checksReady }: { enabled: boolean; chec
     })
   }
 
+
   const toggle = (schedule: ScheduleEntry) => {
     update.mutate(
       { id: schedule.id, patch: { enabled: !schedule.enabled } },
@@ -260,6 +265,81 @@ export function SchedulePanel({ enabled, checksReady }: { enabled: boolean; chec
       onError: (error) => setMessage(error instanceof Error ? error.message : '拉取失败'),
     })
   }
+
+  // 椭圆菜单打开时聚焦第一项，键盘导航与焦点管理
+  useEffect(() => {
+    if (!menuFor) return
+
+    const menuList = menuListRefs.current.get(menuFor)
+    if (!menuList) return
+    const triggerWrapper = menuTriggerRefs.current.get(menuFor)
+
+    // 聚焦第一个可用项
+    const items = getMenuItems(menuList)
+    const firstItem = items[0]
+    if (firstItem) {
+      firstItem.focus()
+    }
+
+    const onKeyDown = (event: KeyboardEvent) => {
+      // Escape: 关闭菜单并立即恢复焦点到触发按钮
+      if (event.key === 'Escape') {
+        event.preventDefault()
+        event.stopPropagation()
+        setMenuFor(null)
+        setTimeout(() => {
+          const triggerButton = triggerWrapper?.querySelector('button')
+          if (triggerButton && document.body.contains(triggerButton)) {
+            triggerButton.focus()
+          }
+        }, 0)
+        return
+      }
+
+      // Tab/Shift+Tab: 关闭菜单，移动焦点到 trigger 的前/后控件
+      if (event.key === 'Tab') {
+        event.preventDefault()
+        event.stopPropagation()
+        const direction = event.shiftKey ? -1 : 1
+        setMenuFor(null)
+        setTimeout(() => {
+          const triggerButton = triggerWrapper?.querySelector('button')
+          if (triggerButton && document.body.contains(triggerButton)) {
+            // 尝试移动到相邻控件，失败则回到 trigger
+            if (!moveFocusRelative(triggerButton, direction)) {
+              triggerButton.focus()
+            }
+          }
+        }, 0)
+        return
+      }
+
+      // 方向键、Home/End 导航
+      if (handleMenuKeyboard(event, menuList)) {
+        event.preventDefault()
+        event.stopPropagation()
+      }
+    }
+
+    const onPointerDown = (event: MouseEvent) => {
+      if (menuList && !menuList.contains(event.target as Node)) {
+        // 点击菜单外关闭（但允许点击触发按钮切换）
+        if (triggerWrapper && triggerWrapper.contains(event.target as Node)) {
+          return
+        }
+        // 点击菜单外，不恢复焦点（尊重点击目标）
+        setMenuFor(null)
+      }
+    }
+
+    window.addEventListener('keydown', onKeyDown)
+    window.addEventListener('mousedown', onPointerDown)
+
+    return () => {
+      window.removeEventListener('keydown', onKeyDown)
+      window.removeEventListener('mousedown', onPointerDown)
+    }
+  }, [menuFor])
 
   if (!enabled) {
     return (
@@ -508,18 +588,33 @@ export function SchedulePanel({ enabled, checksReady }: { enabled: boolean; chec
                     >
                       立即执行
                     </Button>
-                    <div className="app-schedule-menu">
+                    <div
+                      className="app-schedule-menu"
+                      ref={(el: HTMLDivElement | null) => {
+                        if (el) menuTriggerRefs.current.set(schedule.id, el)
+                        else menuTriggerRefs.current.delete(schedule.id)
+                      }}
+                    >
                       <Button
                         size="sm"
                         variant="ghost"
                         aria-label={`更多操作 ${schedule.name}`}
                         aria-expanded={menuFor === schedule.id}
+                      aria-haspopup="menu"
                         onClick={() => setMenuFor(menuFor === schedule.id ? null : schedule.id)}
                       >
                         ⋯
                       </Button>
                       {menuFor === schedule.id && (
-                        <div className="app-schedule-menu__list" role="menu">
+                      <div
+                        className="app-schedule-menu__list"
+                        role="menu"
+                        aria-label={`${schedule.name} 操作菜单`}
+                        ref={(el) => {
+                          if (el) menuListRefs.current.set(schedule.id, el)
+                          else menuListRefs.current.delete(schedule.id)
+                        }}
+                      >
                           <button
                             type="button"
                             role="menuitem"

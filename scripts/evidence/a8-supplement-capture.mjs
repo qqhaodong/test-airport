@@ -186,15 +186,6 @@ async function screenshot(name) {
   return name
 }
 
-async function waitForText(text, timeoutMs = 12000) {
-  const deadline = Date.now() + timeoutMs
-  while (Date.now() < deadline) {
-    if ((await evaluate(`document.body.textContent.includes(${JSON.stringify(text)}) ? 'yes' : 'no'`)) === 'yes') return true
-    await sleep(250)
-  }
-  return false
-}
-
 async function setupTheme(isDark) {
   if (isDark) {
     await evaluate(`
@@ -259,7 +250,9 @@ async function main() {
           pageWs = page.webSocketDebuggerUrl
           break
         }
-      } catch {}
+      } catch {
+        // Electron may not have opened its debugging endpoint yet.
+      }
       await sleep(1000)
     }
 

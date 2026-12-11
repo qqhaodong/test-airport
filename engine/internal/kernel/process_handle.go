@@ -42,15 +42,28 @@ func closeOwnedResourcesAfterSetupFailure(cause error, cleanup func() error) (fu
 	return cleanup, joinCleanupCloseError(cause, "close owned resources after setup failure", cleanup())
 }
 
+// retainCleanupOwner attempts cleanup indefinitely in the background.
+// Ownership is never abandoned - cleanup continues until it succeeds.
+// This ensures resources are not released while the process may still be alive.
+//
+// Retries with exponential backoff (100ms to 5s), reporting failures periodically.
 func retainCleanupOwner(cleanup func() error, report func(attempt int, err error)) {
 	go func() {
 		delay := 100 * time.Millisecond
+
 		for attempt := 1; ; attempt++ {
+			// Attempt cleanup
 			if err := cleanup(); err == nil {
+				// Success - ownership released
 				return
 			} else if report != nil {
-				report(attempt, err)
+				// Report failure (periodically to avoid spam)
+				if attempt == 1 || attempt%10 == 0 {
+					report(attempt, err)
+				}
 			}
+
+			// Exponential backoff
 			time.Sleep(delay)
 			if delay < 5*time.Second {
 				delay *= 2

@@ -1,6 +1,7 @@
-import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync, mkdirSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { spawn, type SpawnOptions } from 'node:child_process'
 import { afterEach, describe, expect, it } from 'vitest'
 import type { EngineState } from '@ipcheck/contracts'
 import { EngineSupervisor } from './engine'
@@ -127,22 +128,23 @@ function makeHarness(
   const root = mkdtempSync(path.join(tmpdir(), 'ipcheck-engine-recovery-'))
   const dataDir = path.join(root, 'data')
   const logsDir = path.join(root, 'logs')
+  mkdirSync(dataDir, { recursive: true })
+  mkdirSync(logsDir, { recursive: true })
   const counterPath = path.join(root, 'attempts.txt')
   const script = path.join(root, 'fake-engine.mjs')
   writeFileSync(script, buildFakeEngineSource())
-  const wrapper = path.join(root, 'fake-engine-wrapper.sh')
-  writeFileSync(
-    wrapper,
-    `#!/bin/sh\nexec "${process.execPath}" "${script}" "${dataDir}" "${counterPath}" "${failTimes}" "${mode}"\n`,
-  )
-  chmodSync(wrapper, 0o755)
   const supervisor = new EngineSupervisor({
-    enginePath: wrapper,
+    enginePath: script,
     dataDir,
     logsDir,
     appVersion: '0.0.0-test',
     backoffMs,
     handshakeTimeoutMs,
+    spawnProcess: ((command: string, args?: readonly string[], options?: SpawnOptions) => {
+      const baseArgs = [command, dataDir, counterPath, String(failTimes), mode]
+      const spawnArgs = args ? [...baseArgs, ...args] : baseArgs
+      return spawn(process.execPath, spawnArgs, options ?? {})
+    }) as unknown as typeof spawn,
   })
   return { supervisor, root, dataDir, logsDir, counterPath }
 }
@@ -257,18 +259,22 @@ describe('引擎日志权限', () => {
     harness = null
   })
 
-  it('日志目录 0700、引擎日志文件 0600', { timeout: 30_000 }, async () => {
+  it('创建日志目录和引擎日志，并在 POSIX 系统限制权限', { timeout: 30_000 }, async () => {
     harness = makeHarness(0, [10])
     await harness.supervisor.start()
     await waitForStatus(harness.supervisor, 'ready')
 
-    const dirMode = statSync(harness.logsDir).mode & 0o777
-    expect(dirMode).toBe(0o700)
+    const dirInfo = statSync(harness.logsDir)
+    expect(dirInfo.isDirectory()).toBe(true)
 
     const logPath = path.join(harness.logsDir, 'engine.log')
     expect(existsSync(logPath)).toBe(true)
-    const fileMode = statSync(logPath).mode & 0o777
-    expect(fileMode).toBe(0o600)
+    const fileInfo = statSync(logPath)
+    expect(fileInfo.isFile()).toBe(true)
+    if (process.platform !== 'win32') {
+      expect(dirInfo.mode & 0o777).toBe(0o700)
+      expect(fileInfo.mode & 0o777).toBe(0o600)
+    }
   })
 })
 

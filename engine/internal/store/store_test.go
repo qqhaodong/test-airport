@@ -427,6 +427,7 @@ func TestSaveCheckRunKeepsBeyond200(t *testing.T) {
 	if err != nil {
 		t.Fatalf("打开数据库失败: %v", err)
 	}
+	t.Cleanup(func() { _ = st.Close() })
 	base := time.Now().Add(-24 * time.Hour)
 	for i := 0; i < 220; i += 1 {
 		job := map[string]any{"id": fmt.Sprintf("run-%03d", i), "status": "done", "createdAt": base.Add(time.Duration(i) * time.Minute).Format(time.RFC3339Nano)}

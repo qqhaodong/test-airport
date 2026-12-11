@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -256,9 +257,17 @@ func TestNormalExportStillWorks(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	perm := info.Mode().Perm()
-	if perm != 0o600 {
-		t.Errorf("文件权限不正确: 期望 0600, 实际 %04o", perm)
+	// 验证文件权限/ACL 安全性
+	if runtime.GOOS != "windows" {
+		// Unix: 验证 0600 权限
+		perm := info.Mode().Perm()
+		if perm != 0o600 {
+			t.Errorf("文件权限不正确: 期望 0600, 实际 %04o", perm)
+		}
+	}
+	// 所有平台：验证 owner-only ACL/权限
+	if err := checkFileSecure(path); err != nil {
+		t.Errorf("文件 ACL/权限验证失败: %v", err)
 	}
 }
 
@@ -277,9 +286,17 @@ func TestExportDirectoryPermissions(t *testing.T) {
 	if !info.IsDir() {
 		t.Fatal("应该是目录")
 	}
-	perm := info.Mode().Perm()
-	if perm != 0o700 {
-		t.Errorf("目录权限不正确: 期望 0700, 实际 %04o", perm)
+	// 验证目录权限/ACL 安全性
+	if runtime.GOOS != "windows" {
+		// Unix: 验证 0700 权限
+		perm := info.Mode().Perm()
+		if perm != 0o700 {
+			t.Errorf("目录权限不正确: 期望 0700, 实际 %04o", perm)
+		}
+	}
+	// 所有平台：验证 owner-only ACL/权限
+	if err := checkDirSecure(subdir); err != nil {
+		t.Errorf("目录 ACL/权限验证失败: %v", err)
 	}
 }
 

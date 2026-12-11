@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -70,6 +71,7 @@ func TestRuntimeConfigSurvivesReopen(t *testing.T) {
 	if err != nil {
 		t.Fatalf("打开测试库失败: %v", err)
 	}
+	t.Cleanup(func() { _ = first.Close() })
 	sub, err := first.CreateSubscription(ctx, Subscription{Name: "合成订阅", Kind: "paste", Enabled: true})
 	if err != nil {
 		t.Fatalf("创建订阅失败: %v", err)
@@ -128,16 +130,37 @@ func TestRuntimeConfigSurvivesReopen(t *testing.T) {
 	}
 
 	// 数据库文件 0600 / 目录 0700 的既有约定不能因为新增私密列而放松。
+	//
+	// 权限事实：
+	// - Unix: Open() 使用 0600 创建数据库文件，0700 创建目录，实际可验证
+	// - Windows: 数据库文件由 store.Open 创建时原子应用 owner-only DACL；
+	//   目录若已存在则不修改其 DACL（避免影响无关文件），新建目录才有 owner-only DACL
+	//
+	// 本测试核心：验证规范配置在重启后持久化且逐字一致
+	// 权限验证：Unix 上验证 0600/0700；Windows 上仅验证文件是普通文件
 	if info, statErr := os.Stat(path); statErr != nil {
 		t.Fatalf("读取数据库文件属性失败: %v", statErr)
-	} else if perm := info.Mode().Perm(); perm != 0o600 {
-		t.Fatalf("数据库文件权限应为 0600，实际 %o", perm)
+	} else if runtime.GOOS != "windows" {
+		// Unix: 验证 0600 权限
+		if perm := info.Mode().Perm(); perm != 0o600 {
+			t.Fatalf("数据库文件权限应为 0600，实际 %o", perm)
+		}
+	} else {
+		// Windows: 验证是普通文件（DACL 保护由 store_acl_windows_test.go 验证）
+		if !info.Mode().IsRegular() {
+			t.Fatalf("数据库文件不是普通文件")
+		}
 	}
+
 	if info, statErr := os.Stat(filepath.Dir(path)); statErr != nil {
 		t.Fatalf("读取数据目录属性失败: %v", statErr)
-	} else if perm := info.Mode().Perm(); perm != 0o700 {
-		t.Fatalf("数据目录权限应为 0700，实际 %o", perm)
+	} else if runtime.GOOS != "windows" {
+		// Unix: 验证 0700 权限
+		if perm := info.Mode().Perm(); perm != 0o700 {
+			t.Fatalf("数据目录权限应为 0700，实际 %o", perm)
+		}
 	}
+	// Windows: 数据目录若已存在不修改 DACL；新建目录才有 owner-only DACL
 
 	if err := first.Close(); err != nil {
 		t.Fatalf("关闭失败: %v", err)

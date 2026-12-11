@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"runtime"
 	"strings"
 	"syscall"
@@ -98,63 +99,103 @@ func createProcessInJob(
 	// 失败路径：确保清理所有资源
 	var processInfo windows.ProcessInformation
 	closeExtraHandles := func() error { return nil }
-	extraHandlesPending := false
 	cleanupFailedStartup := func() error {
 		var cleanupErr error
 		if closeErr := closeExtraHandles(); closeErr != nil {
 			cleanupErr = errors.Join(cleanupErr, fmt.Errorf("close duplicated standard handles: %w", closeErr))
 		}
-		extraHandlesPending = cleanupErr != nil
 
-		rootExited := processInfo.Process == 0
-		if processInfo.Process != 0 {
-			if jobHandle != 0 {
-				if terminateErr := windows.TerminateJobObject(jobHandle, 1); terminateErr != nil {
-					cleanupErr = errors.Join(cleanupErr, fmt.Errorf("TerminateJobObject after startup failure: %w", terminateErr))
+			rootExited := processInfo.Process == 0
+			if processInfo.Process != 0 {
+				if jobHandle != 0 {
+					terminateJob := InjectTerminateJob(func(h windows.Handle, code uint32) error {
+						return windows.TerminateJobObject(h, code)
+					})
+					if terminateErr := terminateJob(jobHandle, 1); terminateErr != nil {
+						cleanupErr = errors.Join(cleanupErr, fmt.Errorf("TerminateJobObject after startup failure: %w", terminateErr))
+					}
+				} else if terminateErr := windows.TerminateProcess(processInfo.Process, 1); terminateErr != nil {
+					cleanupErr = errors.Join(cleanupErr, fmt.Errorf("TerminateProcess after Job close: %w", terminateErr))
 				}
-			} else if terminateErr := windows.TerminateProcess(processInfo.Process, 1); terminateErr != nil {
-				cleanupErr = errors.Join(cleanupErr, fmt.Errorf("TerminateProcess after Job close: %w", terminateErr))
+				waitResult, waitErr := windows.WaitForSingleObject(processInfo.Process, 2000)
+				if waitErr != nil {
+					cleanupErr = errors.Join(cleanupErr, fmt.Errorf("WaitForSingleObject after startup failure: %w", waitErr))
+				} else if waitResult != windows.WAIT_OBJECT_0 {
+					cleanupErr = errors.Join(cleanupErr, fmt.Errorf("root process remained active after startup failure (wait result %d)", waitResult))
+				} else {
+					rootExited = true
+				}
 			}
-			waitResult, waitErr := windows.WaitForSingleObject(processInfo.Process, 2000)
-			if waitErr != nil {
-				cleanupErr = errors.Join(cleanupErr, fmt.Errorf("WaitForSingleObject after startup failure: %w", waitErr))
-			} else if waitResult != windows.WAIT_OBJECT_0 {
-				cleanupErr = errors.Join(cleanupErr, fmt.Errorf("root process remained active after startup failure (wait result %d)", waitResult))
-			} else {
-				rootExited = true
-			}
-		}
 
-		if processInfo.Thread != 0 {
-			if closeErr := windows.CloseHandle(processInfo.Thread); closeErr != nil {
-				cleanupErr = errors.Join(cleanupErr, fmt.Errorf("CloseHandle(thread) after startup failure: %w", closeErr))
+			// If job exists, wait for ALL processes in job to exit (not just root)
+			// This ensures no orphaned descendants before closing job handle
+			jobEmpty := false
+			if jobHandle != 0 {
+				waitJob := InjectWaitJobExit(func(h windows.Handle, timeout time.Duration) error {
+					return waitJobExit(uintptr(h), timeout)
+				})
+				if waitErr := waitJob(jobHandle, 5*time.Second); waitErr != nil {
+					cleanupErr = errors.Join(cleanupErr, fmt.Errorf("wait for Job empty after startup failure: %w", waitErr))
+				} else {
+					jobEmpty = true
+				}
 			} else {
-				processInfo.Thread = 0
+				jobEmpty = true // No job, consider it empty
 			}
-		}
-		if jobHandle != 0 {
-			if closeErr := windows.CloseHandle(jobHandle); closeErr != nil {
-				cleanupErr = errors.Join(cleanupErr, fmt.Errorf("CloseHandle(job) after startup failure: %w", closeErr))
-			} else {
-				jobHandle = 0
+
+			if processInfo.Thread != 0 {
+				closeThread := InjectCloseThreadHandle(func(h windows.Handle) error {
+					return windows.CloseHandle(h)
+				})
+				if closeErr := closeThread(processInfo.Thread); closeErr != nil {
+					cleanupErr = errors.Join(cleanupErr, fmt.Errorf("CloseHandle(thread) after startup failure: %w", closeErr))
+				} else {
+					processInfo.Thread = 0
+				}
 			}
-		}
-		if processInfo.Process != 0 && rootExited && jobHandle == 0 {
-			if closeErr := windows.CloseHandle(processInfo.Process); closeErr != nil {
-				cleanupErr = errors.Join(cleanupErr, fmt.Errorf("CloseHandle(process) after startup failure: %w", closeErr))
-			} else {
-				processInfo.Process = 0
+			// Only close Job handle if root exited AND job is empty (all processes exited)
+			// This prevents closing KILL_ON_JOB_CLOSE handle while descendants may still run
+			if rootExited && jobEmpty && jobHandle != 0 {
+				closeJob := InjectCloseJobHandle(func(h windows.Handle) error {
+					return windows.CloseHandle(h)
+				})
+				if closeErr := closeJob(jobHandle); closeErr != nil {
+					cleanupErr = errors.Join(cleanupErr, fmt.Errorf("CloseHandle(job) after startup failure: %w", closeErr))
+				} else {
+					jobHandle = 0
+				}
 			}
-		}
-		return cleanupErr
+			if processInfo.Process != 0 && rootExited && jobHandle == 0 {
+				closeProcess := InjectCloseProcessHandle(func(h windows.Handle) error {
+					return windows.CloseHandle(h)
+				})
+				if closeErr := closeProcess(processInfo.Process); closeErr != nil {
+					cleanupErr = errors.Join(cleanupErr, fmt.Errorf("CloseHandle(process) after startup failure: %w", closeErr))
+				} else {
+					processInfo.Process = 0
+				}
+			}
+			return cleanupErr
+
 	}
 	defer func() {
 		if retErr != nil {
+			// Attempt cleanup synchronously (single attempt)
 			cleanupErr := cleanupFailedStartup()
-			retErr = errors.Join(retErr, cleanupErr)
-			if extraHandlesPending || processInfo.Thread != 0 || processInfo.Process != 0 || jobHandle != 0 {
-				retryStartupCleanup(cleanupFailedStartup)
+			
+			if cleanupErr != nil {
+				// Cleanup failed - create CleanupHandle for ongoing ownership
+				// Resources (handles) will be retried indefinitely in background
+				handle := newCleanupHandle(int(processInfo.ProcessId), cleanupFailedStartup)
+				retErr = &StartError{
+					Cause:   retErr,
+					Cleanup: handle,
+				}
+				return
 			}
+			
+			// Cleanup succeeded immediately
+			retErr = errors.Join(retErr, cleanupErr)
 		}
 	}()
 
@@ -164,9 +205,7 @@ func createProcessInJob(
 
 	stdHandles, closeStdHandles, err := duplicateChildStdHandles(stdout, stderr)
 	closeExtraHandles = func() error {
-		err := closeStdHandles()
-		extraHandlesPending = err != nil
-		return err
+		return closeStdHandles()
 	}
 	if err != nil {
 		return nil, 0, err
@@ -292,7 +331,19 @@ func createProcessInJob(
 	// 7. 准备环境变量块
 	var envPtr *uint16
 	if len(env) > 0 {
-		envBlock = makeEnvBlock(env)
+		// Match the Unix start path: inherit the parent environment and let
+		// the caller's entries override it, including case-insensitive keys.
+		for _, entry := range env {
+			if strings.ContainsRune(entry, '\x00') {
+				return nil, 0, errors.New("环境变量包含 NUL 字符")
+			}
+		}
+		cmd := exec.Command(executable)
+		cmd.Env = append(os.Environ(), env...)
+		envBlock, err = makeEnvBlock(cmd.Environ())
+		if err != nil {
+			return nil, 0, fmt.Errorf("环境变量编码失败: %w", err)
+		}
 		envPtr = &envBlock[0]
 	}
 
@@ -326,7 +377,10 @@ func createProcessInJob(
 	}
 
 	// 9. 关闭线程句柄（不需要）
-	if err := windows.CloseHandle(processInfo.Thread); err != nil {
+	closeThread := InjectCloseThreadHandle(func(h windows.Handle) error {
+		return windows.CloseHandle(h)
+	})
+	if err := closeThread(processInfo.Thread); err != nil {
 		err = fmt.Errorf("CloseHandle(thread): %w", err)
 		return nil, 0, err
 	}
@@ -496,10 +550,9 @@ func needsQuote(s string) bool {
 }
 
 // makeEnvBlock 将环境变量切片转换为 Windows 环境块（UTF-16 编码，null 分隔）。
-func makeEnvBlock(env []string) []uint16 {
+func makeEnvBlock(env []string) ([]uint16, error) {
 	if len(env) == 0 {
-		// 空环境块：单个 null 终止符
-		return []uint16{0}
+		return []uint16{0, 0}, nil
 	}
 
 	// 计算总长度
@@ -514,13 +567,13 @@ func makeEnvBlock(env []string) []uint16 {
 	for _, e := range env {
 		utf16, err := windows.UTF16FromString(e)
 		if err != nil {
-			continue // 跳过无效条目
+			return nil, err
 		}
 		block = append(block, utf16...)
 	}
 	block = append(block, 0) // Final null terminator
 
-	return block
+	return block, nil
 }
 
 // createJobObjectForProcess 为单个内核进程创建独立的 Job Object。
@@ -620,7 +673,6 @@ func groupAlive(jobHandle uintptr) (bool, error) {
 	)
 	if err != nil {
 		// 句柄无效：不能假定 Job 已清空，返回错误让调用方决策
-		// （句柄可能被复用、损坏、或来自外部关闭）
 		return false, fmt.Errorf("查询 Job 状态失败: %w", err)
 	}
 
@@ -642,7 +694,10 @@ func killGroup(jobHandle uintptr, process childProcess) error {
 		return nil
 	}
 	// TerminateJobObject 参数：exitCode 设为 1（非正常退出）
-	err := windows.TerminateJobObject(windows.Handle(jobHandle), 1)
+	terminateJob := InjectTerminateJob(func(h windows.Handle, code uint32) error {
+		return windows.TerminateJobObject(h, code)
+	})
+	err := terminateJob(windows.Handle(jobHandle), 1)
 	if err != nil {
 		// 终止失败：不能假定进程已清理，返回错误让调用方决策
 		return fmt.Errorf("终止 Job Object 失败: %w", err)
@@ -678,7 +733,10 @@ func waitJobExit(jobHandle uintptr, timeout time.Duration) error {
 // cleanupJobHandle 关闭 Job Object 句柄（触发 KILL_ON_JOB_CLOSE，自动终止剩余进程）。
 func cleanupJobHandle(jobHandle uintptr) error {
 	if jobHandle != 0 {
-		if err := windows.CloseHandle(windows.Handle(jobHandle)); err != nil {
+		closeJob := InjectCloseJobHandle(func(h windows.Handle) error {
+			return windows.CloseHandle(h)
+		})
+		if err := closeJob(windows.Handle(jobHandle)); err != nil {
 			return fmt.Errorf("CloseHandle(job): %w", err)
 		}
 	}

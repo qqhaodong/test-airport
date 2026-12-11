@@ -39,8 +39,8 @@ describe('app icon configuration', () => {
         resourcesPath: '/Applications/IPCheck.app/Contents/Resources',
       }),
     ).toEqual({
-      png: '/Applications/IPCheck.app/Contents/Resources/icon.png',
-      icns: '/Applications/IPCheck.app/Contents/Resources/icon.icns',
+      png: path.join('/Applications/IPCheck.app/Contents/Resources', 'icon.png'),
+      icns: path.join('/Applications/IPCheck.app/Contents/Resources', 'icon.icns'),
     })
   })
 

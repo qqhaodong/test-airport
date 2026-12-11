@@ -1,7 +1,7 @@
-import { mkdtempSync, writeFileSync, rmSync, chmodSync, readFileSync } from 'node:fs'
+import { mkdtempSync, writeFileSync, rmSync, readFileSync, mkdirSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
-import type { ChildProcess } from 'node:child_process'
+import { spawn, type ChildProcess, type SpawnOptions } from 'node:child_process'
 import { afterEach, describe, expect, it } from 'vitest'
 import { EngineSupervisor } from './engine'
 
@@ -32,7 +32,11 @@ describe('Engine lifecycle timeout safety', () => {
 
     const dataDir = path.join(root, 'data')
     const logsDir = path.join(root, 'logs')
+    mkdirSync(dataDir, { recursive: true })
+    mkdirSync(logsDir, { recursive: true })
+
     const script = path.join(root, 'stubborn-engine.mjs')
+    const engineJsonPath = path.join(dataDir, 'engine.json').replace(/\\/g, '/')
 
     // 顽固引擎：忽略 SIGTERM，延迟响应 SIGKILL
     writeFileSync(script, `
@@ -57,7 +61,7 @@ const server = createServer((req, res) => {
 
 server.listen(0, '127.0.0.1', () => {
   const port = server.address().port
-  writeFileSync('${dataDir}/engine.json', JSON.stringify({
+  writeFileSync('${engineJsonPath}', JSON.stringify({
     pid: process.pid,
     port,
     startedAt: new Date().toISOString(),
@@ -67,15 +71,15 @@ server.listen(0, '127.0.0.1', () => {
 })
 `)
 
-    const wrapper = path.join(root, 'stubborn-wrapper.sh')
-    writeFileSync(wrapper, `#!/bin/sh\nexec "${process.execPath}" "${script}"\n`)
-    chmodSync(wrapper, 0o755)
-
     const supervisor = new EngineSupervisor({
-      enginePath: wrapper,
+      enginePath: script,
       dataDir,
       logsDir,
       appVersion: 'test',
+      spawnProcess: ((command: string, args?: readonly string[], options?: SpawnOptions) => {
+        const spawnArgs = [command, ...(args || [])]
+        return spawn(process.execPath, spawnArgs, options ?? {})
+      }) as unknown as typeof spawn,
     })
     cleanups.push(() => supervisor.stop())
 
@@ -100,18 +104,27 @@ server.listen(0, '127.0.0.1', () => {
 
     const dataDir = path.join(root, 'data')
     const logsDir = path.join(root, 'logs')
+    mkdirSync(dataDir, { recursive: true })
+    mkdirSync(logsDir, { recursive: true })
+
     const script = path.join(root, 'slow-exit-engine.mjs')
+    const engineJsonPath = path.join(dataDir, 'engine.json').replace(/\\/g, '/')
 
     // 慢退出引擎：响应 shutdown 但延迟退出
     // 记录每次启动以验证 spawn 次数
     const startsFile = path.join(root, 'starts.txt')
+    const startsFileNormalized = startsFile.replace(/\\/g, '/')
+
     writeFileSync(script, `
 import { createServer } from 'node:http'
-import { writeFileSync, appendFileSync, existsSync } from 'node:fs'
+import { writeFileSync, readFileSync, existsSync } from 'node:fs'
 
 // 记录启动
-const startsFile = '${startsFile}'
-const startCount = existsSync(startsFile) ? parseInt(require('fs').readFileSync(startsFile, 'utf8') || '0') : 0
+const startsFile = '${startsFileNormalized}'
+let startCount = 0
+if (existsSync(startsFile)) {
+  startCount = parseInt(readFileSync(startsFile, 'utf8') || '0')
+}
 writeFileSync(startsFile, String(startCount + 1))
 
 const server = createServer((req, res) => {
@@ -130,7 +143,7 @@ const server = createServer((req, res) => {
 
 server.listen(0, '127.0.0.1', () => {
   const port = server.address().port
-  writeFileSync('${dataDir}/engine.json', JSON.stringify({
+  writeFileSync('${engineJsonPath}', JSON.stringify({
     pid: process.pid,
     port,
     startedAt: new Date().toISOString(),
@@ -140,15 +153,15 @@ server.listen(0, '127.0.0.1', () => {
 })
 `)
 
-    const wrapper = path.join(root, 'slow-wrapper.sh')
-    writeFileSync(wrapper, `#!/bin/sh\nexec "${process.execPath}" "${script}"\n`)
-    chmodSync(wrapper, 0o755)
-
     const supervisor = new EngineSupervisor({
-      enginePath: wrapper,
+      enginePath: script,
       dataDir,
       logsDir,
       appVersion: 'test',
+      spawnProcess: ((command: string, args?: readonly string[], options?: SpawnOptions) => {
+        const spawnArgs = [command, ...(args || [])]
+        return spawn(process.execPath, spawnArgs, options ?? {})
+      }) as unknown as typeof spawn,
     })
     cleanups.push(() => supervisor.stop())
 

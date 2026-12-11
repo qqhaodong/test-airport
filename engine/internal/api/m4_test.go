@@ -1235,6 +1235,7 @@ func TestRecommendationsRunIdFallsBackToPersistedAfterRestart(t *testing.T) {
 	if err != nil {
 		t.Fatalf("打开数据库失败: %v", err)
 	}
+	t.Cleanup(func() { _ = st.Close() })
 
 	// 直接落库一份 done 任务（等价重启前的历史终态），六维实测保证纯净分确定。
 	result := check.NodeResult{
@@ -1311,6 +1312,7 @@ func TestRecommendationsLatestFallsBackToPersistedAfterRestart(t *testing.T) {
 	if err != nil {
 		t.Fatalf("打开数据库失败: %v", err)
 	}
+	t.Cleanup(func() { _ = st.Close() })
 	result := check.NodeResult{
 		NodeID: "n1", NodeName: "香港-n1", Protocol: "ss", Status: "ok",
 		ExitIP: &check.Evidence{Status: "ok", IP: "203.0.113.9"},

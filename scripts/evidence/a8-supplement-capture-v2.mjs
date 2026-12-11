@@ -172,21 +172,6 @@ async function screenshot(name) {
   return name
 }
 
-async function waitForContent(textOrSelector, timeoutMs = 12000) {
-  const deadline = Date.now() + timeoutMs
-  while (Date.now() < deadline) {
-    if (typeof textOrSelector === 'string' && textOrSelector.startsWith('.') || textOrSelector.startsWith('#') || textOrSelector.startsWith('[')) {
-      // 选择器模式
-      if (await evaluate(`!!document.querySelector(${JSON.stringify(textOrSelector)})`)) return true
-    } else {
-      // 文本模式
-      if ((await evaluate(`document.body.textContent.includes(${JSON.stringify(textOrSelector)}) ? 'yes' : 'no'`)) === 'yes') return true
-    }
-    await sleep(250)
-  }
-  return false
-}
-
 async function main() {
   try {
     logLine(`[s8v2] 证据输出目录：${OUT}`)
@@ -232,7 +217,9 @@ async function main() {
           pageWs = page.webSocketDebuggerUrl
           break
         }
-      } catch {}
+      } catch {
+        // Electron may not have opened its debugging endpoint yet.
+      }
       await sleep(1000)
     }
 

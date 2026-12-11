@@ -367,32 +367,37 @@ func retryListenerCleanup(cleanup func() error) error {
 	}
 	firstErr := cleanup()
 	if firstErr != nil {
-		// Run reports the first failure immediately. The background owner makes
-		// a small bounded number of attempts for transient errors, then reports
-		// that cleanup remains incomplete instead of living forever.
+		// Run reports the first failure immediately. The background owner
+		// retains cleanup ownership and continues retrying with exponential backoff
+		// until success, ensuring resources are eventually released.
 		go func(lastErr error) {
 			delay := 250 * time.Millisecond
-			const maxRetries = 4
-			for attempt := 1; attempt <= maxRetries; attempt++ {
+			const maxDelay = 5 * time.Minute
+			attempt := 1
+			for {
 				time.Sleep(delay)
 				if err := cleanup(); err == nil {
+					// Cleanup succeeded - ownership transferred, goroutine exits
 					return
 				} else {
 					lastErr = err
 				}
-				if attempt < maxRetries && delay < 5*time.Second {
-					delay *= 2
-					if delay > 5*time.Second {
-						delay = 5 * time.Second
-					}
+				// Exponential backoff with cap
+				delay *= 2
+				if delay > maxDelay {
+					delay = maxDelay
 				}
+				// Log persistent failures periodically (every 10 attempts at max delay)
+				if attempt%10 == 0 && delay == maxDelay {
+					_, _ = fmt.Fprintf(
+						os.Stderr,
+						"check: listener cleanup still retrying after %d attempts (will continue): %v\n",
+						attempt,
+						lastErr,
+					)
+				}
+				attempt++
 			}
-			_, _ = fmt.Fprintf(
-				os.Stderr,
-				"check: listener cleanup remains incomplete after %d retries: %v\n",
-				maxRetries,
-				lastErr,
-			)
 		}(firstErr)
 	}
 	return firstErr

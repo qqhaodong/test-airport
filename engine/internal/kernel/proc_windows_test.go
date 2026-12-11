@@ -3,6 +3,7 @@
 package kernel
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -14,6 +15,66 @@ import (
 
 	"golang.org/x/sys/windows"
 )
+
+func TestWindowsStartMergesEnvironment(t *testing.T) {
+	t.Setenv("IPCHECK_ENV_INHERITED", "inherited")
+	t.Setenv("IPCHECK_ENV_OVERRIDE", "parent")
+	executable, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var output bytes.Buffer
+	child, err := Start(executable, []string{"-test.run=^TestWindowsEnvironmentProbe$"}, []string{
+		"IPCHECK_ENV_PROBE=1",
+		"ipcheck_env_override=child",
+	}, t.TempDir(), &output, &output)
+	if err != nil {
+		t.Fatalf("start child: %v", err)
+	}
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		_ = child.Stop(ctx, 0)
+	})
+	select {
+	case <-child.done:
+	case <-time.After(10 * time.Second):
+		t.Fatal("environment probe timed out")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := child.Stop(ctx, 0); err != nil {
+		t.Fatalf("stop child: %v", err)
+	}
+	if child.err != nil {
+		t.Fatalf("environment probe failed: %v\n%s", child.err, output.String())
+	}
+}
+
+func TestWindowsEnvironmentProbe(t *testing.T) {
+	if os.Getenv("IPCHECK_ENV_PROBE") != "1" {
+		return
+	}
+	if got := os.Getenv("IPCHECK_ENV_INHERITED"); got != "inherited" {
+		t.Errorf("inherited variable = %q", got)
+	}
+	if got := os.Getenv("IPCHECK_ENV_OVERRIDE"); got != "child" {
+		t.Errorf("overridden variable = %q", got)
+	}
+	if os.Getenv("SystemRoot") == "" {
+		t.Error("SystemRoot was not inherited")
+	}
+}
+
+func TestWindowsRejectsEnvironmentNUL(t *testing.T) {
+	executable, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Start(executable, nil, []string{"BAD=value\x00suffix"}, t.TempDir(), nil, nil); err == nil {
+		t.Fatal("environment entry containing NUL must fail")
+	}
+}
 
 func TestStdHandleInheritanceAllowlist(t *testing.T) {
 	extraFile, err := os.CreateTemp(t.TempDir(), "non-stdio-handle-*.txt")

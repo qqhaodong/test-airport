@@ -103,15 +103,12 @@ func (m *Manager) OpenNode(ctx context.Context, node NodeSpec) (Endpoint, func()
 		pool.Release(port)
 		return Endpoint{}, func() error { return nil }, fmt.Errorf("kernel: 创建工作目录失败: %w", err)
 	}
-	dir, err := os.MkdirTemp(m.WorkDir, sanitizeID(node.ID)+"-")
+	// 创建具有 owner-only 可继承 DACL 的任务目录（Windows）或 0700 权限的目录（Unix）。
+	// 这确保目录内的 config.yaml（含凭据）不会被其他本地用户读取。
+	dir, err := createSecureTaskDir(m.WorkDir, sanitizeID(node.ID)+"-")
 	if err != nil {
 		pool.Release(port)
-		return Endpoint{}, func() error { return nil }, fmt.Errorf("kernel: 创建任务目录失败: %w", err)
-	}
-	if err := os.Chmod(dir, 0o700); err != nil {
-		_ = os.RemoveAll(dir)
-		pool.Release(port)
-		return Endpoint{}, func() error { return nil }, fmt.Errorf("kernel: 设置任务目录权限失败: %w", err)
+		return Endpoint{}, func() error { return nil }, fmt.Errorf("kernel: 创建安全任务目录失败: %w", err)
 	}
 	cleanup := newListenerCleanup(
 		nil,
@@ -137,6 +134,23 @@ func (m *Manager) OpenNode(ctx context.Context, node NodeSpec) (Endpoint, func()
 
 	process, err := Start(binary, []string{"-d", dir, "-f", configPath}, nil, dir, logWriter, logWriter)
 	if err != nil {
+		// Check if error contains pending cleanup
+		if cleanupHandle, hasPending := HasPendingCleanup(err); hasPending {
+			// Process may still be alive or cleanup is ongoing
+			// Wait for cleanup to complete with bounded timeout
+			waitErr := cleanupHandle.Wait(10 * time.Second)
+			if waitErr != nil {
+				// Cleanup not complete - must retain resources (port, dir, log)
+				// Set cleanup.stop to wait for cleanupHandle, then reuse cleanup.Run()
+				// This provides locking, idempotence, and proper error handling
+				cleanup.stop = func() error {
+					return cleanupHandle.Wait(2 * time.Minute)
+				}
+				return Endpoint{}, cleanup.Run, fmt.Errorf("kernel: 启动失败且清理未完成 (PID %d): %w", cleanupHandle.PID(), err)
+			}
+			// Cleanup completed - safe to release resources
+		}
+		// Normal failure or cleanup completed - safe to release resources immediately
 		return failedOpen(cleanup, err)
 	}
 	process.SetPort(port)

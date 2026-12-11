@@ -1,6 +1,8 @@
 import { useEffect, useRef } from 'react'
 import { cx } from '@ipcheck/ui'
 import { CHECKS_UNAVAILABLE_HINT } from './checks-gate'
+import { clampMenuPosition, getMenuItems, handleMenuKeyboard } from '../lib/menu-keyboard'
+import { moveFocusRelative } from '../lib/focus-navigation'
 
 /**
  * 节点行右键菜单（Word 表10 / 图19）。
@@ -20,6 +22,8 @@ export interface NodeContextMenuProps {
   /** 引擎 checks 能力：false 时「重新检查此节点」与节点页其它检查入口一致地禁用。 */
   checksReady: boolean
   recheckUnavailable?: string
+  /** 触发元素（用于关闭后恢复焦点） */
+  triggerElement?: HTMLElement | null
   onDetail: () => void
   onRecheck: () => void
   /** 复制成功后的提示文案由父级 toast 呈现；复制失败也走这里（带原因）。 */
@@ -50,21 +54,78 @@ async function copyText(text: string): Promise<boolean> {
 }
 
 export function NodeContextMenu(props: NodeContextMenuProps) {
-  const { x, y, exitIp, nodeName, subscriptionUrl, checksReady, recheckUnavailable, onDetail, onRecheck, onCopied, onClose } =
+  const { x, y, exitIp, nodeName, subscriptionUrl, checksReady, recheckUnavailable, triggerElement, onDetail, onRecheck, onCopied, onClose } =
     props
   const menuRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
-    // 打开即聚焦菜单容器：Esc 立刻可用，Tab 循环也不落在页面背后。
-    menuRef.current?.focus()
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        event.stopPropagation()
-        onClose()
-      }
+    const menu = menuRef.current
+    if (!menu) return
+
+    // 追踪是否应该恢复焦点到触发器（只有 Escape 时为 true）
+    let shouldRestoreFocus = false
+
+    // 测量菜单尺寸并夹取位置到视口内
+    const rect = menu.getBoundingClientRect()
+    const clamped = clampMenuPosition(x, y, rect.width, rect.height)
+
+    // 如果位置需要调整，重新应用
+    if (clamped.x !== x || clamped.y !== y) {
+      menu.style.left = `${clamped.x}px`
+      menu.style.top = `${clamped.y}px`
     }
+
+    // 聚焦第一个可用菜单项
+    const items = getMenuItems(menu)
+    const firstItem = items[0]
+    if (firstItem) {
+      firstItem.focus()
+    } else {
+      menu.focus()
+    }
+
+  const onKeyDown = (event: KeyboardEvent) => {
+    if (event.key === 'Escape') {
+      event.stopPropagation()
+      event.preventDefault()
+      shouldRestoreFocus = true
+      onClose()
+      return
+    }
+    // Tab/Shift+Tab: 阻止默认行为，关闭菜单并移动焦点到 trigger 的前/后相邻元素
+    // 修复：菜单卸载时焦点元素消失，浏览器从错误位置计算焦点顺序
+    if (event.key === 'Tab') {
+      event.preventDefault()
+      event.stopPropagation()
+      
+      // 确定方向：Tab = 1（下一个），Shift+Tab = -1（上一个）
+      const direction = event.shiftKey ? -1 : 1
+      
+      // 关闭菜单
+      onClose()
+      
+      // 在下一个 tick 移动焦点（等待菜单卸载）
+      setTimeout(() => {
+        if (triggerElement && document.body.contains(triggerElement)) {
+          // 尝试移动到相邻元素，如果失败则回到 trigger
+          if (!moveFocusRelative(triggerElement, direction)) {
+            triggerElement.focus()
+          }
+        }
+      }, 0)
+      
+      return
+    }
+    // 方向键、Home/End 导航
+    if (handleMenuKeyboard(event, menu)) {
+      event.preventDefault()
+      event.stopPropagation()
+    }
+  }
+
     const onPointerDown = (event: MouseEvent) => {
-      if (menuRef.current && !menuRef.current.contains(event.target as globalThis.Node)) {
+      if (menu && !menu.contains(event.target as globalThis.Node)) {
+        // 点击菜单外，不恢复焦点（尊重点击目标）
         onClose()
       }
     }
@@ -73,8 +134,12 @@ export function NodeContextMenu(props: NodeContextMenuProps) {
     return () => {
       window.removeEventListener('keydown', onKeyDown)
       window.removeEventListener('mousedown', onPointerDown)
+      // 只在 Escape 关闭时恢复焦点到触发元素
+      if (shouldRestoreFocus && triggerElement && document.body.contains(triggerElement)) {
+        triggerElement.focus()
+      }
     }
-  }, [onClose])
+  }, [x, y, onClose, triggerElement])
 
   const copy = async (label: string, text: string) => {
     const ok = await copyText(text)

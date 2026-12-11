@@ -432,6 +432,26 @@ async function captureSmoke(window: BrowserWindow): Promise<void> {
       return target
     }
 
+    // 关闭首检引导遮罩（如果存在）
+    const guidePresent = await window.webContents.executeJavaScript(`
+      !!document.querySelector('[data-testid="first-run-guide"]')
+    `)
+    if (guidePresent) {
+      await window.webContents.executeJavaScript(`(() => {
+        const buttons = Array.from(document.querySelectorAll('.app-guide__footer button'))
+        const deferButton = buttons.find(btn => btn.textContent?.includes('暂缓'))
+        if (deferButton) deferButton.click()
+      })()`)
+      for (let i = 0; i < 30; i++) {
+        const stillOpen = await window.webContents.executeJavaScript(`
+          !!document.querySelector('[data-testid="first-run-guide"]')
+        `)
+        if (!stillOpen) break
+        await new Promise((resolve) => setTimeout(resolve, 100))
+      }
+      await new Promise((resolve) => setTimeout(resolve, 300))
+    }
+
     const overviewShot = await shot(baseName)
     const summary = (await window.webContents.executeJavaScript(`(() => ({
       title: document.querySelector('.app-titlebar__title')?.textContent ?? '',
@@ -444,18 +464,120 @@ async function captureSmoke(window: BrowserWindow): Promise<void> {
     const pagesDir = path.join(evidenceDir, `${baseName}-pages`)
     mkdirSync(pagesDir, { recursive: true })
     const pages: SmokePage[] = []
+    const screenshotPaths: string[] = []
+
+    const NAV_LABELS: Record<string, string> = {
+      '/overview': '概览',
+      '/nodes': '节点',
+      '/runs': '检查',
+      '/trends': '趋势',
+      '/recommend': '推荐',
+      '/export': '导出',
+      '/settings': '设置',
+    }
 
     for (const theme of ['light', 'dark'] as const) {
-      for (const route of SMOKE_ROUTES) {
-        await window.webContents.executeJavaScript(`(() => {
-          window.history.pushState({}, '', ${JSON.stringify(route)})
-          window.dispatchEvent(new PopStateEvent('popstate'))
-          document.documentElement.dataset.theme = ${JSON.stringify(theme)}
+      const themeLabel = theme === 'light' ? '浅色' : '深色'
+      const themeClicked = await window.webContents.executeJavaScript(`(() => {
+        const themeButtons = document.querySelectorAll('.app-titlebar__actions button')
+        const targetButton = Array.from(themeButtons).find(btn => 
+          btn.textContent?.includes(${JSON.stringify(themeLabel)})
+        )
+        if (targetButton) {
+          targetButton.click()
           return true
+        }
+        return false
+      })()`)
+      
+      if (!themeClicked) {
+        throw new Error(`找不到主题按钮：${themeLabel}`)
+      }
+      
+      // 等待主题切换完成
+      let themeReady = false
+      for (let attempt = 0; attempt < 15; attempt++) {
+        const currentTheme = await window.webContents.executeJavaScript(`
+          document.documentElement.dataset.theme
+        `)
+        if (currentTheme === theme) {
+          themeReady = true
+          break
+        }
+        await new Promise((resolve) => setTimeout(resolve, 100))
+      }
+      
+      if (!themeReady) {
+        throw new Error(`主题未切换到 ${theme}`)
+      }
+      
+      await new Promise((resolve) => setTimeout(resolve, 400))
+
+      for (const route of SMOKE_ROUTES) {
+        const navLabel = NAV_LABELS[route]
+        const navClicked = await window.webContents.executeJavaScript(`(() => {
+          const navItems = Array.from(document.querySelectorAll('.app-nav__item'))
+          const targetNav = navItems.find(item => item.textContent?.includes(${JSON.stringify(navLabel)}))
+          if (targetNav) {
+            targetNav.click()
+            return true
+          }
+          return false
         })()`)
-        await new Promise((resolve) => setTimeout(resolve, 260))
+        
+        if (!navClicked) {
+          throw new Error(`找不到导航项：${navLabel}`)
+        }
+
+        // 等待路由、aria-current 和 h1 对应
+        let ready = false
+        for (let i = 0; i < 25; i++) {
+          const status = await window.webContents.executeJavaScript(`(() => {
+            const activeNav = document.querySelector('.app-nav__item.is-active')
+            const h1 = document.querySelector('h1')
+            const currentTheme = document.documentElement.dataset.theme
+            const currentRoute = window.location.pathname
+            const activeLabel = activeNav?.textContent?.trim() ?? ''
+            const guideVisible = !!document.querySelector('[data-testid="first-run-guide"]')
+            return {
+              hasActive: !!activeNav,
+              hasH1: !!h1 && h1.textContent?.trim().length > 0,
+              theme: currentTheme,
+              route: currentRoute,
+              activeLabel: activeLabel,
+              guideVisible: guideVisible
+            }
+          })()`)
+          
+          if (status.guideVisible) {
+            throw new Error(`首检引导仍然可见于 ${route} (${theme})`)
+          }
+          
+          // /settings 会重定向到 /settings/subscriptions，需要特殊处理
+          const routeMatches = route === '/settings' 
+            ? status.route.startsWith('/settings')
+            : status.route === route
+          
+          if (status.hasActive && 
+              status.hasH1 && 
+              status.theme === theme && 
+              routeMatches &&
+              status.activeLabel.includes(navLabel)) {
+            ready = true
+            break
+          }
+          await new Promise((resolve) => setTimeout(resolve, 120))
+        }
+        
+        if (!ready) {
+          throw new Error(`导航到 ${route} (${theme}) 超时或状态不匹配`)
+        }
+        await new Promise((resolve) => setTimeout(resolve, 600))
+
         const fileName = `${route.replace(/^\//, '')}-${theme}`
         const screenshot = await shot(path.join(path.basename(pagesDir), fileName))
+        screenshotPaths.push(screenshot)
+
         const info = (await window.webContents.executeJavaScript(`(() => ({
           heading: document.querySelector('h1')?.textContent ?? '',
           active: document.querySelector('.app-nav__item.is-active')?.textContent?.trim() ?? '',
@@ -464,6 +586,19 @@ async function captureSmoke(window: BrowserWindow): Promise<void> {
         }))()`)) as Omit<SmokePage, 'route' | 'theme' | 'screenshot'>
         pages.push({ route, theme, ...info, screenshot })
       }
+    }
+
+    // 验证截图哈希唯一性
+    const { readFileSync } = await import('node:fs')
+    const { createHash } = await import('node:crypto')
+    const hashes = new Map<string, string>()
+    for (const screenshot of screenshotPaths) {
+      const hash = createHash('sha256').update(readFileSync(screenshot)).digest('hex')
+      const duplicate = hashes.get(hash)
+      if (duplicate) {
+        throw new Error(`重复截图：${screenshot} 与 ${duplicate} 哈希相同`)
+      }
+      hashes.set(hash, screenshot)
     }
 
     const cspViolations = consoleMessages

@@ -50,6 +50,41 @@ func sha(text string) string {
 	return hex.EncodeToString(sum[:])
 }
 
+// buildTestExecutable 创建一个简单的 Windows 可执行文件用于测试。
+// 它编译一个输出指定消息的 Go 程序。
+func buildTestExecutable(t *testing.T, message string) ([]byte, error) {
+	t.Helper()
+	tmpDir := t.TempDir()
+	srcFile := filepath.Join(tmpDir, "main.go")
+	outFile := filepath.Join(tmpDir, "test.exe")
+
+	// 创建简单的 Go 程序
+	src := fmt.Sprintf(`package main
+import "fmt"
+func main() {
+	fmt.Println(%q)
+}
+`, message)
+
+	if err := os.WriteFile(srcFile, []byte(src), 0600); err != nil {
+		return nil, fmt.Errorf("写入源文件失败: %w", err)
+	}
+
+	// 编译程序
+	cmd := exec.Command("go", "build", "-o", outFile, srcFile)
+	if output, err := cmd.CombinedOutput(); err != nil {
+		return nil, fmt.Errorf("编译测试可执行文件失败: %w\n%s", err, output)
+	}
+
+	// 读取可执行文件
+	data, err := os.ReadFile(outFile)
+	if err != nil {
+		return nil, fmt.Errorf("读取可执行文件失败: %w", err)
+	}
+
+	return data, nil
+}
+
 // 正式锁必须完整：版本固定、每个资产的压缩摘要与解压产物摘要都是 64 位十六进制。
 // 这是 C1 的核心——默认安装路径不再"先空着 fail-closed"，而是真实可校验。
 func TestDefaultLockIsFullyLocked(t *testing.T) {
@@ -191,14 +226,38 @@ func TestInstallVerifiesBeforeWriting(t *testing.T) {
 	if err != nil {
 		t.Fatalf("安装后文件应存在: %v", err)
 	}
-	if info.Mode().Perm() != 0o700 {
-		t.Fatalf("内核文件权限应为 0700，实际 %o", info.Mode().Perm())
+	// 权限检查：Unix 要求 0700，Windows 只验证文件存在且可读
+	if runtime.GOOS != "windows" {
+		if info.Mode().Perm() != 0o700 {
+			t.Fatalf("内核文件权限应为 0700，实际 %o", info.Mode().Perm())
+		}
+	} else {
+		// Windows: 验证文件是常规文件且大小正确
+		if !info.Mode().IsRegular() {
+			t.Fatalf("内核文件应为常规文件，实际 %v", info.Mode())
+		}
+		if info.Size() != int64(len(payload)) {
+			t.Fatalf("内核文件大小应为 %d，实际 %d", len(payload), info.Size())
+		}
 	}
 }
 
 // 官方资产是 .gz：安装后必须得到可执行文件，而且能真的跑起来。
 func TestFetchAndInstallDecompressesAndRuns(t *testing.T) {
-	script := []byte("#!/bin/sh\necho mihomo-ready\n")
+	// 创建平台特定的可执行测试内核
+	var script []byte
+	var err error
+	if runtime.GOOS == "windows" {
+		// Windows: 编译一个简单的可执行文件
+		script, err = buildTestExecutable(t, "mihomo-ready")
+		if err != nil {
+			t.Fatalf("创建 Windows 测试可执行文件失败: %v", err)
+		}
+	} else {
+		// Unix: 使用 shell 脚本
+		script = []byte("#!/bin/sh\necho mihomo-ready\n")
+	}
+
 	archive := gzipBytes(t, script)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
@@ -212,15 +271,21 @@ func TestFetchAndInstallDecompressesAndRuns(t *testing.T) {
 	}))
 	defer server.Close()
 
+	// 使用平台特定的 GOOS/GOARCH
 	lock := Lock{Version: "1.19.14", BaseURL: server.URL, Assets: []Asset{{
-		GOOS: "darwin", GOARCH: "arm64", Name: "good.gz",
+		GOOS: runtime.GOOS, GOARCH: runtime.GOARCH, Name: "good.gz",
 		SHA256:       sha(string(archive)),
 		BinarySHA256: sha(string(script)),
 	}}}
-	dest := filepath.Join(t.TempDir(), "mihomo")
+	// Windows 上可执行文件需要 .exe 扩展名
+	destName := "mihomo"
+	if runtime.GOOS == "windows" {
+		destName = "mihomo.exe"
+	}
+	dest := filepath.Join(t.TempDir(), destName)
 
 	t.Run("摘要正确则解压安装并可执行", func(t *testing.T) {
-		asset, err := FetchAndInstall(context.Background(), server.Client(), lock, "darwin", "arm64", dest)
+		asset, err := FetchAndInstall(context.Background(), server.Client(), lock, runtime.GOOS, runtime.GOARCH, dest)
 		if err != nil {
 			t.Fatalf("应当成功: %v", err)
 		}
@@ -241,10 +306,10 @@ func TestFetchAndInstallDecompressesAndRuns(t *testing.T) {
 
 	t.Run("内容被替换则拒绝且不落盘", func(t *testing.T) {
 		tampered := lock
-		tampered.Assets = []Asset{{GOOS: "darwin", GOARCH: "arm64", Name: "bad.gz",
+		tampered.Assets = []Asset{{GOOS: runtime.GOOS, GOARCH: runtime.GOARCH, Name: "bad.gz",
 			SHA256: sha("expected"), BinarySHA256: sha("expected-product")}}
 		other := filepath.Join(t.TempDir(), "mihomo")
-		if _, err := FetchAndInstall(context.Background(), server.Client(), tampered, "darwin", "arm64", other); err == nil {
+		if _, err := FetchAndInstall(context.Background(), server.Client(), tampered, runtime.GOOS, runtime.GOARCH, other); err == nil {
 			t.Fatal("摘要不一致必须失败")
 		}
 		if _, err := os.Stat(other); !os.IsNotExist(err) {
@@ -256,12 +321,12 @@ func TestFetchAndInstallDecompressesAndRuns(t *testing.T) {
 		// 压缩资产摘要正确，但锁里的产物摘要指向别的内容：
 		// 可信压缩包内容绑定必须在落盘前拦下，不装"推导链断裂"的产物。
 		mismatched := Lock{Version: "1.19.14", BaseURL: server.URL, Assets: []Asset{{
-			GOOS: "darwin", GOARCH: "arm64", Name: "good.gz",
+			GOOS: runtime.GOOS, GOARCH: runtime.GOARCH, Name: "good.gz",
 			SHA256:       sha(string(archive)),
 			BinarySHA256: sha("some-other-product"),
 		}}}
 		other := filepath.Join(t.TempDir(), "mihomo")
-		if _, err := FetchAndInstall(context.Background(), server.Client(), mismatched, "darwin", "arm64", other); err == nil {
+		if _, err := FetchAndInstall(context.Background(), server.Client(), mismatched, runtime.GOOS, runtime.GOARCH, other); err == nil {
 			t.Fatal("解压产物与锁内产物摘要不一致必须失败")
 		}
 		if _, err := os.Stat(other); !os.IsNotExist(err) {
@@ -270,15 +335,15 @@ func TestFetchAndInstallDecompressesAndRuns(t *testing.T) {
 	})
 
 	t.Run("未锁定摘要直接拒绝下载", func(t *testing.T) {
-		unset := Lock{Version: "1.19.14", BaseURL: server.URL, Assets: []Asset{{GOOS: "darwin", GOARCH: "arm64", Name: "good.gz"}}}
-		if _, err := FetchAndInstall(context.Background(), server.Client(), unset, "darwin", "arm64", dest); err == nil {
+		unset := Lock{Version: "1.19.14", BaseURL: server.URL, Assets: []Asset{{GOOS: runtime.GOOS, GOARCH: runtime.GOARCH, Name: "good.gz"}}}
+		if _, err := FetchAndInstall(context.Background(), server.Client(), unset, runtime.GOOS, runtime.GOARCH, dest); err == nil {
 			t.Fatal("没有 sha256 时不允许下载")
 		}
 		// 只锁压缩摘要、不锁产物摘要同样拒绝（fail-closed）。
 		halfSet := Lock{Version: "1.19.14", BaseURL: server.URL, Assets: []Asset{{
-			GOOS: "darwin", GOARCH: "arm64", Name: "good.gz", SHA256: sha(string(archive)),
+			GOOS: runtime.GOOS, GOARCH: runtime.GOARCH, Name: "good.gz", SHA256: sha(string(archive)),
 		}}}
-		if _, err := FetchAndInstall(context.Background(), server.Client(), halfSet, "darwin", "arm64", dest); err == nil {
+		if _, err := FetchAndInstall(context.Background(), server.Client(), halfSet, runtime.GOOS, runtime.GOARCH, dest); err == nil {
 			t.Fatal("产物摘要未锁定时不允许下载")
 		}
 	})

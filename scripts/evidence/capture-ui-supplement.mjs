@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+/* global localStorage, window */
 /**
  * 补充证据采集脚本：1024×680 + 深色主题 + 推荐展开 + 概览 LineChart + 设置保存
  *
@@ -13,10 +14,9 @@
  */
 import { chromium } from 'playwright'
 import { spawn } from 'node:child_process'
-import { mkdirSync, writeFileSync, readFileSync } from 'node:fs'
+import { mkdirSync, readdirSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import os from 'node:os'
-import http from 'node:http'
 
 const ROOT = path.resolve(import.meta.dirname || '.', '../..')
 const OUT = process.env.OUT || path.join(os.tmpdir(), 'ui-supplement-evidence', `run-${Date.now()}`)
@@ -34,7 +34,6 @@ function log(msg) {
 }
 
 let engineProc = null
-let electronProc = null
 
 async function startEngine() {
   mkdirSync(DATA_DIR, { recursive: true })
@@ -67,8 +66,7 @@ async function startEngine() {
   })
 }
 
-async function captureSupplementalEvidence(enginePort) {
-  const baseUrl = `http://127.0.0.1:${enginePort}`
+async function captureSupplementalEvidence() {
   const browser = await chromium.launch({
     args: ['--disable-blink-features=AutomationControlled'],
     headless: false, // 需要 GUI 环境
@@ -206,12 +204,12 @@ async function main() {
     // 假设应用在 localhost:3000，需根据实际修改
     // 或使用 `pnpm dev` 启动开发服务器
 
-    await captureSupplementalEvidence(enginePort)
+    await captureSupplementalEvidence()
 
     log(`\n========== 采集完成 ==========`)
     log(`截图已保存到: ${SCREENSHOTS_DIR}`)
     log(`截图清单:`)
-    const files = require('fs').readdirSync(SCREENSHOTS_DIR).filter(f => f.endsWith('.png')).sort()
+    const files = readdirSync(SCREENSHOTS_DIR).filter(f => f.endsWith('.png')).sort()
     files.forEach((f, i) => log(`  ${i+1}. ${f}`))
 
   } catch (error) {

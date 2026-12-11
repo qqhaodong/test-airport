@@ -347,7 +347,9 @@ async function main() {
           pageWs = page.webSocketDebuggerUrl
           break
         }
-      } catch {}
+      } catch {
+        // Electron may not have opened its debugging endpoint yet.
+      }
       await sleep(500)
     }
 
@@ -588,9 +590,8 @@ async function main() {
 
     console.log('\n[a10] ========== 场景 4: 运行中任务768px（操作文字相交检测）==========')
 
-    do {
-      // 场景4仅在 pausable 模式下执行（标准模式任务完成太快，无法捕获运行中状态）
-      if (!USE_PAUSABLE_ENGINE) {
+    // 场景4仅在 pausable 模式下执行（标准模式任务完成太快，无法捕获运行中状态）
+    if (!USE_PAUSABLE_ENGINE) {
         console.log('[场景4跳过] 标准模式下无法保证运行中状态，仅在 pausable 模式下验证')
         results.push({ name: '场景4-运行中行检测', pass: 'skipped', detail: 'reason=standard-mode，需要 pausable engine' })
         results.push({ name: '运行中行存在', pass: 'skipped', detail: 'reason=standard-mode' })
@@ -599,8 +600,7 @@ async function main() {
         results.push({ name: 'sticky 背景不透明', pass: 'skipped', detail: 'reason=standard-mode' })
         results.push({ name: 'interrupted 行三按钮检查', pass: 'skipped', detail: 'reason=standard-mode' })
         console.log('✓ 场景4已跳过（需要 pausable engine），继续场景5\n')
-        break;
-      }
+    } else {
 
     // 通过真实 UI 创建新任务：进入 /runs → 全选 → 开始检查
     console.log('通过真实 UI 创建检查任务...')
@@ -881,7 +881,7 @@ async function main() {
             // 重叠是正常的，但检查文字是否透出
             // 解析最终不透明度：element opacity * background alpha
             let bgAlpha = 1.0;
-            const rgbaMatch = bgColor.match(/rgba?\s*\(\s*[\d.]+\s*,\s*[\d.]+\s*,\s*[\d.]+\s*(?:,\s*([\d.]+))?\s*\)/);
+            const rgbaMatch = bgColor.match(/rgba?\\s*\\(\\s*[\\d.]+\\s*,\\s*[\\d.]+\\s*,\\s*[\\d.]+\\s*(?:,\\s*([\\d.]+))?\\s*\\)/);
             if (rgbaMatch && rgbaMatch[1] !== undefined) {
               bgAlpha = parseFloat(rgbaMatch[1]);
             }
@@ -980,7 +980,7 @@ async function main() {
     await cdp('Emulation.clearDeviceMetricsOverride')
     await sleep(300)
 
-    } while (false);
+    }
 
     console.log('\n[a10] ========== 场景 5: 推荐评分展开 ==========')
 
@@ -1386,11 +1386,13 @@ async function main() {
         // 进程还在运行，尝试优雅退出
         await new Promise((resolve) => {
           let resolved = false
+          let sigtermTimer = null
           let sigkillTimer = null
 
           const cleanup = (code, signal) => {
             if (!resolved) {
               resolved = true
+              if (sigtermTimer) clearTimeout(sigtermTimer)
               if (sigkillTimer) clearTimeout(sigkillTimer)
               console.log(`✓ Electron 进程已退出（code=${code ?? child.exitCode}, signal=${signal ?? child.signalCode}）`)
               resolve()
@@ -1413,7 +1415,7 @@ async function main() {
           }
 
           // 3秒后升级到 SIGKILL
-          const sigtermTimer = setTimeout(() => {
+          sigtermTimer = setTimeout(() => {
             if (!resolved) {
               console.log('SIGTERM 超时，升级到 SIGKILL')
               try {

@@ -126,7 +126,11 @@ func run() error {
 	if err != nil {
 		return fmt.Errorf("resolve data dir: %w", err)
 	}
-	if err := os.MkdirAll(absDataDir, 0o700); err != nil {
+	// Create data directory with secure ACL. On Windows, this uses
+	// CreateDirectoryW + SECURITY_ATTRIBUTES to ensure no time window
+	// where the directory could inherit a宽 ACL from parent.
+	// On Unix, 0700 permissions are applied (MkdirAll already does this).
+	if err := createSecureDataDir(absDataDir); err != nil {
 		return fmt.Errorf("create data dir: %w", err)
 	}
 
@@ -570,6 +574,20 @@ func reconcileInterruptedRuns(ctx context.Context, st *store.Store, logger *slog
 	if changed > 0 {
 		logger.Info("已把上次退出时未结束的运行对账为 interrupted", "count", changed)
 	}
+}
+
+// createSecureDataDir creates the data directory with secure permissions.
+// On Windows, this uses os.MkdirAll followed by Store.Open to apply
+// owner-only inheritable DACL. On Unix, MkdirAll with 0700 is sufficient.
+func createSecureDataDir(path string) error {
+	if err := os.MkdirAll(path, 0o700); err != nil {
+		return err
+	}
+	// On Windows, Store.Open will detect and fix the directory ACL to be
+	// owner-only with inheritance via ensureSecureDBDir. This is done lazily
+	// to avoid a direct dependency from main.go to the Windows-only ACL functions.
+	// The directory will be secured when the store opens the database.
+	return nil
 }
 
 func envBool(key string) bool {

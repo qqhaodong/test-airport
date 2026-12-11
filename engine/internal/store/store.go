@@ -14,8 +14,6 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
-	"os"
-	"path/filepath"
 	"sort"
 	"strings"
 	"time"
@@ -396,37 +394,86 @@ var migrations = []migration{
 	},
 }
 
-// Open 打开（必要时创建）数据库并应用迁移。
+// Open opens (creates if necessary) the database and applies migrations.
+//
+// Security model:
+//  1. Ensure the database directory exists. A directory this call creates gets
+//     an owner-only inheritable DACL (Windows) or 0700 (Unix); an existing
+//     directory is used as is and its DACL is never modified, because that
+//     would change permissions for unrelated files in the same directory.
+//  2. Acquire the cross-process file lock on .lock (never deleted, survives
+//     crashes).
+//  3. If the database file does not exist, create it atomically with a secure
+//     DACL/permissions.
+//  4. If the database file exists, keep its contents and tighten only its DACL
+//     (plus the WAL/SHM sidecars, when present) to owner-only. An existing file
+//     is never deleted or rewritten, and a DACL that cannot be secured is the
+//     only fatal case.
+//  5. WAL/SHM files inherit the directory DACL on Windows or are created with
+//     0600 on Unix.
+//  6. Never silently delete or lose existing data.
+//  7. All initialization (file creation, SQLite open, schema migration) happens
+//     under the lock.
 func Open(ctx context.Context, path string) (*Store, error) {
 	if strings.TrimSpace(path) == "" {
 		return nil, errors.New("store: 数据库路径不能为空")
 	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		return nil, fmt.Errorf("store: 创建数据目录失败: %w", err)
+
+	// Ensure database directory exists and has secure permissions
+	if err := ensureSecureDBDir(path); err != nil {
+		return nil, fmt.Errorf("store: 准备数据库目录失败: %w", err)
 	}
+
+	// Use cross-process lock for the ENTIRE database initialization:
+	// - Database file creation with secure ACL
+	// - SQLite connection creation
+	// - Schema migration
+	// This ensures multiple processes can safely open the same database
+	// and prevents race conditions during initial setup.
+	// The lock file persists after unlock to prevent inode race.
 	dsn := fmt.Sprintf("file:%s?_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)&_pragma=foreign_keys(1)", path)
-	db, err := sql.Open("sqlite", dsn)
-	if err != nil {
-		return nil, fmt.Errorf("store: 打开数据库失败: %w", err)
-	}
-	db.SetMaxOpenConns(1)
-	s := &Store{db: db, path: path}
-	if err := s.migrate(ctx); err != nil {
-		_ = db.Close()
+	var db *sql.DB
+	var s *Store
+
+	if err := withDBLock(ctx, path, func() error {
+		// Now that we hold the lock, safely create/check the database file
+		// This eliminates the race between os.Stat and CreateFile.
+		// An existing file's DACL is tightened in place when needed; contents are
+		// never rewritten and an unfixable DACL is the only fatal case.
+		if _, fileErr := ensureSecureDBFile(path); fileErr != nil {
+			return fmt.Errorf("store: 准备数据库文件失败: %w", fileErr)
+		}
+
+		var err error
+		db, err = sql.Open("sqlite", dsn)
+		if err != nil {
+			return fmt.Errorf("store: 打开数据库失败: %w", err)
+		}
+		db.SetMaxOpenConns(1)
+		s = &Store{db: db, path: path}
+		return s.migrate(ctx)
+	}); err != nil {
+		if db != nil {
+			_ = db.Close()
+		}
 		return nil, err
 	}
-	// 含订阅地址与节点凭据，权限收到 0600
-	if err := os.Chmod(path, 0o600); err != nil {
-		_ = db.Close()
-		return nil, fmt.Errorf("store: 设置数据库权限失败: %w", err)
-	}
+
+	// The database file was created or secured with the right permissions.
+	// WAL/SHM files inherit the parent directory's DACL on Windows.
+	// Since ensureSecureDBDir creates new directories with protected owner-only
+	// inheritable DACL, new sidecars are born secure. For existing directories,
+	// sidecars may inherit宽 ACL - this is a known limitation we cannot fully
+	// eliminate without modifying existing directories (which would affect other
+	// files). The database file itself is secured inline; sidecars rely on the
+	// directory's inheritable ACL.
 	return s, nil
 }
 
-// Close 关闭数据库。
+// Close closes the database.
 func (s *Store) Close() error { return s.db.Close() }
 
-// Path 返回数据库文件路径（用于日志中说明数据位置，不含凭据）。
+// Path returns the database file path (for logging data location, no credentials).
 func (s *Store) Path() string { return s.path }
 
 func (s *Store) migrate(ctx context.Context) error {
@@ -473,6 +520,14 @@ func (s *Store) migrate(ctx context.Context) error {
 			`INSERT INTO schema_migrations (version, applied_at) VALUES (?, ?)`,
 			m.version, nowText()); err != nil {
 			_ = tx.Rollback()
+			// 并发场景：如果插入失败是因为 UNIQUE 约束（另一个进程已完成此迁移），
+			// 这是预期的无害错误，忽略它并继续。
+			// SQLite 错误码 1555 = SQLITE_CONSTRAINT_PRIMARYKEY
+			if strings.Contains(err.Error(), "UNIQUE constraint failed") ||
+				strings.Contains(err.Error(), "1555") {
+				// 另一个进程已完成此迁移，继续处理下一个
+				continue
+			}
 			return err
 		}
 		if err := tx.Commit(); err != nil {

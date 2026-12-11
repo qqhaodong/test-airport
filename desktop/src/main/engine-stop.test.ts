@@ -1,6 +1,7 @@
-import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync, mkdirSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { spawn, type SpawnOptions } from 'node:child_process'
 import { afterEach, describe, expect, it } from 'vitest'
 import { EngineSupervisor } from './engine'
 
@@ -82,20 +83,22 @@ async function startFakeEngine(cleanupMs: number): Promise<Harness> {
   const root = mkdtempSync(path.join(tmpdir(), 'ipcheck-engine-stop-'))
   const dataDir = path.join(root, 'data')
   const logsDir = path.join(root, 'logs')
+  mkdirSync(dataDir, { recursive: true })
+  mkdirSync(logsDir, { recursive: true })
+
   const markerPath = path.join(root, 'cleanup-done.marker')
   const script = path.join(root, 'fake-engine.mjs')
   writeFileSync(script, buildFakeEngineSource())
-  const wrapper = path.join(root, 'fake-engine-wrapper.sh')
-  writeFileSync(
-    wrapper,
-    `#!/bin/sh\nexec "${process.execPath}" "${script}" "${dataDir}" "${cleanupMs}" "${markerPath}"\n`,
-  )
-  chmodSync(wrapper, 0o755)
   const supervisor = new EngineSupervisor({
-    enginePath: wrapper,
+    enginePath: script,
     dataDir,
     logsDir,
     appVersion: '0.0.0-test',
+    spawnProcess: ((command: string, args?: readonly string[], options?: SpawnOptions) => {
+      const baseArgs = [command, dataDir, String(cleanupMs), markerPath]
+      const spawnArgs = args ? [...baseArgs, ...args] : baseArgs
+      return spawn(process.execPath, spawnArgs, options ?? {})
+    }) as unknown as typeof spawn,
   })
   await supervisor.start()
   expect(supervisor.getState().status).toBe('ready')

@@ -1463,9 +1463,11 @@ function FirstRunGuideContent({
         open
         title="部分订阅没有导入成功"
         centered
-        maskClosable={false}
-        closeIcon={<IconClose size={16} aria-hidden="true" />}
-        closable={{ 'aria-label': '关闭' }}
+        mask={{ closable: false }}
+        closable={{
+          closeIcon: <IconClose size={16} aria-hidden="true" />,
+          'aria-label': '关闭',
+        }}
         onCancel={closeSkipPrompt}
         afterOpenChange={handleSkipModalAfterOpen}
         getContainer={() => dialogRef.current ?? document.body}

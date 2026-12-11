@@ -1106,7 +1106,11 @@ export function NodesPage() {
           onDetail={() => openDetail(contextNode.id, contextMenuRow)}
           onRecheck={() => void recheckNode(contextNode)}
           onCopied={(message) => setToast(message)}
-          onClose={() => setContextMenu(null)}
+          triggerElement={contextMenuRow}
+          onClose={() => {
+            setContextMenu(null)
+            setContextMenuRow(null)
+          }}
         />
       )}
 

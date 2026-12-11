@@ -145,6 +145,10 @@ describe('EngineSupervisor stop lifecycle', () => {
   it('does not spawn a replacement when a controlled retry cannot stop the old child', async () => {
     const child = createChild()
     const { supervisor, internal, spawnProcess } = createSupervisor(child)
+    // The retry must exercise the owned-child path. No handshake exists in
+    // this fixture, so keep filesystem I/O out of the fake-timer schedule.
+    vi.spyOn(supervisor as unknown as { cleanupOrphan: () => Promise<void> }, 'cleanupOrphan')
+      .mockResolvedValue(undefined)
     const stop = supervisor.stop()
     const settledStop = stop.then(() => undefined, () => undefined)
 
@@ -155,8 +159,9 @@ describe('EngineSupervisor stop lifecycle', () => {
     await settledStop
 
     const retry = supervisor.retry()
-    await vi.advanceTimersByTimeAsync(0)
-    await vi.advanceTimersByTimeAsync(4000)
+    // retry first performs asynchronous orphan cleanup before scheduling the
+    // termination timers. Drain timers until that complete path settles.
+    await vi.runAllTimersAsync()
     await retry
 
     expect(internal.child).toBe(child)

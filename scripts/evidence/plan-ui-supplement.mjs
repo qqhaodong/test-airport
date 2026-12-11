@@ -4,7 +4,7 @@
  * 使用增强 fake-engine 和 Electron DevTools
  */
 import { spawn } from 'node:child_process'
-import { mkdirSync, writeFileSync, readFileSync, existsSync } from 'node:fs'
+import { mkdirSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import os from 'node:os'
 import http from 'node:http'
@@ -67,7 +67,7 @@ async function testEngineAPI(baseUrl) {
   })
 }
 
-async function captureWithADB(enginePort) {
+async function captureWithADB() {
   /**
    * 注：此方法需要 Electron 应用实际运行
    * 当前脚本作为占位符，展示应该收集的内容
@@ -157,7 +157,7 @@ async function main() {
 
     // 生成采集计划
     log(`\n生成采集计划...`)
-    await captureWithADB(enginePort)
+    await captureWithADB()
 
     log(`\n========== 采集计划完成 ==========`)
     log(`后续步骤:`)
