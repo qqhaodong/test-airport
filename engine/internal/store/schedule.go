@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 )
@@ -150,9 +151,13 @@ func (s *Store) CreateSchedule(ctx context.Context, item Schedule) (Schedule, er
 }
 
 // ListSchedules 按下次执行时间升序列出全部任务。
+//
+// 时间列存的是 RFC3339Nano 文本，小数位末尾的 0 会被去掉，所以文本的字典序
+// 不等于时间先后：同一秒内 .100001Z 会排到更早的 .1Z 前面。SQLite 比较的是
+// 文本，因此不在 SQL 里排序，读出并解析后按真实时间排。落库格式与 CAS 的
+// 比较方式都不变，既有数据库里的行不需要迁移。
 func (s *Store) ListSchedules(ctx context.Context) ([]Schedule, error) {
-	rows, err := s.db.QueryContext(ctx,
-		`SELECT `+scheduleColumns+` FROM schedules ORDER BY next_run_at ASC, created_at ASC`)
+	rows, err := s.db.QueryContext(ctx, `SELECT `+scheduleColumns+` FROM schedules`)
 	if err != nil {
 		return nil, fmt.Errorf("store: 读取定时任务失败: %w", err)
 	}
@@ -165,7 +170,46 @@ func (s *Store) ListSchedules(ctx context.Context) ([]Schedule, error) {
 		}
 		items = append(items, item)
 	}
-	return items, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("store: 读取定时任务失败: %w", err)
+	}
+	slices.SortStableFunc(items, compareScheduleNextRun)
+	return items, nil
+}
+
+// compareScheduleNextRun 是「下次执行时间升序」的真实时间序。
+func compareScheduleNextRun(a, b Schedule) int {
+	if order := a.NextRunAt.Compare(b.NextRunAt); order != 0 {
+		return order
+	}
+	return compareSameInstant(a, b)
+}
+
+// compareSameInstant 给同一时刻的任务定序：先按创建时间，再按 ID。ID 唯一，
+// 所以这是一个全序——两个时刻相同的任务不会随读取次数互换位置。
+func compareSameInstant(a, b Schedule) int {
+	if order := a.CreatedAt.Compare(b.CreatedAt); order != 0 {
+		return order
+	}
+	return strings.Compare(a.ID, b.ID)
+}
+
+// compareSchedulePending 是「欠下时间先进先出」的真实时间序。欠下时间解析
+// 不出来的行（PendingAt 为空）排在最后：它本来就无法通过 RecordScheduleTrigger
+// 销账，不能挡在有效欠账前面。
+func compareSchedulePending(a, b Schedule) int {
+	switch {
+	case a.PendingAt == nil && b.PendingAt == nil:
+	case a.PendingAt == nil:
+		return 1
+	case b.PendingAt == nil:
+		return -1
+	default:
+		if order := a.PendingAt.Compare(*b.PendingAt); order != 0 {
+			return order
+		}
+	}
+	return compareSameInstant(a, b)
 }
 
 // GetSchedule 读取单个任务。
@@ -469,11 +513,11 @@ func (s *Store) DueSchedules(ctx context.Context, now time.Time) ([]Schedule, er
 //
 // 队列必须是这份查询，而不是进程里的一个切片：内存队列在重启后消失，
 // 而 next_run_at 那时已经推进过了，那次触发就再也不会被算作到期。
+// 排序与 ListSchedules 同理：按解析出的欠下时间排，不在 SQL 里比文本。
 func (s *Store) PendingSchedules(ctx context.Context) ([]Schedule, error) {
 	rows, err := s.db.QueryContext(ctx,
 		`SELECT `+scheduleColumns+` FROM schedules
-		 WHERE pending_run_at IS NOT NULL AND enabled = 1
-		 ORDER BY pending_run_at ASC, created_at ASC`)
+		 WHERE pending_run_at IS NOT NULL AND enabled = 1`)
 	if err != nil {
 		return nil, fmt.Errorf("store: 读取待执行任务失败: %w", err)
 	}
@@ -486,7 +530,11 @@ func (s *Store) PendingSchedules(ctx context.Context) ([]Schedule, error) {
 		}
 		items = append(items, item)
 	}
-	return items, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("store: 读取待执行任务失败: %w", err)
+	}
+	slices.SortStableFunc(items, compareSchedulePending)
+	return items, nil
 }
 
 // CountPending 统计欠执行的触发数（界面「队列中 N 次」用）。

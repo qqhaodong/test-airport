@@ -2,9 +2,12 @@ package store
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"path/filepath"
+	"reflect"
+	"strings"
 	"testing"
 	"time"
 )
@@ -56,15 +59,28 @@ func TestApplyRestoreRollsBackMidWriteFailure(t *testing.T) {
 			t.Fatalf("写入导出记录失败: %v", err)
 		}
 	}
-	for i := 0; i < 2; i++ {
+	// 固定时间，且刻意用「小数位长短不一」的一对：.1Z 比 .100001Z 早 1 微秒。
+	// 以前两条都取 time.Now()，落库文本的字典序与时间先后偶尔相反，按列表
+	// 下标断言名字会让这个回滚用例偶发失败，而回滚本身并没有丢数据。
+	originalNext := []time.Time{
+		time.Date(2030, 1, 2, 12, 0, 0, 100000000, time.UTC),
+		time.Date(2030, 1, 2, 12, 0, 0, 100001000, time.UTC),
+	}
+	for i := range originalNext {
 		if _, err := st.CreateSchedule(ctx, Schedule{
 			Name: fmt.Sprintf("原始任务-%d", i), Enabled: true, Cron: "0 9 * * *",
 			CheckItems: []string{"ai"}, Scope: ScopeAllNodes,
-			NextRunAt: time.Now().Add(time.Hour),
+			NextRunAt: originalNext[i],
 		}); err != nil {
 			t.Fatalf("创建原始任务失败: %v", err)
 		}
 	}
+	// 恢复前的完整快照：解析后的任务，以及不经解析的落库文本。
+	before, err := st.ListSchedules(ctx)
+	if err != nil || len(before) != len(originalNext) {
+		t.Fatalf("读取原始任务失败: %v (%d)", err, len(before))
+	}
+	beforeRows := scheduleRowsForTest(t, st)
 
 	// 恢复计划：完全不同的设置/门槛/4 个任务，写第 3 条（index=2）时注入失败。
 	incomingDoc := `{"version":1,"updatedAt":"2026-01-01T00:00:00Z","settings":{"run":{"mihomoPath":"/opt/homebrew/bin/mihomo","testPort":17890,"listenPortStart":20001,"nodeConcurrency":12,"connectTimeout":5,"requestTimeout":8},"endpoints":{"google":"https://www.gstatic.com/generate_204"},"scoring":{"aiMax":60,"latencyMax":10,"purityMax":20,"speedMax":10},"data":{"ipCacheDays":7,"torListHours":24},"security":{"lanAccess":false}}}`
@@ -102,12 +118,20 @@ func TestApplyRestoreRollsBackMidWriteFailure(t *testing.T) {
 		t.Fatalf("回滚后门槛应保持原值: %v %+v", err, gotThresholds)
 	}
 	schedules, err := st.ListSchedules(ctx)
-	if err != nil || len(schedules) != 2 {
-		t.Fatalf("回滚后应仍是 2 个原始任务: %v (%d)", err, len(schedules))
+	if err != nil {
+		t.Fatalf("回滚后读取任务失败: %v", err)
 	}
+	// 逐条身份与全部字段都要与恢复前一致：解析后的任务（含 version、创建/
+	// 更新时间、欠账与上次结果）和落库文本各比一遍。比对按 ID 对齐，不依赖
+	// 任何一方的列表顺序。
+	assertSchedulesUnchanged(t, before, schedules)
+	if afterRows := scheduleRowsForTest(t, st); !reflect.DeepEqual(afterRows, beforeRows) {
+		t.Fatalf("回滚后落库文本应逐列保持原值:\n恢复前 %v\n恢复后 %v", beforeRows, afterRows)
+	}
+	// 时间是固定的，列表同时必须是真实时间升序。
 	for i, item := range schedules {
 		if item.Name != fmt.Sprintf("原始任务-%d", i) {
-			t.Fatalf("回滚后任务应保持原样，第 %d 个是 %q", i, item.Name)
+			t.Fatalf("回滚后任务应按真实时间升序，第 %d 个是 %q", i, item.Name)
 		}
 	}
 	nodes, err := st.ListAllNodes(ctx)
@@ -118,4 +142,64 @@ func TestApplyRestoreRollsBackMidWriteFailure(t *testing.T) {
 	if err != nil || len(exports) != 2 {
 		t.Fatalf("恢复范围外的导出记录必须原样保留: %v (%d)", err, len(exports))
 	}
+}
+
+// assertSchedulesUnchanged 按 ID 把两组任务逐条对齐，比较全部字段。数量相等、
+// 每一条都能在恢复前找到，就说明没有任务被增删；字段相等说明没有被改动。
+func assertSchedulesUnchanged(t *testing.T, before, after []Schedule) {
+	t.Helper()
+	if len(after) != len(before) {
+		t.Fatalf("任务数量应保持 %d，实际 %d", len(before), len(after))
+	}
+	index := make(map[string]Schedule, len(before))
+	for _, item := range before {
+		index[item.ID] = item
+	}
+	for _, item := range after {
+		original, ok := index[item.ID]
+		if !ok {
+			t.Fatalf("回滚后出现恢复前没有的任务 %q", item.ID)
+		}
+		if !reflect.DeepEqual(item, original) {
+			t.Fatalf("任务 %s 回滚后字段发生变化:\n恢复前 %+v\n恢复后 %+v", item.ID, original, item)
+		}
+	}
+}
+
+// scheduleRowsForTest 逐列取出落库文本，按 ID 归档；NULL 记作 "<NULL>"，与
+// 空串区分。它不经解析，时间列的小数位写法也原样保留。
+func scheduleRowsForTest(t *testing.T, st *Store) map[string][]string {
+	t.Helper()
+	rows, err := st.db.QueryContext(context.Background(), `SELECT `+scheduleColumns+` FROM schedules`)
+	if err != nil {
+		t.Fatalf("读取任务行失败: %v", err)
+	}
+	defer rows.Close()
+	result := make(map[string][]string)
+	for rows.Next() {
+		cells := make([]sql.NullString, strings.Count(scheduleColumns, ",")+1)
+		pointers := make([]any, len(cells))
+		for i := range cells {
+			pointers[i] = &cells[i]
+		}
+		if err := rows.Scan(pointers...); err != nil {
+			t.Fatalf("读取任务行失败: %v", err)
+		}
+		texts := make([]string, len(cells))
+		for i, cell := range cells {
+			if cell.Valid {
+				texts[i] = cell.String
+			} else {
+				texts[i] = "<NULL>"
+			}
+		}
+		if _, exists := result[cells[0].String]; exists {
+			t.Fatalf("任务 ID 重复: %q", cells[0].String)
+		}
+		result[cells[0].String] = texts
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatalf("读取任务行失败: %v", err)
+	}
+	return result
 }
