@@ -36,7 +36,7 @@
 
 ## 检查进度持久化
 
-- Store 层的 `UpdateCheckRunProgress` 和并发检查点测试已提交，但 Runner 生产路径目前仍调用 `SaveCheckRun` 持久化状态与终态，没有调用该检查点方法。完成生产接线并验证中断恢复后，再把逐节点检查点列为已交付能力。
+- Store 层的 `UpdateCheckRunProgress` 已接入生产 Runner：running 期间每条节点结果经 CAS 检查点落库，进程中断后重启对账保留已完成节点结果；逐节点检查点列为已交付能力。
 - 退出流程已有 `before-quit` 事件接线 seam 测试，真实 Electron 窗口、托盘保留和失败对话框运行验证仍待桌面集成环境补充。
 
 ## 本轮验证边界

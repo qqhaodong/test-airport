@@ -217,3 +217,110 @@ func TestQueuePositionAdvancePersistsWhenHeadStarts(t *testing.T) {
 	waitPersisted(t, st, first.ID, func(job check.Job) bool { return job.Status == check.StatusDone })
 	waitPersisted(t, st, third.ID, func(job check.Job) bool { return job.Status == check.StatusDone })
 }
+
+// progressExecutor 前两个节点里，第一个立即返回，第二个卡住直到放行；
+// 用来在任务仍 running 时观察「已完成节点结果已落库」。
+type progressExecutor struct {
+	mu            sync.Mutex
+	calls         int
+	secondStarted chan struct{}
+	release       chan struct{}
+}
+
+func (e *progressExecutor) Run(ctx context.Context, node check.NodeRef, _ check.Options) check.NodeResult {
+	e.mu.Lock()
+	e.calls++
+	call := e.calls
+	e.mu.Unlock()
+	if call == 2 {
+		close(e.secondStarted)
+	}
+	if call >= 2 {
+		select {
+		case <-e.release:
+		case <-ctx.Done():
+		}
+	}
+	return check.NodeResult{NodeID: node.ID, NodeName: node.Name, Status: "ok", DurationMS: 1}
+}
+
+// running 任务的逐节点结果必须通过 UpdateCheckRunProgress 落库：进程在第二个节点
+// 卡住时，库里应已能读到 completed=1 与第一条节点结果，而不是只剩 running 空壳。
+func TestRunningProgressPersistsPerNode(t *testing.T) {
+	ctx := context.Background()
+	dbPath := filepath.Join(t.TempDir(), "ipcheck.db")
+	st, err := store.Open(ctx, dbPath)
+	if err != nil {
+		t.Fatalf("打开存储失败: %v", err)
+	}
+
+	executor := &progressExecutor{secondStarted: make(chan struct{}), release: make(chan struct{})}
+	runner := check.NewRunner(executor)
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	attachRunPersistence(runner, st, logger)
+
+	nodes := []check.NodeRef{
+		{ID: "n0", Name: "节点0", Protocol: "ss"},
+		{ID: "n1", Name: "节点1", Protocol: "ss"},
+		{ID: "n2", Name: "节点2", Protocol: "ss"},
+	}
+	job, err := runner.Start(nodes, check.Options{})
+	if err != nil {
+		t.Fatalf("任务应成功受理: %v", err)
+	}
+
+	select {
+	case <-executor.secondStarted:
+	case <-time.After(3 * time.Second):
+		t.Fatal("等待第二个节点开始超时")
+	}
+
+	// 第二个节点已开始 ⇒ 第一个节点的 record（含进度检查点）已同步完成。
+	midRecord, err := st.GetCheckRun(ctx, job.ID)
+	if err != nil {
+		t.Fatalf("读取运行中任务失败: %v", err)
+	}
+	if midRecord.Status != string(check.StatusRunning) {
+		t.Fatalf("中途记录状态应为 running，实际 %s", midRecord.Status)
+	}
+	mid := readPersistedJob(t, st, job.ID)
+	if mid.Status != check.StatusRunning || mid.Completed != 1 || len(mid.Results) != 1 || mid.Results[0].NodeID != "n0" {
+		t.Fatalf("中途应已持久化 completed=1/结果 n0，实际 %+v", mid)
+	}
+
+	// 模拟强退：不释放执行器、不走 Shutdown 清理，直接关库后按启动对账重开。
+	// 这一步验证的是「进程异常中断」而不是正常收尾——running 载荷里的
+	// completed/results 必须在重启后仍作为 interrupted 历史可读。
+	if err := st.Close(); err != nil {
+		t.Fatalf("模拟强退关库失败: %v", err)
+	}
+	reopened, err := store.Open(ctx, dbPath)
+	if err != nil {
+		t.Fatalf("重开存储失败: %v", err)
+	}
+	reconcileInterruptedRuns(ctx, reopened, logger)
+	record, err := reopened.GetCheckRun(ctx, job.ID)
+	if err != nil {
+		t.Fatalf("重开后读取任务失败: %v", err)
+	}
+	if record.Status != store.RunStatusInterrupted {
+		t.Fatalf("中断运行应对账为 interrupted，实际 %s", record.Status)
+	}
+	var interrupted check.Job
+	if err := json.Unmarshal(record.Payload, &interrupted); err != nil {
+		t.Fatalf("中断载荷不是合法 Job JSON: %v", err)
+	}
+	if interrupted.Status != check.StatusInterrupted || interrupted.Completed != 1 || len(interrupted.Results) != 1 || interrupted.Results[0].NodeID != "n0" {
+		t.Fatalf("中断后应保留 completed=1/结果 n0，实际 %+v", interrupted)
+	}
+	if err := reopened.Close(); err != nil {
+		t.Fatalf("关闭重开存储失败: %v", err)
+	}
+
+	// 放行执行器并关停 runner：旧 store 已关，终态写库只会失败并记日志，
+	// 测试不断言终态落库（那已由正常路径用例覆盖），只要求队列能收尾。
+	close(executor.release)
+	shutdownCtx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	_ = runner.Shutdown(shutdownCtx)
+}

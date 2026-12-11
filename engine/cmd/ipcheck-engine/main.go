@@ -5,6 +5,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -848,29 +849,178 @@ func attachRunPersistence(runner *check.Runner, st *store.Store, logger *slog.Lo
 	if logger == nil {
 		logger = slog.Default()
 	}
-	save := func(job check.Job) error {
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		defer cancel()
-		payload, err := json.Marshal(job)
-		if err != nil {
-			logger.Error("marshal check run failed", "run_id", job.ID, "status", string(job.Status), "error", err)
-			return fmt.Errorf("序列化检查任务失败: %w", err)
-		}
-		if err := st.SaveCheckRun(ctx, store.CheckRun{
-			ID:              job.ID,
-			ClientRequestID: job.ClientRequestID,
-			Status:          string(job.Status),
-			CreatedAt:       job.CreatedAt,
-			Payload:         payload,
-		}); err != nil {
-			logger.Error("persist check run failed", "run_id", job.ID, "status", string(job.Status), "error", err)
-			return fmt.Errorf("持久化检查任务失败: %w", err)
-		}
+	p := newCheckRunPersistence(st, logger)
+	// 中间态（排队 / 位置前移 / 开跑 / 排队取消）与终态都走同一个写入器：
+	// 两条路径的分工只在于触发时机，落库格式必须完全一致。running 期间的
+	// 逐节点结果再走 UpdateCheckRunProgress 检查点，进程被杀时已完成节点不丢。
+	runner.SetOnStateChange(p.save)
+	runner.SetOnFinished(p.save)
+	runner.SetOnProgress(p.progress)
+}
+
+// checkRunProgressState 是单个任务的检查点写者状态：lastPayload 是我们确认
+// 已落库的完整 Job JSON（CAS 的 oldPayload），disabled 在终态/冲突不可恢复后置位，
+// 避免对已结束任务继续空转写检查点。
+type checkRunProgressState struct {
+	mu          sync.Mutex
+	lastPayload []byte
+	disabled    bool
+}
+
+// checkRunPersistence 把 Runner 的状态/终态快照与 running 检查点接到 store。
+// save 负责 SaveCheckRun（状态迁移与终态覆盖），progress 负责
+// UpdateCheckRunProgress（只推进 running 载荷）。两者共用 lastPayload 作为 CAS 旧版本。
+type checkRunPersistence struct {
+	st     *store.Store
+	logger *slog.Logger
+	mu     sync.Mutex
+	states map[string]*checkRunProgressState
+}
+
+func newCheckRunPersistence(st *store.Store, logger *slog.Logger) *checkRunPersistence {
+	return &checkRunPersistence{st: st, logger: logger, states: make(map[string]*checkRunProgressState)}
+}
+
+func (p *checkRunPersistence) state(id string) *checkRunProgressState {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	state := p.states[id]
+	if state == nil {
+		state = &checkRunProgressState{}
+		p.states[id] = state
+	}
+	return state
+}
+
+func (p *checkRunPersistence) forget(id string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	delete(p.states, id)
+}
+
+func isTerminalRunStatus(status check.Status) bool {
+	switch status {
+	case check.StatusDone, check.StatusCanceled, check.StatusFailed, check.StatusInterrupted:
+		return true
+	default:
+		return false
+	}
+}
+
+func (p *checkRunPersistence) readRun(id string) (store.CheckRun, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	return p.st.GetCheckRun(ctx, id)
+}
+
+// save 是 SetOnStateChange / SetOnFinished 共用的落库器。成功后把 payload 记为
+// 该任务的最新已提交版本；终态成功则丢弃检查点状态（任务已结束，不再需要 CAS 旧版）。
+func (p *checkRunPersistence) save(job check.Job) error {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	payload, err := json.Marshal(job)
+	if err != nil {
+		p.logger.Error("marshal check run failed", "run_id", job.ID, "status", string(job.Status), "error", err)
+		return fmt.Errorf("序列化检查任务失败: %w", err)
+	}
+	if err := p.st.SaveCheckRun(ctx, store.CheckRun{
+		ID:              job.ID,
+		ClientRequestID: job.ClientRequestID,
+		Status:          string(job.Status),
+		CreatedAt:       job.CreatedAt,
+		Payload:         payload,
+	}); err != nil {
+		p.logger.Error("persist check run failed", "run_id", job.ID, "status", string(job.Status), "error", err)
+		return fmt.Errorf("持久化检查任务失败: %w", err)
+	}
+	if isTerminalRunStatus(job.Status) {
+		p.forget(job.ID)
 		return nil
 	}
-	// 中间态（排队 / 位置前移 / 开跑 / 排队取消）与终态都走同一个写入器：
-	// 两条路径的分工只在于触发时机，落库格式必须完全一致。
-	// F-01 修订：钩子现在返回错误，中间态失败记录但不阻塞，终态失败将阻止发布。
-	runner.SetOnStateChange(save)
-	runner.SetOnFinished(save)
+	state := p.state(job.ID)
+	state.mu.Lock()
+	state.lastPayload = payload
+	state.disabled = false
+	state.mu.Unlock()
+	return nil
+}
+
+// progress 是 SetOnProgress 的落库器：把 running 任务的逐节点结果按完整旧载荷 CAS
+// 推进。并发节点完成顺序不定，因此同一任务的检查点在 state.mu 内串行；冲突时重读
+// 当前载荷再试——更新的快照已包含旧结果时直接丢弃本快照，落后的快照按新旧版补写。
+// 任何失败都只记日志：进度检查点是尽力而为，终态仍由 save 保证完整落库。
+func (p *checkRunPersistence) progress(job check.Job) error {
+	if p == nil || p.st == nil || job.Status != check.StatusRunning || job.Completed <= 0 {
+		return nil
+	}
+	candidate, err := json.Marshal(job)
+	if err != nil {
+		p.logger.Error("marshal check run progress failed", "run_id", job.ID, "error", err)
+		return nil
+	}
+	state := p.state(job.ID)
+	state.mu.Lock()
+	defer state.mu.Unlock()
+	if state.disabled {
+		return nil
+	}
+	oldPayload := state.lastPayload
+	for attempt := 0; attempt < 5; attempt++ {
+		if len(oldPayload) == 0 {
+			current, readErr := p.readRun(job.ID)
+			if readErr != nil {
+				p.logger.Warn("read check run before progress checkpoint failed", "run_id", job.ID, "error", readErr)
+				return nil
+			}
+			if current.Status != string(check.StatusRunning) {
+				state.disabled = true
+				return nil
+			}
+			if bytes.Equal(current.Payload, candidate) {
+				state.lastPayload = candidate
+				return nil
+			}
+			oldPayload = current.Payload
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		err = p.st.UpdateCheckRunProgress(ctx, job.ID, oldPayload, job.Completed, candidate)
+		cancel()
+		switch {
+		case err == nil:
+			state.lastPayload = candidate
+			state.disabled = false
+			return nil
+		case errors.Is(err, store.ErrCheckRunAlreadyApplied):
+			state.lastPayload = candidate
+			return nil
+		case errors.Is(err, store.ErrCheckRunConflict):
+			current, readErr := p.readRun(job.ID)
+			if readErr != nil {
+				p.logger.Warn("read check run after progress conflict failed", "run_id", job.ID, "error", readErr)
+				return nil
+			}
+			if current.Status != string(check.StatusRunning) {
+				state.disabled = true
+				return nil
+			}
+			if bytes.Equal(current.Payload, candidate) {
+				state.lastPayload = candidate
+				return nil
+			}
+			var currentProgress struct {
+				Completed int `json:"completed"`
+			}
+			if unmarshalErr := json.Unmarshal(current.Payload, &currentProgress); unmarshalErr == nil && currentProgress.Completed >= job.Completed {
+				// 更新的检查点已包含本快照的全部结果；旧快照不再回写。
+				state.lastPayload = current.Payload
+				return nil
+			}
+			oldPayload = current.Payload
+		default:
+			p.logger.Warn("persist check run progress failed", "run_id", job.ID, "completed", job.Completed, "error", err)
+			return nil
+		}
+	}
+	p.logger.Warn("persist check run progress exhausted retries", "run_id", job.ID, "completed", job.Completed)
+	return nil
 }

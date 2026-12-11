@@ -360,6 +360,10 @@ type Runner struct {
 	// 调用约定同 onFinished：只在装配阶段设置；回调在锁外执行。
 	// F-01 修订：钩子返回错误，中间态持久化失败时记录但不阻塞流程。
 	onStateChange func(Job) error
+	// onProgress 在每条节点结果归位后回调（status=running 的逐节点检查点）。
+	// 与 onStateChange 一样只在装配阶段设置、锁外执行；它是尽力而为的崩溃恢复
+	// 检查点——失败只记日志，不改变节点结果，也不阻止任务继续跑或终态收尾。
+	onProgress func(Job) error
 	// queue 是等待中的任务（全局串行，先进先出）。
 	queue []queuedSpec
 	// acceptHook 是 StartSpec 解锁后、受理前的包内测试缝（生产恒为 nil）。
@@ -405,6 +409,14 @@ func (r *Runner) SetOnStateChange(hook func(Job) error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.onStateChange = hook
+}
+
+// SetOnProgress 设置逐节点进度检查点钩子。必须在第一次 Start 之前的装配阶段调用；
+// 回调在 Runner 锁外执行，返回值由调用方按「尽力而为」处理（生产接线只记日志）。
+func (r *Runner) SetOnProgress(hook func(Job) error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.onProgress = hook
 }
 
 // notifyState 把一次状态快照交给持久化钩子。钩子只读装配阶段写入的字段,
@@ -1230,9 +1242,9 @@ func (r *Runner) record(jobID string, index int, result NodeResult) {
 	attachDrift(history, &result)
 
 	r.mu.Lock()
-	defer r.mu.Unlock()
 	job, ok := r.jobs[jobID]
 	if !ok {
+		r.mu.Unlock()
 		return
 	}
 	if index < 0 || index >= len(job.slots) {
@@ -1253,8 +1265,15 @@ func (r *Runner) record(jobID string, index int, result NodeResult) {
 		job.Completed = len(results)
 	}
 	progressSnapshot := job.clone()
-	progressSeq := r.publishLocked(jobID, "progress", progressSnapshot)
-	progressSnapshot.persistSeq = progressSeq
+	r.publishLocked(jobID, "progress", progressSnapshot)
+	hook := r.onProgress
+	r.mu.Unlock()
+
+	// 进度检查点必须在 Runner 锁外做：SQLite 写库可能慢，不能拖住取消/查询/新任务。
+	// 它是尽力而为的崩溃恢复点——失败由装配层记日志，绝不改变节点结果或终态语义。
+	if hook != nil {
+		_ = hook(progressSnapshot)
+	}
 }
 
 // attachDrift 用该节点上一次**已完成**检查的出口比对本次出口
