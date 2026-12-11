@@ -1,13 +1,5 @@
-// 检查任务终态持久化（托盘退出专项 attempt3 / rework2）。
-//
-// 为什么落在 store 而不是 check 包：依赖方向是 check ← api/main ← store 互不反向，
-// Runner 通过终态钩子（check.Runner.SetOnFinished）把快照交出来，由 main.go 负责
-// 序列化与写库。这样 check 不依赖 store，store 也不需要理解 check.Job 的字段。
-//
-// 口径：只持久化**终态**（done / failed / canceled）任务。运行中的任务没有「结果」
-// 可言，重启后也不该假装它能续跑；退出路径会先取消活动任务再退出，取消终态
-// 因此也会落库。payload 是完整 Job JSON（含逐节点 results），重启后经
-// api 层反序列化，返回结构与内存任务逐字一致。
+// 检查任务持久化。引擎装配层提交排队和终态快照，运行中结果经检查点推进。
+// 启动时把上次进程留下的非终态记录对账为 interrupted，保留已提交的结果。
 package store
 
 import (
@@ -38,8 +30,21 @@ type CheckRun struct {
 	Payload         []byte
 }
 
-// SaveCheckRun 写入（或覆盖）一条终态任务记录，并把总量裁剪到上限内。
+// SaveCheckRun 写入由 Runner 状态变更和终态钩子提交的任务快照。
 func (s *Store) SaveCheckRun(ctx context.Context, run CheckRun) error {
+	return s.saveCheckRun(ctx, run, false)
+}
+
+// StartCheckRun 建立初始 running 行或把排队行推进到 running。
+// 当原始开跑写入失败时，逐节点回调可以用完整 running 快照补写。
+func (s *Store) StartCheckRun(ctx context.Context, run CheckRun) error {
+	if run.Status != "running" {
+		return errors.New("store: 开跑快照状态必须为 running")
+	}
+	return s.saveCheckRun(ctx, run, true)
+}
+
+func (s *Store) saveCheckRun(ctx context.Context, run CheckRun, onlyIfQueued bool) error {
 	if run.ID == "" {
 		return errors.New("store: 检查任务 id 不能为空")
 	}
@@ -50,15 +55,26 @@ func (s *Store) SaveCheckRun(ctx context.Context, run CheckRun) error {
 	if created.IsZero() {
 		created = time.Now()
 	}
-	if _, err := s.db.ExecContext(ctx, `INSERT INTO check_runs
+	result, err := s.db.ExecContext(ctx, `INSERT INTO check_runs
 		(id, client_request_id, status, created_at, payload)
 		VALUES (?, ?, ?, ?, ?)
 		ON CONFLICT(id) DO UPDATE SET
 			client_request_id = excluded.client_request_id,
 			status = excluded.status,
-			payload = excluded.payload`,
-		run.ID, run.ClientRequestID, run.Status, created.UTC().Format(time.RFC3339Nano), string(run.Payload)); err != nil {
+			payload = excluded.payload
+		WHERE NOT ? OR check_runs.status = 'queued'`,
+		run.ID, run.ClientRequestID, run.Status, created.UTC().Format(time.RFC3339Nano), string(run.Payload), onlyIfQueued)
+	if err != nil {
 		return fmt.Errorf("store: 写入检查任务失败: %w", err)
+	}
+	if onlyIfQueued {
+		changed, err := result.RowsAffected()
+		if err != nil {
+			return fmt.Errorf("store: 检查开跑写入结果失败: %w", err)
+		}
+		if changed == 0 {
+			return ErrCheckRunConflict
+		}
 	}
 	// Qoder v4（第4项）：不再静默删除历史——运行记录是「历史报告/导出候选/
 	// 出口基线」的数据源，本地单人规模下全量保留；ListCheckRuns 支持分页取用。
@@ -172,7 +188,7 @@ var ErrCheckRunAlreadyApplied = errors.New("store: 检查点已生效，重复�
 // 本方法**不**负责状态迁移（queued → running / running → done）：终态由
 // SaveCheckRun 写入，该方法无条件覆盖以保证终态幂等落库。本方法只负责运行中
 // 检查点：记录已完成节点数、逐节点结果数组，失败时不写 status=failed——
-// Runner 收到 conflict 错误后会停止后续检查点，终态由它自己通过 SaveCheckRun 收尾。
+// 调用方可在冲突后重新读取版本。终态由 Runner 通过 SaveCheckRun 收尾。
 func (s *Store) UpdateCheckRunProgress(ctx context.Context, id string, oldPayload []byte, candidateCompleted int, candidatePayload []byte) error {
 	if id == "" {
 		return errors.New("store: 检查任务 id 不能为空")
@@ -397,36 +413,47 @@ func (s *Store) ReconcileInterruptedRuns(ctx context.Context) (int, error) {
 		return 0, nil
 	}
 
-	tx, err := s.db.BeginTx(ctx, nil)
+	conn, err := s.db.Conn(ctx)
+	if err != nil {
+		return 0, fmt.Errorf("store: 获取中断对账连接失败: %w", err)
+	}
+	defer conn.Close()
+	tx, err := conn.BeginTx(ctx, nil)
 	if err != nil {
 		return 0, err
 	}
-	interruptedAt := nowText()
+	defer tx.Rollback()
+	interruptedAt, _ := json.Marshal(nowText())
+	interruptedStatus, _ := json.Marshal(RunStatusInterrupted)
 	changed := 0
 	for _, item := range pending {
 		payload := item.payload
 		// 载荷是完整 Job JSON：状态改了正文却写 running，重启后界面又会被骗一次。
 		// finishedAt 与 interruptedAt 写同一个时间：中断也要有**有限的**结束时间，
 		// 否则报告副标题退回「进行中」、运行历史的耗时按当前时间一直走字。
-		var decoded map[string]any
+		var decoded map[string]json.RawMessage
 		if err := json.Unmarshal(payload, &decoded); err == nil && decoded != nil {
-			decoded["status"] = RunStatusInterrupted
+			decoded["status"] = interruptedStatus
 			decoded["interruptedAt"] = interruptedAt
 			decoded["finishedAt"] = interruptedAt
 			if encoded, marshalErr := json.Marshal(decoded); marshalErr == nil {
 				payload = encoded
 			}
 		}
-		if _, err := tx.ExecContext(ctx,
-			`UPDATE check_runs SET status = ?, payload = ? WHERE id = ?`,
-			RunStatusInterrupted, string(payload), item.id); err != nil {
-			_ = tx.Rollback()
+		result, err := tx.ExecContext(ctx, `UPDATE check_runs SET status = ?, payload = ?
+			WHERE id = ? AND status IN ('queued', 'running') AND payload = ?`,
+			RunStatusInterrupted, string(payload), item.id, string(item.payload))
+		if err != nil {
 			return 0, fmt.Errorf("store: 对账运行 %s 失败: %w", item.id, err)
 		}
-		changed++
+		count, err := result.RowsAffected()
+		if err != nil {
+			return 0, fmt.Errorf("store: 检查对账行数失败: %w", err)
+		}
+		changed += int(count)
 	}
-	if err := tx.Commit(); err != nil {
-		return 0, err
+	if err := commitOrDiscard(conn, tx); err != nil {
+		return 0, fmt.Errorf("store: 提交中断对账失败: %w", err)
 	}
 	return changed, nil
 }

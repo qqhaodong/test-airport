@@ -253,6 +253,7 @@ func TestRunningProgressPersistsPerNode(t *testing.T) {
 	if err != nil {
 		t.Fatalf("打开存储失败: %v", err)
 	}
+	t.Cleanup(func() { _ = st.Close() })
 
 	executor := &progressExecutor{secondStarted: make(chan struct{}), release: make(chan struct{})}
 	runner := check.NewRunner(executor)
@@ -288,39 +289,15 @@ func TestRunningProgressPersistsPerNode(t *testing.T) {
 		t.Fatalf("中途应已持久化 completed=1/结果 n0，实际 %+v", mid)
 	}
 
-	// 模拟强退：不释放执行器、不走 Shutdown 清理，直接关库后按启动对账重开。
-	// 这一步验证的是「进程异常中断」而不是正常收尾——running 载荷里的
-	// completed/results 必须在重启后仍作为 interrupted 历史可读。
-	if err := st.Close(); err != nil {
-		t.Fatalf("模拟强退关库失败: %v", err)
-	}
-	reopened, err := store.Open(ctx, dbPath)
-	if err != nil {
-		t.Fatalf("重开存储失败: %v", err)
-	}
-	reconcileInterruptedRuns(ctx, reopened, logger)
-	record, err := reopened.GetCheckRun(ctx, job.ID)
-	if err != nil {
-		t.Fatalf("重开后读取任务失败: %v", err)
-	}
-	if record.Status != store.RunStatusInterrupted {
-		t.Fatalf("中断运行应对账为 interrupted，实际 %s", record.Status)
-	}
-	var interrupted check.Job
-	if err := json.Unmarshal(record.Payload, &interrupted); err != nil {
-		t.Fatalf("中断载荷不是合法 Job JSON: %v", err)
-	}
-	if interrupted.Status != check.StatusInterrupted || interrupted.Completed != 1 || len(interrupted.Results) != 1 || interrupted.Results[0].NodeID != "n0" {
-		t.Fatalf("中断后应保留 completed=1/结果 n0，实际 %+v", interrupted)
-	}
-	if err := reopened.Close(); err != nil {
-		t.Fatalf("关闭重开存储失败: %v", err)
-	}
-
-	// 放行执行器并关停 runner：旧 store 已关，终态写库只会失败并记日志，
-	// 测试不断言终态落库（那已由正常路径用例覆盖），只要求队列能收尾。
+	// 放行后验证最终快照完整落库。强杀和重启对账由独立进程测试覆盖。
 	close(executor.release)
+	done := waitPersisted(t, st, job.ID, func(job check.Job) bool { return job.Status == check.StatusDone })
+	if done.Completed != len(nodes) || len(done.Results) != len(nodes) {
+		t.Fatalf("终态应保留全部结果，实际 completed=%d results=%d", done.Completed, len(done.Results))
+	}
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
-	_ = runner.Shutdown(shutdownCtx)
+	if err := runner.Shutdown(shutdownCtx); err != nil {
+		t.Fatalf("关闭队列失败: %v", err)
+	}
 }

@@ -221,3 +221,67 @@ func TestReconcileInterruptedRunsSetsFinishedAt(t *testing.T) {
 		t.Fatalf("二次对账应无事可做，实际改了 %d 条", again)
 	}
 }
+
+func TestReconcileInterruptedRunsPreservesExactResults(t *testing.T) {
+	ctx := context.Background()
+	st := openTestStore(t)
+	const results = `[{"nodeId":"synthetic","durationMs":9007199254740993}]`
+	if err := st.SaveCheckRun(ctx, CheckRun{
+		ID: "run-exact", Status: "running",
+		Payload: []byte(`{"id":"run-exact","status":"running","total":2,"completed":1,"results":` + results + `}`),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.ReconcileInterruptedRuns(ctx); err != nil {
+		t.Fatal(err)
+	}
+	record, err := st.GetCheckRun(ctx, "run-exact")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var payload struct {
+		Results json.RawMessage `json:"results"`
+	}
+	if err := json.Unmarshal(record.Payload, &payload); err != nil {
+		t.Fatal(err)
+	}
+	if got := string(payload.Results); got != results {
+		t.Fatalf("对账改写了已提交结果: %s", got)
+	}
+}
+
+func TestReconcileInterruptedRunsDiscardsConnectionAfterCommitFailure(t *testing.T) {
+	ctx := context.Background()
+	writer, reader, _ := rework5Setup(t, rework5OneNode)
+	rework5Gate(t, writer)
+
+	if changed, err := writer.ReconcileInterruptedRuns(ctx); err == nil || changed != 0 {
+		t.Fatalf("对账提交应失败，实际 changed=%d err=%v", changed, err)
+	}
+	if got := string(rework5Payload(t, reader, rework5Run)); got != rework5OneNode {
+		t.Fatalf("失败的对账改写了已提交载荷: %s", got)
+	}
+	seedRun(t, writer, "after-reconcile-failure", "done")
+	if _, err := reader.GetCheckRun(ctx, "after-reconcile-failure"); err != nil {
+		t.Fatalf("后续写入必须可由独立连接读到: %v", err)
+	}
+
+	if _, err := writer.db.ExecContext(ctx, `INSERT INTO gate_parent VALUES (1)`); err != nil {
+		t.Fatal(err)
+	}
+	if changed, err := writer.ReconcileInterruptedRuns(ctx); err != nil || changed != 1 {
+		t.Fatalf("解除提交故障后应恢复对账，实际 changed=%d err=%v", changed, err)
+	}
+	record, err := reader.GetCheckRun(ctx, rework5Run)
+	if err != nil || record.Status != RunStatusInterrupted {
+		t.Fatalf("独立连接应读到中断终态，实际 status=%s err=%v", record.Status, err)
+	}
+	var payload struct {
+		Completed int               `json:"completed"`
+		Results   []json.RawMessage `json:"results"`
+	}
+	if err := json.Unmarshal(record.Payload, &payload); err != nil ||
+		payload.Completed != 1 || len(payload.Results) != 1 || string(payload.Results[0]) != `{"nodeId":"A"}` {
+		t.Fatalf("成功对账应保留已提交结果: %s (%v)", record.Payload, err)
+	}
+}
