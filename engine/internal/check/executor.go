@@ -362,8 +362,15 @@ func (e *ListenerExecutor) Run(ctx context.Context, node NodeRef, options Option
 }
 
 func retryListenerCleanup(cleanup func() error) error {
+	return retryListenerCleanupWithSleep(cleanup, time.Sleep)
+}
+
+func retryListenerCleanupWithSleep(cleanup func() error, sleep func(time.Duration)) error {
 	if cleanup == nil {
 		return nil
+	}
+	if sleep == nil {
+		sleep = time.Sleep
 	}
 	firstErr := cleanup()
 	if firstErr != nil {
@@ -375,7 +382,7 @@ func retryListenerCleanup(cleanup func() error) error {
 			const maxDelay = 5 * time.Minute
 			attempt := 1
 			for {
-				time.Sleep(delay)
+				sleep(delay)
 				if err := cleanup(); err == nil {
 					// Cleanup succeeded - ownership transferred, goroutine exits
 					return

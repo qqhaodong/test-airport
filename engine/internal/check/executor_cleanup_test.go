@@ -84,32 +84,45 @@ func TestExecutorRetriesCleanupReturnedWithOpenError(t *testing.T) {
 	}
 }
 
-func TestRetryListenerCleanupStopsAfterBoundedAttempts(t *testing.T) {
-	const expectedCalls = 5 // one immediate attempt plus four background retries
+func TestRetryListenerCleanupContinuesUntilCleanupSucceeds(t *testing.T) {
+	// The former bounded contract stopped after five total calls. Cleanup
+	// ownership is retained until success, so the sixth call must still happen.
+	const failedAttempts = 5
 	permanentErr := errors.New("cleanup remains unavailable")
 	var calls atomic.Int32
-	fifthAttempt := make(chan struct{})
+	succeeded := make(chan struct{})
+	delays := make(chan time.Duration, failedAttempts)
 
-	err := retryListenerCleanup(func() error {
-		if calls.Add(1) == expectedCalls {
-			close(fifthAttempt)
+	err := retryListenerCleanupWithSleep(func() error {
+		if calls.Add(1) <= failedAttempts {
+			return permanentErr
 		}
-		return permanentErr
+		close(succeeded)
+		return nil
+	}, func(delay time.Duration) {
+		delays <- delay
+		time.Sleep(time.Millisecond)
 	})
 	if !errors.Is(err, permanentErr) {
 		t.Fatalf("initial cleanup error = %v, want %v", err, permanentErr)
 	}
 
 	select {
-	case <-fifthAttempt:
-	case <-time.After(6 * time.Second):
-		t.Fatalf("cleanup retry owner stopped before %d attempts; calls=%d", expectedCalls, calls.Load())
+	case <-succeeded:
+	case <-time.After(2 * time.Second):
+		t.Fatalf("cleanup retry owner stopped before success; calls=%d", calls.Load())
 	}
-
-	// The old worker keeps retrying after the fifth failure. A bounded owner
-	// must finish before the next four-second backoff can trigger another call.
-	time.Sleep(4500 * time.Millisecond)
-	if got := calls.Load(); got != expectedCalls {
-		t.Fatalf("cleanup was retried after the bound: calls=%d, want %d", got, expectedCalls)
+	if got := calls.Load(); got != failedAttempts+1 {
+		t.Fatalf("cleanup calls = %d, want %d", got, failedAttempts+1)
+	}
+	for i, want := range []time.Duration{250 * time.Millisecond, 500 * time.Millisecond, time.Second, 2 * time.Second, 4 * time.Second} {
+		select {
+		case got := <-delays:
+			if got != want {
+				t.Fatalf("cleanup backoff[%d] = %s, want %s", i, got, want)
+			}
+		default:
+			t.Fatalf("missing cleanup backoff[%d]", i)
+		}
 	}
 }

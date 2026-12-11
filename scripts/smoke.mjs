@@ -87,21 +87,30 @@ const electronEnv = {
 }
 delete electronEnv.ELECTRON_RUN_AS_NODE
 
+// 冒烟需要稳定合成帧：窗口被遮挡/失焦时禁用 Chromium 后台节流，
+// 否则 DOM 已切页而 capturePage 可能仍返回上一帧。
+const smokeChromiumArgs = [
+  '--no-sandbox',
+  '--disable-gpu',
+  '--disable-backgrounding-occluded-windows',
+  '--disable-renderer-backgrounding',
+  '--disable-background-timer-throttling',
+]
+
 // 确定 Electron 可执行文件路径
 let electronBinary
 let electronArgs
 if (process.platform === 'win32') {
   // Windows: 直接启动 electron.exe
   electronBinary = path.join(root, 'desktop', 'node_modules', 'electron', 'dist', 'electron.exe')
-  electronArgs = ['.', '--no-sandbox', '--disable-gpu']
+  electronArgs = ['.', ...smokeChromiumArgs]
 } else {
   // macOS/Linux: 通过 cli.js
   electronBinary = process.execPath
   electronArgs = [
     path.join(root, 'desktop', 'node_modules', 'electron', 'cli.js'),
     '.',
-    '--no-sandbox',
-    '--disable-gpu',
+    ...smokeChromiumArgs,
   ]
 }
 

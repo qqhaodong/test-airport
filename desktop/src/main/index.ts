@@ -153,6 +153,7 @@ async function createWindow(): Promise<BrowserWindow> {
       nodeIntegration: false,
       webSecurity: true,
       spellcheck: false,
+      ...(smokeMode ? { backgroundThrottling: false } : {}),
     },
   })
   mainWindow = window
@@ -415,6 +416,20 @@ const SMOKE_ROUTES = [
   '/settings',
 ] as const
 
+async function waitForSmokePaint(window: BrowserWindow): Promise<void> {
+  window.webContents.invalidate()
+  const painted = window.webContents
+    .executeJavaScript(
+      'new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))',
+    )
+    .then(
+      () => true,
+      () => false,
+    )
+  const timedOut = new Promise<false>((resolve) => setTimeout(() => resolve(false), 250))
+  await Promise.race([painted, timedOut])
+}
+
 async function captureSmoke(window: BrowserWindow): Promise<void> {
   try {
     await new Promise((resolve) => setTimeout(resolve, 1500))
@@ -426,6 +441,7 @@ async function captureSmoke(window: BrowserWindow): Promise<void> {
     mkdirSync(evidenceDir, { recursive: true })
 
     const shot = async (fileName: string): Promise<string> => {
+      await waitForSmokePaint(window)
       const image = await window.webContents.capturePage()
       const target = path.join(evidenceDir, `${fileName}.png`)
       writeFileSync(target, image.toPNG())

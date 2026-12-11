@@ -421,7 +421,13 @@ async function smokeArm64(bundle) {
 
   const child = spawn(
     path.join(installed, 'Contents', 'MacOS', 'IPCheck'),
-    ['--no-sandbox', '--disable-gpu'],
+    [
+      '--no-sandbox',
+      '--disable-gpu',
+      '--disable-backgrounding-occluded-windows',
+      '--disable-renderer-backgrounding',
+      '--disable-background-timer-throttling',
+    ],
     {
       cwd: QA_DIR,
       detached: true,
