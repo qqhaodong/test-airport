@@ -165,7 +165,13 @@ export class EngineSupervisor extends EventEmitter {
 
   async start(): Promise<void> {
     if (this.stopping) return
-    mkdirSync(this.options.dataDir, { recursive: true, mode: 0o700 })
+    // Windows 数据目录修复：不在 Node.js 层预先创建 dataDir，让 Go 引擎通过
+    // store_acl_windows.go 的 ensureSecureDBDir 以安全 ACL 原子创建。
+    // 预先 mkdir 会留下宽继承 ACL 的目录，导致 WAL/SHM 文件继承不安全权限。
+    // 非 Windows 平台保持原有行为。
+    if (process.platform !== 'win32') {
+      mkdirSync(this.options.dataDir, { recursive: true, mode: 0o700 })
+    }
     // 日志目录 0700：同机其他账号不得读到引擎日志。
     // mkdir 的 mode 只对**新建**目录生效，历史版本留下的 0755 目录必须显式收紧。
     mkdirSync(this.options.logsDir, { recursive: true, mode: 0o700 })

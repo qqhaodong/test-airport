@@ -36,12 +36,12 @@ func TestRefreshSubscriptionNodesRollsBackWhenFinalizeFails(t *testing.T) {
 		trigger string
 	}{
 		{
-			name:    "标记成功失败",
+			name: "标记成功失败",
 			trigger: `CREATE TRIGGER fail_refresh_finalize BEFORE UPDATE OF last_error ON subscriptions
 				WHEN NEW.last_error = '' BEGIN SELECT RAISE(ABORT, 'injected mark failure'); END`,
 		},
 		{
-			name:    "读回失败",
+			name: "读回失败",
 			trigger: `CREATE TRIGGER fail_refresh_finalize AFTER UPDATE OF last_refreshed_at ON subscriptions
 				BEGIN UPDATE subscriptions SET node_count = 'x' WHERE id = NEW.id; END`,
 		},
@@ -57,14 +57,23 @@ func TestRefreshSubscriptionNodesRollsBackWhenFinalizeFails(t *testing.T) {
 				{Name: "A", Protocol: "ss", Host: "a.example.com", Port: 8388, Fingerprint: "fp-a", Credential: "secret-a"},
 				{Name: "B", Protocol: "ss", Host: "b.example.com", Port: 8388, Fingerprint: "fp-b", Credential: "secret-b"},
 			})
-			if err := s.MarkRefreshFailed(ctx, sub.ID, "旧错误"); err != nil {
+			snapshot, err := s.GetSubscription(ctx, sub.ID)
+			if err != nil {
+				t.Fatalf("读取订阅快照失败: %v", err)
+			}
+			if err := s.MarkRefreshFailed(ctx, sub.ID, "旧错误", snapshot); err != nil {
 				t.Fatalf("记录失败刷新出错: %v", err)
 			}
 			if _, err := s.db.ExecContext(ctx, testCase.trigger); err != nil {
 				t.Fatalf("注入失败触发器失败: %v", err)
 			}
 
-			if _, _, err := s.RefreshSubscriptionNodes(ctx, sub.ID, refreshAtomicSnapshot); err == nil {
+			// 重新读取快照（MarkRefreshFailed 递增了 revision）
+			snapshot, err = s.GetSubscription(ctx, sub.ID)
+			if err != nil {
+				t.Fatalf("重新读取订阅快照失败: %v", err)
+			}
+			if _, _, err := s.RefreshSubscriptionNodes(ctx, sub.ID, refreshAtomicSnapshot, snapshot); err == nil {
 				t.Fatal("写入失败必须返回错误")
 			}
 			assertRefreshAtomicUnchanged(t, s, sub.ID, ids)
@@ -72,7 +81,12 @@ func TestRefreshSubscriptionNodesRollsBackWhenFinalizeFails(t *testing.T) {
 			if _, err := s.db.ExecContext(ctx, `DROP TRIGGER IF EXISTS fail_refresh_finalize`); err != nil {
 				t.Fatalf("移除失败触发器失败: %v", err)
 			}
-			result, updated, err := s.RefreshSubscriptionNodes(ctx, sub.ID, refreshAtomicSnapshot)
+			// 再次读取快照用于成功路径
+			snapshot, err = s.GetSubscription(ctx, sub.ID)
+			if err != nil {
+				t.Fatalf("再次读取订阅快照失败: %v", err)
+			}
+			result, updated, err := s.RefreshSubscriptionNodes(ctx, sub.ID, refreshAtomicSnapshot, snapshot)
 			if err != nil {
 				t.Fatalf("移除触发器后刷新应成功: %v", err)
 			}
@@ -100,10 +114,14 @@ func TestRefreshSubscriptionNodesRejectsEmptySnapshot(t *testing.T) {
 	ids := seedRefreshNodes(t, s, sub.ID, []NodeRecord{
 		{Name: "A", Protocol: "ss", Host: "a.example.com", Port: 8388, Fingerprint: "fp-a", Credential: "secret-a"},
 	})
-	if err := s.MarkRefreshFailed(ctx, sub.ID, "旧错误"); err != nil {
+	snapshot, err := s.GetSubscription(ctx, sub.ID)
+	if err != nil {
+		t.Fatalf("读取订阅快照失败: %v", err)
+	}
+	if err := s.MarkRefreshFailed(ctx, sub.ID, "旧错误", snapshot); err != nil {
 		t.Fatalf("记录失败刷新出错: %v", err)
 	}
-	if _, _, err := s.RefreshSubscriptionNodes(ctx, sub.ID, nil); err == nil {
+	if _, _, err := s.RefreshSubscriptionNodes(ctx, sub.ID, nil, snapshot); err == nil {
 		t.Fatal("空输入必须返回错误")
 	}
 	assertRefreshAtomicUnchanged(t, s, sub.ID, ids)

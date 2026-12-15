@@ -354,6 +354,7 @@ export function CachePanel({
   backupResult,
   backupPending,
   restoreMessage,
+  restorePending,
   guideState,
   clearPending,
   clearMessage,
@@ -369,6 +370,7 @@ export function CachePanel({
   backupResult: BackupSaveResponse | null
   backupPending: boolean
   restoreMessage: string | null
+  restorePending: boolean
   guideState: GuideState
   clearPending: boolean
   clearMessage: string | null
@@ -473,7 +475,12 @@ export function CachePanel({
         <Button size="sm" onClick={onBackup} loading={backupPending} disabled={ctx.disabled}>
           备份数据库
         </Button>
-        <Button size="sm" variant="ghost" onClick={() => fileInput.current?.click()} disabled={ctx.disabled}>
+        <Button
+          size="sm"
+          variant="ghost"
+          onClick={() => fileInput.current?.click()}
+          disabled={ctx.disabled || restorePending}
+        >
           恢复备份
         </Button>
         <input
@@ -482,6 +489,7 @@ export function CachePanel({
           accept="application/json,.json"
           aria-label="选择备份文件"
           hidden
+          disabled={restorePending}
           onChange={(event) => {
             const file = event.target.files?.[0]
             if (file) onRestoreFile(file)
@@ -502,10 +510,10 @@ export function CachePanel({
       <details className="app-fold">
         <summary>备份与恢复范围（恢复前请阅读）</summary>
         <p className="app-dev-note">
-          备份只含订阅/节点/导出记录的元信息与设置、门槛、定时任务，**不含**订阅地址里的令牌、节点凭据与导出正文。
-          **恢复范围**：恢复只覆盖设置、推荐门槛与定时任务（整份替换）；节点与导出记录仅随备份留档，恢复不会重建它们。
+          备份只含订阅/节点/导出记录的元信息与设置、门槛、定时任务，不含订阅地址里的令牌、节点凭据与导出正文。
+          恢复范围：恢复只覆盖设置、推荐门槛与定时任务（整份替换）；节点与导出记录仅随备份留档，恢复不会重建它们。
           检查端点 URL 里的凭据（userinfo 密码与 query 令牌）会被剥离：恢复后端点只剩 scheme://host/path，
-          **端点的 query 部分被移除后需要手动重新配置**。恢复前会整体校验，任何一项不合法都整份拒绝，不做部分恢复。
+          端点的 query 部分被移除后需要手动重新配置。恢复前会整体校验，任何一项不合法都整份拒绝，不做部分恢复。
           备份写在数据目录下的 backups/（目录 0700、文件 0600）。
         </p>
       </details>

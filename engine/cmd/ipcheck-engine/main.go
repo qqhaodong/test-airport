@@ -178,13 +178,10 @@ func run() error {
 	if err != nil {
 		return fmt.Errorf("resolve data dir: %w", err)
 	}
-	// Create data directory with secure ACL. On Windows, this uses
-	// CreateDirectoryW + SECURITY_ATTRIBUTES to ensure no time window
-	// where the directory could inherit a宽 ACL from parent.
-	// On Unix, 0700 permissions are applied (MkdirAll already does this).
-	if err := createSecureDataDir(absDataDir); err != nil {
-		return fmt.Errorf("create data dir: %w", err)
-	}
+	// Windows 数据目录修复：不在 main.go 预先创建 dataDir。
+	// 由 store.Open → ensureSecureDBDir 以安全 ACL 原子创建目录。
+	// 预先 os.MkdirAll 在 Windows 上会留下宽继承 ACL，导致 WAL/SHM 继承不安全权限。
+	// Unix 下 ensureSecureDBDir 内部的 os.MkdirAll(0700) 已足够安全。
 
 	listener, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", *port))
 	if err != nil {
@@ -200,6 +197,8 @@ func run() error {
 
 	// 本地数据库：与握手文件同在 dataDir，权限 0600。迁移在 Open 内幂等执行。
 	// 启动即打开（而不是首次请求才打开），保证 /api/v1/meta 的计数一开始就是真实值。
+	// Windows 数据目录修复：store.Open 内部的 ensureSecureDBDir 会以安全 ACL 创建
+	// absDataDir（如果不存在）。已存在的非安全目录会在首次建库时被明确拒绝。
 	startupCtx, startupCancel := context.WithTimeout(appCtx, 10*time.Second)
 	subscriptionStore, storeErr := store.Open(startupCtx, filepath.Join(absDataDir, "ipcheck.db"))
 	if storeErr != nil {
@@ -616,20 +615,6 @@ func reconcileInterruptedRuns(ctx context.Context, st *store.Store, logger *slog
 	if changed > 0 {
 		logger.Info("已把上次退出时未结束的运行对账为 interrupted", "count", changed)
 	}
-}
-
-// createSecureDataDir creates the data directory with secure permissions.
-// On Windows, this uses os.MkdirAll followed by Store.Open to apply
-// owner-only inheritable DACL. On Unix, MkdirAll with 0700 is sufficient.
-func createSecureDataDir(path string) error {
-	if err := os.MkdirAll(path, 0o700); err != nil {
-		return err
-	}
-	// On Windows, Store.Open will detect and fix the directory ACL to be
-	// owner-only with inheritance via ensureSecureDBDir. This is done lazily
-	// to avoid a direct dependency from main.go to the Windows-only ACL functions.
-	// The directory will be secured when the store opens the database.
-	return nil
 }
 
 func envBool(key string) bool {

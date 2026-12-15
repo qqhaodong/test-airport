@@ -152,6 +152,9 @@ var prdErrorByCode = map[string]prdError{
 	"PERSISTENCE_UNCONFIRMED": {
 		"persistence_unconfirmed", "存储短暂不可用，任务已保存在内存但未落库；存储恢复后可补写",
 	},
+	"PERSISTENCE_BACKLOG": {
+		"persistence_backlog", "待补写快照已达上限：先重试保存失败的任务，或等当前任务结束",
+	},
 	"NOT_RETRYABLE":     {"retry_not_available", "请刷新任务状态，只有待补写的结果可以重试"},
 	"RETRY_IN_PROGRESS": {"retry_in_progress", "该任务已在重试中，请稍候再试"},
 
@@ -167,6 +170,7 @@ var prdErrorByCode = map[string]prdError{
 	"INVALID_SCHEDULE":   {"", "检查「检查频率」与「下次执行时间」是否合法"},
 	"SCHEDULE_CONFLICT":  {"", "刷新定时任务列表后重试"},
 	"EXPORT_NOT_FOUND":   {"", "回到导出页刷新历史列表"},
+	"REFRESH_STALE":      {"", "订阅在刷新期间已被修改，本次刷新结果已丢弃；刷新列表查看最新状态"},
 }
 
 // prdMappingFor 返回内部码对应的 PRD 码值与动作建议。

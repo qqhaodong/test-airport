@@ -33,10 +33,12 @@ import {
   createRun,
   findActiveRun,
   listRuns,
+  retryPersist,
   useRunStream,
 } from '../api/runs'
 import { getNetworkStatus } from '../api/network'
 import { RunReport } from '../components/run-report'
+import { useConfirmDialog } from '../components/confirm-dialog'
 import { formatDateTime, formatDuration, formatNumber } from '../lib/format'
 
 /** 检查项（Word 表14）：默认勾选前三项，测速不勾。 */
@@ -189,8 +191,6 @@ export function RunsPage() {
   const [actionError, setActionError] = useState<string | null>(null)
   const [starting, setStarting] = useState(false)
   const [reportRunId, setReportRunId] = useState<string | null>(null)
-  // 离线 AI 检查确认（PRD 5.1.1（1）②）：只有「勾了 AI 且本机离线」才出现。
-  const [offlineConfirmOpen, setOfflineConfirmOpen] = useState(false)
   // 用户选「改检查项」后回到检查项编辑：给出明确提示并把焦点交还。
   const [checkItemsHint, setCheckItemsHint] = useState(false)
   // 运行中提交的下一项：显示真实排队位置，且不把「当前任务」视图顶掉。
@@ -198,6 +198,10 @@ export function RunsPage() {
   const checkItemsRef = useRef<HTMLFieldSetElement | null>(null)
   // 发起/确认两条路径共用的一次性闸门：连点也只能落一个任务。
   const submitLock = useRef(false)
+  const [retrying, setRetrying] = useState<string | null>(null)
+  const [retryOverride, setRetryOverride] = useState<RunJob | null>(null)
+  const cancelConfirm = useConfirmDialog()
+  const offlineConfirm = useConfirmDialog()
 
   const nodesQuery = useAllNodes({}, checksReady)
   const subscriptionsQuery = useSubscriptions(checksReady)
@@ -374,7 +378,57 @@ export function RunsPage() {
     checksReady && Boolean(activeRunId),
     handleFinished,
   )
-  const job: RunJob | null = stream.job ?? focusedRun
+  const effectiveRetryOverride = retryOverride?.id === activeRunId ? retryOverride : null
+  const job: RunJob | null = effectiveRetryOverride ?? stream.job ?? focusedRun
+
+  const cancelTargetJob = useMemo(() => {
+    if (!job || (job.status !== 'running' && job.status !== 'queued')) return null
+    return job
+  }, [job])
+
+  /**
+   * INT-01: 打开取消确认时从 cancelTargetJob 冻结 ID，确认时校验该任务状态。
+   * A 再续修 2: 确认时使用最新 stream job 或直接调用 cancelRun 交服务端判断。
+   */
+  const openCancelConfirm = useCallback(async () => {
+    const target = cancelTargetJob
+    if (!target) return
+
+    const confirmed = await cancelConfirm.confirm({
+      title: '取消检查任务？',
+      description: (
+        <>
+          <p>任务 {target.id}（{statusOfRun(target)}）</p>
+          <p>
+            已完成 {formatNumber(target.completed)} 个节点的结果会保留；剩余节点不会继续
+            检查，本次运行不可续跑（需要时可按原范围重新发起）。
+          </p>
+        </>
+      ),
+      confirmLabel: '确认取消',
+      cancelLabel: '继续运行',
+      testId: 'cancel-confirm',
+    })
+
+    if (!confirmed) return
+
+    // A 再续修 2: 使用最新 stream job（若同 ID）或直接调用 cancelRun 让服务端判断
+    const latestJob = stream.job
+    if (latestJob?.id === target.id) {
+      if (latestJob.status !== 'running' && latestJob.status !== 'queued') {
+        setActionError(`任务 ${target.id} 已不在运行中，无需取消`)
+        return
+      }
+    }
+
+    setActionError(null)
+    try {
+      await cancelRun(target.id)
+    } catch (error) {
+      // 服务端返回 409 表示任务已终态，如实显示
+      setActionError(errorBannerText(error))
+    }
+  }, [cancelTargetJob, cancelConfirm, stream.job])
   /**
    * 屏 24/25：报告只展示真实运行快照，不做补算。
    * Qoder v4/a7：刚结束的任务可能还没被列表刷新合并进来——这时列表里那条仍是
@@ -496,6 +550,7 @@ export function RunsPage() {
    *
    * 只有勾了 AI 服务才需要先看本机联网状态；离线才弹确认，在线与未知都不打断。
    * 已有任务运行时直接入队，按钮语义与排队位置都是真实的。
+   * INT-02: 使用 useConfirmDialog 管理离线确认。
    */
   const startRun = useCallback(async () => {
     if (!scopeReady || checkItems.length === 0 || submitLock.current) return
@@ -507,8 +562,24 @@ export function RunsPage() {
       if (checkItems.includes('ai')) {
         const state = await probeNetworkState()
         if (state === 'offline') {
-          setOfflineConfirmOpen(true)
-          return
+          const confirmed = await offlineConfirm.confirm({
+            title: '本机当前检测不到外网',
+            description: (
+              <>
+                <p>现在跑会得到「全部不通」的结论，那个结论不是节点的问题</p>
+                <p>出口 IP、AI 可用性与流媒体检查都会超时。建议先恢复本机网络，或先取消勾选 AI 服务。</p>
+              </>
+            ),
+            confirmLabel: '仍然现在跑',
+            cancelLabel: '改检查项',
+            testId: 'offline-confirm',
+          })
+
+          if (!confirmed) {
+            setCheckItemsHint(true)
+            checkItemsRef.current?.focus()
+            return
+          }
         }
       }
       applyCreated(await createFromForm())
@@ -519,44 +590,7 @@ export function RunsPage() {
       submitLock.current = false
       setStarting(false)
     }
-  }, [applyCreated, checkItems, createFromForm, scopeReady])
-
-  /** 离线确认里的「仍然现在跑」：不再探测，只创建这一个任务。 */
-  const continueDespiteOffline = useCallback(async () => {
-    if (submitLock.current) return
-    submitLock.current = true
-    setStarting(true)
-    setActionError(null)
-    setOfflineConfirmOpen(false)
-    try {
-      applyCreated(await createFromForm())
-    } catch (error) {
-      setActionError(errorBannerText(error))
-    } finally {
-      submitLock.current = false
-      setStarting(false)
-    }
-  }, [applyCreated, createFromForm])
-
-  /** 离线确认里的「改检查项」：不创建任务，回到检查项编辑。 */
-  const reviseCheckItems = useCallback(() => {
-    setOfflineConfirmOpen(false)
-    setCheckItemsHint(true)
-    checkItemsRef.current?.focus()
-  }, [])
-
-  // 取消前的确认（Task 7）：点「取消任务」先弹确认框，确认后才真正发请求。
-  const [confirmCancelOpen, setConfirmCancelOpen] = useState(false)
-
-  const cancelActive = useCallback(async () => {
-    if (!activeRunId) return
-    setActionError(null)
-    try {
-      await cancelRun(activeRunId)
-    } catch (error) {
-      setActionError(errorBannerText(error))
-    }
-  }, [activeRunId])
+  }, [applyCreated, checkItems, createFromForm, scopeReady, offlineConfirm])
 
   /**
    * 中断任务的重跑路径：用那条运行自己记下的范围 / 检查项 / 模式重建一次任务。
@@ -583,6 +617,30 @@ export function RunsPage() {
     [runsQuery],
   )
 
+  const handleRetryPersist = useCallback(
+    async (id: string) => {
+      setRetrying(id)
+      setActionError(null)
+      try {
+        const updated = await retryPersist(id)
+        queryClient.setQueryData<{ items: RunJob[]; total: number }>(RUNS_KEY, (current) => {
+          const items = current?.items ?? []
+          const next = items.map((run) => (run.id === id ? updated : run))
+          return { items: next, total: current?.total ?? next.length }
+        })
+        if (activeRunId === id) {
+          setRetryOverride(updated)
+        }
+        void runsQuery.refetch()
+      } catch (error) {
+        setActionError(errorBannerText(error))
+      } finally {
+        setRetrying(null)
+      }
+    },
+    [queryClient, runsQuery, activeRunId],
+  )
+
   const busy = Boolean(activeFromList) || Boolean(activeRunId)
   const allSelected = nodes.length > 0 && selectedNodeIds.length === nodes.length
   /**
@@ -596,7 +654,7 @@ export function RunsPage() {
   }, [queuedNext, runs])
 
   return (
-    <div className="app-page app-page--t14-text">
+    <div className="app-page app-page--t14-text">{cancelConfirm.dialog}{offlineConfirm.dialog}
       <PageHeader
         title="检查任务"
         actions={
@@ -901,7 +959,7 @@ export function RunsPage() {
                   重连 {formatNumber(stream.reconnects)} 次
                 </span>
               )}
-              <Button size="sm" variant="ghost" onClick={() => setConfirmCancelOpen(true)}>
+              <Button size="sm" variant="ghost" onClick={() => void openCancelConfirm()}>
                 取消任务
               </Button>
             </div>
@@ -910,6 +968,24 @@ export function RunsPage() {
           )
         }
       >
+        {/* INT-03: 持久化失败告警 */}
+        {job?.persistencePending && (
+          <Banner
+            tone="warning"
+            title="结果尚未持久化"
+            description="任务已完成但写入数据库失败，结果仅在内存中。进程退出后将丢失，请尽快重试保存。"
+            actions={
+              <Button
+                size="sm"
+                variant="primary"
+                disabled={retrying === job.id}
+                onClick={() => void handleRetryPersist(job.id)}
+              >
+                {retrying === job.id ? '保存中…' : '重试保存'}
+              </Button>
+            }
+          />
+        )}
         {stream.error && (
           <Banner tone="danger" title="进度流已断开" description={stream.error} />
         )}
@@ -1158,6 +1234,20 @@ export function RunsPage() {
                   >
                     查看报告
                   </Button>
+                  {/* INT-03: 持久化失败的任务提供重试入口 */}
+                  {run.persistencePending && (
+                    <Button
+                      size="sm"
+                      variant="primary"
+                      disabled={retrying === run.id}
+                      onClick={(event) => {
+                        event.stopPropagation()
+                        void handleRetryPersist(run.id)
+                      }}
+                    >
+                      {retrying === run.id ? '保存中…' : '重试保存'}
+                    </Button>
+                  )}
                   {/* 中断的任务给一条直接的恢复路径：不能续跑，但可以重跑。 */}
                   {run.status === 'interrupted' && (
                     <Button
@@ -1229,88 +1319,6 @@ export function RunsPage() {
               previousPurityByNode={prevPurityByNode}
             />
           </Card>
-        </div>
-      )}
-
-      {/*
-        离线 AI 确认（PRD 5.1.1（1）②）：只有「勾了 AI 服务」且本机检测不到外网
-        时出现。取消 = 不创建任务并回到检查项；明确继续 = 只创建这一个任务。
-      */}
-      {offlineConfirmOpen && (
-        <div className="app-dialog" role="presentation">
-          <div className="app-dialog__backdrop" onClick={reviseCheckItems} />
-          <div
-            className="app-dialog__panel"
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="offline-confirm-title"
-            data-testid="offline-confirm"
-          >
-            <header className="app-dialog__head">
-              <div>
-                <h2 className="app-dialog__title" id="offline-confirm-title">
-                  本机当前检测不到外网
-                </h2>
-                <p className="app-dialog__subtitle">
-                  现在跑会得到「全部不通」的结论，那个结论不是节点的问题
-                </p>
-              </div>
-            </header>
-            <div className="app-dialog__body">
-              <p>出口 IP、AI 可用性与流媒体检查都会超时。建议先恢复本机网络，或先取消勾选 AI 服务。</p>
-            </div>
-            <footer className="app-dialog__foot app-run-actions">
-              <Button variant="ghost" onClick={reviseCheckItems}>
-                改检查项
-              </Button>
-              <Button variant="primary" disabled={starting} onClick={() => void continueDespiteOffline()}>
-                仍然现在跑
-              </Button>
-            </footer>
-          </div>
-        </div>
-      )}
-
-      {/* 取消确认（Task 7）：讲清已完成部分会保留、且不可续跑，确认后才取消。 */}
-      {confirmCancelOpen && (
-        <div className="app-dialog" role="presentation">
-          <div className="app-dialog__backdrop" onClick={() => setConfirmCancelOpen(false)} />
-          <div
-            className="app-dialog__panel"
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="cancel-confirm-title"
-            data-testid="cancel-confirm"
-          >
-            <header className="app-dialog__head">
-              <div>
-                <h2 className="app-dialog__title" id="cancel-confirm-title">
-                  取消当前检查任务？
-                </h2>
-                <p className="app-dialog__subtitle">取消会立即停止本次运行</p>
-              </div>
-            </header>
-            <div className="app-dialog__body">
-              <p>
-                已完成 {formatNumber(job?.completed ?? 0)} 个节点的结果会保留；剩余节点不会继续
-                检查，本次运行不可续跑（需要时可按原范围重新发起）。
-              </p>
-            </div>
-            <footer className="app-dialog__foot app-run-actions">
-              <Button variant="ghost" onClick={() => setConfirmCancelOpen(false)}>
-                继续运行
-              </Button>
-              <Button
-                variant="danger"
-                onClick={() => {
-                  setConfirmCancelOpen(false)
-                  void cancelActive()
-                }}
-              >
-                确认取消
-              </Button>
-            </footer>
-          </div>
         </div>
       )}
     </div>

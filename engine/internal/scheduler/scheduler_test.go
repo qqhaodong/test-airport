@@ -522,7 +522,11 @@ func TestTickRefreshesDueSubscriptionsOnce(t *testing.T) {
 	if _, err := st.UpdateSubscriptionFull(ctx, sub.ID, nil, nil, nil, &cron, nil); err != nil {
 		t.Fatalf("设置更新频率失败: %v", err)
 	}
-	if err := st.SetSubscriptionNextUpdate(ctx, sub.ID, base.Add(-time.Minute)); err != nil {
+	snapshot, err := st.GetSubscription(ctx, sub.ID)
+	if err != nil {
+		t.Fatalf("读取订阅快照失败: %v", err)
+	}
+	if err := st.SetSubscriptionNextUpdate(ctx, sub.ID, base.Add(-time.Minute), snapshot); err != nil {
 		t.Fatalf("设为已到点失败: %v", err)
 	}
 
@@ -559,5 +563,72 @@ func TestTickRefreshesDueSubscriptionsOnce(t *testing.T) {
 	state := service.State(ctx)
 	if state.SubscriptionTotal != 1 || state.SubscriptionEnabled != 1 || state.SubscriptionNextRunAt == nil {
 		t.Fatalf("调度状态应包含订阅队列，实际 %+v", state)
+	}
+}
+
+// TestSubscriptionRefreshStaleDoesNotAdvanceNext：刷新返回 ErrSubscriptionStale 时，
+// scheduler 应跳过推进 next_update_at（订阅在刷新期间被编辑/停用，旧刷新结果已丢弃）。
+func TestSubscriptionRefreshStaleDoesNotAdvanceNext(t *testing.T) {
+	st := openSchedulerStore(t, filepath.Join(t.TempDir(), "ipcheck.db"))
+	defer func() { _ = st.Close() }()
+	ctx := context.Background()
+	loc := mustLocation(t, "Asia/Shanghai")
+	base := time.Date(2026, 11, 5, 9, 0, 0, 0, loc)
+	testClock := &clock{at: base}
+
+	// 创建一个到期的订阅
+	sub, err := st.CreateSubscription(ctx, store.Subscription{
+		Name: "stale测试", Kind: "url", URL: "http://example.com/sub", Enabled: true,
+	})
+	if err != nil {
+		t.Fatalf("创建订阅失败: %v", err)
+	}
+	cron := "0 9 * * *"
+	if _, err := st.UpdateSubscriptionFull(ctx, sub.ID, nil, nil, nil, &cron, nil); err != nil {
+		t.Fatalf("设置更新频率失败: %v", err)
+	}
+	snapshot, err := st.GetSubscription(ctx, sub.ID)
+	if err != nil {
+		t.Fatalf("读取订阅快照失败: %v", err)
+	}
+	expectedNext := base.Add(-time.Minute)
+	if err := st.SetSubscriptionNextUpdate(ctx, sub.ID, expectedNext, snapshot); err != nil {
+		t.Fatalf("设为已到点失败: %v", err)
+	}
+
+	// refresh 回调返回 ErrSubscriptionStale（模拟刷新期间订阅被编辑）
+	refreshCalls := 0
+	service := New(st, func(ctx context.Context, job Job) (string, error) {
+		return "", nil
+	})
+	service.SetRefresh(func(ctx context.Context, id string) error {
+		refreshCalls++
+		return store.ErrSubscriptionStale
+	})
+	service.SetClock(testClock.now, 0, loc)
+
+	if _, err := service.Tick(ctx); err != nil {
+		t.Fatalf("Tick 失败: %v", err)
+	}
+
+	// 验证：refresh 被调用，但 next_update_at 应保持不变（不推进）
+	if refreshCalls != 1 {
+		t.Fatalf("refresh 应被调用 1 次，实际 %d 次", refreshCalls)
+	}
+	after, err := st.GetSubscription(ctx, sub.ID)
+	if err != nil {
+		t.Fatalf("读取订阅失败: %v", err)
+	}
+	if after.NextUpdateAt == nil || !after.NextUpdateAt.Equal(expectedNext) {
+		t.Fatalf("stale 刷新不应推进 next_update_at，期望 %v，实际 %v", expectedNext, after.NextUpdateAt)
+	}
+
+	// 再次 Tick：next 未推进，应再次尝试刷新（下次可能成功）
+	refreshCalls = 0
+	if _, err := service.Tick(ctx); err != nil {
+		t.Fatalf("第二次 Tick 失败: %v", err)
+	}
+	if refreshCalls != 1 {
+		t.Fatalf("next 未推进时第二次 Tick 应再次调用 refresh，实际 %d 次", refreshCalls)
 	}
 }

@@ -91,7 +91,11 @@ func TestDueSubscriptionsFiltersDisabledAndFuture(t *testing.T) {
 	if _, err := s.UpdateSubscriptionFull(ctx, due.ID, nil, nil, nil, &cron, nil); err != nil {
 		t.Fatalf("设置频率失败: %v", err)
 	}
-	if err := s.SetSubscriptionNextUpdate(ctx, due.ID, time.Now().Add(-time.Hour)); err != nil {
+	dueSnapshot, err := s.GetSubscription(ctx, due.ID)
+	if err != nil {
+		t.Fatalf("读取 due 快照失败: %v", err)
+	}
+	if err := s.SetSubscriptionNextUpdate(ctx, due.ID, time.Now().Add(-time.Hour), dueSnapshot); err != nil {
 		t.Fatalf("设为已到点失败: %v", err)
 	}
 	future := makeSub("future", true)
@@ -102,7 +106,11 @@ func TestDueSubscriptionsFiltersDisabledAndFuture(t *testing.T) {
 	if _, err := s.UpdateSubscriptionFull(ctx, disabled.ID, nil, nil, nil, &cron, nil); err != nil {
 		t.Fatalf("设置频率失败: %v", err)
 	}
-	if err := s.SetSubscriptionNextUpdate(ctx, disabled.ID, time.Now().Add(-time.Hour)); err != nil {
+	disabledSnapshot, err := s.GetSubscription(ctx, disabled.ID)
+	if err != nil {
+		t.Fatalf("读取 disabled 快照失败: %v", err)
+	}
+	if err := s.SetSubscriptionNextUpdate(ctx, disabled.ID, time.Now().Add(-time.Hour), disabledSnapshot); err != nil {
 		t.Fatalf("设为已到点失败: %v", err)
 	}
 

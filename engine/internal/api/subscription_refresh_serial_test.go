@@ -40,7 +40,11 @@ func createDueURLSubscription(t *testing.T, server *Server, st *store.Store, url
 	if _, err := st.UpdateSubscriptionFull(ctx, payload.Subscription.ID, nil, nil, nil, &cron, nil); err != nil {
 		t.Fatalf("设置更新频率失败: %v", err)
 	}
-	if err := st.SetSubscriptionNextUpdate(ctx, payload.Subscription.ID, due); err != nil {
+	snapshot, err := st.GetSubscription(ctx, payload.Subscription.ID)
+	if err != nil {
+		t.Fatalf("读取订阅快照失败: %v", err)
+	}
+	if err := st.SetSubscriptionNextUpdate(ctx, payload.Subscription.ID, due, snapshot); err != nil {
 		t.Fatalf("设为已到点失败: %v", err)
 	}
 	return payload.Subscription
@@ -104,7 +108,11 @@ func TestSchedulerRefreshBusyKeepsDueUntilCheckEnds(t *testing.T) {
 	if first := doRequestWithBody(server, http.MethodPost, "/api/v1/subscriptions/"+sub.ID+"/refresh", `{}`); first.Code != http.StatusOK {
 		t.Fatalf("首次刷新应 200，实际 %d：%s", first.Code, first.Body.String())
 	}
-	if err := st.SetSubscriptionNextUpdate(context.Background(), sub.ID, due); err != nil {
+	snapshot, err := st.GetSubscription(context.Background(), sub.ID)
+	if err != nil {
+		t.Fatalf("读取订阅快照失败: %v", err)
+	}
+	if err := st.SetSubscriptionNextUpdate(context.Background(), sub.ID, due, snapshot); err != nil {
 		t.Fatalf("重设到点失败: %v", err)
 	}
 	started := doRequestWithBody(server, http.MethodPost, "/api/v1/runs", `{"scope":{"kind":"all"}}`)
@@ -231,5 +239,125 @@ func TestRefreshHoldsSerialChannelChecksQueueBehind(t *testing.T) {
 	}
 	if hosts := listNodeHosts(t, server); len(hosts) != 1 || hosts[0] != "two.example.com" {
 		t.Fatalf("刷新应写入新快照，实际 %v", hosts)
+	}
+}
+
+// TestSchedulerRefreshStaleKeepsDue：真实 scheduler→API 接线，验证成功节点替换阶段
+// 的 stale 错误（store.ErrSubscriptionStale）经 refreshError 包装后仍可被 scheduler
+// 通过 errors.Is 识别，不会错误推进 next_update_at。
+//
+// 场景：刷新下载屏障期间修改 URL/Profile，释放成功响应后 replaceNodesTx CAS 失败，
+// scheduler 应保持订阅到期状态，下次 tick 重试；普通失败照常推进。
+func TestSchedulerRefreshStaleKeepsDue(t *testing.T) {
+	st := openSettingsStore(t)
+	source := newSlowRefreshSource(t, refreshRaceNodeTwo)
+	server := refreshDiffServer(t, st, source.server.URL, &recordingExecutor{})
+
+	source.release() // 允许初始创建
+	created := doRequestWithBody(server, http.MethodPost, "/api/v1/subscriptions",
+		`{"name":"scheduler stale","kind":"url","url":"`+source.server.URL+`"}`)
+	if created.Code != http.StatusCreated {
+		t.Fatalf("创建订阅应 201，实际 %d", created.Code)
+	}
+	var payload struct {
+		Subscription store.Subscription `json:"subscription"`
+	}
+	if err := json.Unmarshal(created.Body.Bytes(), &payload); err != nil {
+		t.Fatalf("解析订阅失败: %v", err)
+	}
+	subID := payload.Subscription.ID
+
+	// 设置为定时刷新并标记为到期
+	ctx := context.Background()
+	cron := "0 9 * * *"
+	if _, err := st.UpdateSubscriptionFull(ctx, subID, nil, nil, nil, &cron, nil); err != nil {
+		t.Fatalf("设置更新频率失败: %v", err)
+	}
+	loc, _ := time.LoadLocation("Asia/Shanghai")
+	base := time.Date(2026, 11, 5, 9, 0, 0, 0, loc)
+	snapshot, err := st.GetSubscription(ctx, subID)
+	if err != nil {
+		t.Fatalf("读取快照失败: %v", err)
+	}
+	expectedNext := base.Add(-time.Minute)
+	if err := st.SetSubscriptionNextUpdate(ctx, subID, expectedNext, snapshot); err != nil {
+		t.Fatalf("设为已到点失败: %v", err)
+	}
+
+	// 创建 scheduler 并接线真实 API
+	service := scheduler.New(st, nil)
+	service.SetRefresh(server.RefreshSubscription)
+	service.SetClock(func() time.Time { return base }, 0, loc)
+
+	// 重置屏障准备刷新
+	source.resetBarrier()
+	refreshDone := make(chan error, 1)
+	go func() {
+		_, err := service.Tick(ctx)
+		refreshDone <- err
+	}()
+	source.waitEntered()
+
+	// 刷新进入下载等待，修改 name 触发 stale（不改变下载源，但会递增 revision）
+	patched := doRequestWithBody(server, http.MethodPatch, "/api/v1/subscriptions/"+subID,
+		`{"name":"modified"}`)
+	if patched.Code != http.StatusOK {
+		t.Fatalf("编辑订阅应 200，实际 %d", patched.Code)
+	}
+
+	// 用 fresh snapshot 明确设回到期状态（模拟并发窗口中的确定性）
+	freshSnapshot, err := st.GetSubscription(ctx, subID)
+	if err != nil {
+		t.Fatalf("读取 fresh 快照失败: %v", err)
+	}
+	if err := st.SetSubscriptionNextUpdate(ctx, subID, expectedNext, freshSnapshot); err != nil {
+		t.Fatalf("设回到期失败: %v", err)
+	}
+
+	// 释放旧响应
+	source.release()
+	select {
+	case err := <-refreshDone:
+		if err != nil {
+			t.Fatalf("Tick 不应返回错误: %v", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("等待 Tick 超时")
+	}
+
+	// 验证：next_update_at 应保持到期状态（stale 不推进）
+	after, err := st.GetSubscription(ctx, subID)
+	if err != nil {
+		t.Fatalf("读取订阅失败: %v", err)
+	}
+	if after.NextUpdateAt == nil || !after.NextUpdateAt.Equal(expectedNext) {
+		t.Fatalf("stale 刷新不应推进 next_update_at，期望 %v，实际 %v", expectedNext, after.NextUpdateAt)
+	}
+	// 验证：节点未被旧响应污染
+	hosts := listNodeHosts(t, server)
+	if len(hosts) != 1 || hosts[0] != "two.example.com" {
+		t.Fatalf("节点应保持初始创建时的状态，实际 %v", hosts)
+	}
+	if after.LastError != "" {
+		t.Fatalf("stale 不应写入 last_error，实际 %q", after.LastError)
+	}
+
+	// 再次 Tick：next 未推进，应重新刷新并成功推进
+	source.setPayload(refreshRaceNodeOne)
+	source.resetBarrier()
+	source.release()
+	if _, err := service.Tick(ctx); err != nil {
+		t.Fatalf("第二次 Tick 失败: %v", err)
+	}
+	afterRetry, err := st.GetSubscription(ctx, subID)
+	if err != nil {
+		t.Fatalf("读取重试后订阅失败: %v", err)
+	}
+	if afterRetry.NextUpdateAt == nil || !afterRetry.NextUpdateAt.After(base) {
+		t.Fatalf("重试成功后应推进 next_update_at，实际 %v", afterRetry.NextUpdateAt)
+	}
+	hostsRetry := listNodeHosts(t, server)
+	if len(hostsRetry) != 1 || hostsRetry[0] != "one.example.com" {
+		t.Fatalf("重试成功后节点应更新，实际 %v", hostsRetry)
 	}
 }

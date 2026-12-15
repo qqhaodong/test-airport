@@ -92,7 +92,7 @@ func createSecureDirectoryPath(dirPath string) error {
 	// Find the first existing ancestor directory
 	current := dirPath
 	var missing []string
-	
+
 	for {
 		info, err := os.Stat(current)
 		if err == nil {
@@ -290,6 +290,10 @@ func setInheritableOwnerOnlyDACL(path string) error {
 //     DACL, so the directory's own permission mode still matters.
 //  4. A concurrent creator makes CreateFile fail with ERROR_FILE_EXISTS or
 //     ERROR_ALREADY_EXISTS; the file that now exists is checked, never deleted.
+//  5. For first-time database creation in an existing directory, the parent
+//     directory's inheritable DACL is verified BEFORE creating the database file.
+//     This prevents creating a database in a directory with unsafe inheritable ACL,
+//     which would cause WAL/SHM files to inherit unsafe permissions.
 func ensureSecureDBFile(dbPath string) (fileExisted bool, err error) {
 	info, err := os.Stat(dbPath)
 	if err == nil {
@@ -324,6 +328,33 @@ func ensureSecureDBFile(dbPath string) (fileExisted bool, err error) {
 		return false, fmt.Errorf("failed to check file: %w", err)
 	}
 
+	// CRITICAL: First-time database creation - verify parent directory DACL.
+	// Before creating the database file, check the parent directory's inheritable
+	// DACL is secure. Any stat error or unsafe ACL must fail-closed to prevent
+	// WAL/SHM files from inheriting unsafe permissions.
+	dir := filepath.Dir(dbPath)
+	dirInfo, dirErr := os.Stat(dir)
+	if dirErr != nil {
+		return false, fmt.Errorf(
+			"无法检查数据库目录：%w\n"+
+				"目录：%s\n"+
+				"恢复：请为应用使用独立的安全数据目录，或允许应用自动创建。"+
+				"切勿在包含其他数据的目录中首次建库。",
+			dirErr, dir)
+	}
+	if !dirInfo.IsDir() {
+		return false, fmt.Errorf("数据库路径的父级不是目录：%s", dir)
+	}
+	// Directory exists - check its inheritable DACL before creating database
+	if checkErr := checkDirectoryInheritableDACL(dir); checkErr != nil {
+		return false, fmt.Errorf(
+			"数据库目录的继承 ACL 不安全，无法创建数据库：%w\n"+
+				"目录：%s\n"+
+				"恢复：请为应用使用独立的安全数据目录，或允许应用自动创建。"+
+				"切勿在此目录中手动修改 ACL 或移动现有数据库文件。",
+			checkErr, dir)
+	}
+
 	if err := createFileWithSecureDACL(dbPath); err != nil {
 		// createFileWithSecureDACL returns the raw syscall.Errno so errors.Is
 		// can match ERROR_FILE_EXISTS / ERROR_ALREADY_EXISTS.
@@ -348,11 +379,11 @@ func ensureSecureDBFile(dbPath string) (fileExisted bool, err error) {
 // captured before any ACL modifications. This is used to rollback changes
 // if securing fails partway through.
 type FileSecurityState struct {
-	Path       string
-	Owner      *windows.SID
-	Group      *windows.SID
-	DACL       *windows.ACL
-	Control    uint16
+	Path    string
+	Owner   *windows.SID
+	Group   *windows.SID
+	DACL    *windows.ACL
+	Control uint16
 }
 
 // captureFileSecurity captures the current security descriptor of a file.
@@ -360,8 +391,8 @@ type FileSecurityState struct {
 func captureFileSecurity(path string) (*FileSecurityState, error) {
 	si := windows.SECURITY_INFORMATION(
 		windows.DACL_SECURITY_INFORMATION |
-		windows.OWNER_SECURITY_INFORMATION |
-		windows.GROUP_SECURITY_INFORMATION,
+			windows.OWNER_SECURITY_INFORMATION |
+			windows.GROUP_SECURITY_INFORMATION,
 	)
 	sd, err := windows.GetNamedSecurityInfo(path, windows.SE_FILE_OBJECT, si)
 	if err != nil {
@@ -396,9 +427,9 @@ func captureFileSecurity(path string) (*FileSecurityState, error) {
 func restoreFileSecurity(state *FileSecurityState) error {
 	si := windows.SECURITY_INFORMATION(
 		windows.DACL_SECURITY_INFORMATION |
-		windows.OWNER_SECURITY_INFORMATION |
-		windows.PROTECTED_DACL_SECURITY_INFORMATION |
-		windows.UNPROTECTED_DACL_SECURITY_INFORMATION,
+			windows.OWNER_SECURITY_INFORMATION |
+			windows.PROTECTED_DACL_SECURITY_INFORMATION |
+			windows.UNPROTECTED_DACL_SECURITY_INFORMATION,
 	)
 	if err := windows.SetNamedSecurityInfo(
 		state.Path,
@@ -432,11 +463,11 @@ func secureExistingDBFiles(dbPath string) error {
 	// First pass: capture all files' security state before making changes.
 	// This enables rollback if securing fails partway through.
 	type fileInfo struct {
-		path      string
-		name      string
-		secState  *FileSecurityState
-		needsFix  bool
-		checkErr  error
+		path     string
+		name     string
+		secState *FileSecurityState
+		needsFix bool
+		checkErr error
 	}
 	var toSecure []fileInfo
 	for _, path := range dbFileSet(dbPath) {
@@ -450,13 +481,13 @@ func secureExistingDBFiles(dbPath string) error {
 		if info.IsDir() {
 			return fmt.Errorf("%s is a directory, refusing to change its DACL", path)
 		}
-		
+
 		// Capture original security state for rollback
 		secState, err := captureFileSecurity(path)
 		if err != nil {
 			return fmt.Errorf("failed to capture security state for %s: %w", filepath.Base(path), err)
 		}
-		
+
 		checkErr := checkFileDACL(path)
 		toSecure = append(toSecure, fileInfo{
 			path:     path,
@@ -562,10 +593,10 @@ func checkFileDACLAllowInherit(path string) error {
 // won't be created with unsafe ACL.
 //
 // The check requires:
-// - The directory DACL is protected (SE_DACL_PROTECTED) so it doesn't inherit
-//   from its parent
-// - Every ACE that grants inheritance (OI/CI flags) is owner-only
-// - The directory doesn't grant access to Everyone, Users, or other unsafe SIDs
+//   - The directory DACL is protected (SE_DACL_PROTECTED) so it doesn't inherit
+//     from its parent
+//   - Every ACE that grants inheritance (OI/CI flags) is owner-only
+//   - The directory doesn't grant access to Everyone, Users, or other unsafe SIDs
 func checkDirectoryInheritableDACL(dirPath string) error {
 	expectedSID, err := currentUserSID()
 	if err != nil {
@@ -960,7 +991,7 @@ func checkACEWithOptions(dacl *windows.ACL, index uint32, expectedSID *windows.S
 	// excessive permission that this package never grants.
 	const fileAllAccess = 0x001F01FF // FILE_ALL_ACCESS
 	allowedMask := fileAllAccess | uint32(windows.GENERIC_ALL)
-	
+
 	if uint32(ace.Mask)&^allowedMask != 0 {
 		return fmt.Errorf("DACL grants more than full control (ACE %d)", index)
 	}

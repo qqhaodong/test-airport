@@ -230,6 +230,11 @@ func (s *Service) Tick(ctx context.Context) ([]Result, error) {
 //     会在每个 tick（15 秒）被无限重试，等于对订阅服务器做固定频率的重试轰炸；
 //   - 成功：推进到下一个 Cron 时刻。
 //
+// ENG-02 修复：刷新成功或失败都会递增 revision，所以刷新完成后必须重新读取订阅快照
+// 才能推进 next_update_at。推进时传递刷新后快照（enabled、update_cron、next_update_at、revision），
+// Store 以 CAS 保护只在条件匹配时推进；若期间被编辑/停用则静默丢弃推进。
+// 刷新后必须基于新快照重新计算 next，以反映可能的 Cron 修改。
+//
 // 欠账落在数据库里，进程重启后同样会补拉。
 // 「合并」沿用检查口径——休眠错过的多次触发只拉一次，不重复轰炸订阅服务器。
 func (s *Service) tickSubscriptions(ctx context.Context, now time.Time) error {
@@ -244,33 +249,66 @@ func (s *Service) tickSubscriptions(ctx context.Context, now time.Time) error {
 	refresh := s.refresh
 	s.mu.Unlock()
 	for _, sub := range due {
-		spec, parseErr := cron.Parse(sub.UpdateCron)
-		if parseErr != nil {
-			s.setLast("订阅更新频率无法解析：" + sub.Name)
-			continue
-		}
-		next := time.Time{}
-		if sub.NextUpdateAt != nil {
-			next, _ = nextOccurrence(spec, *sub.NextUpdateAt, now, s.Location())
-		}
-		if next.IsZero() {
-			next, _ = spec.Next(now, s.Location())
-		}
 		if refresh != nil {
 			if refreshErr := refresh(ctx, sub.ID); isRefreshBusy(refreshErr) {
 				// 忙不是失败：保留原 next_update_at，下一个 tick（或重启后）再试。
 				s.setLast("订阅更新排队中：" + sub.Name + "（等待当前检查结束）")
 				continue
 			} else if refreshErr != nil {
-				// 失败照常推进到下一个 Cron 时刻（原因已落 last_error），不在每个 tick 重试。
+				// CAS stale：刷新期间订阅已被编辑，旧结果已丢弃，不推进 next_update_at
+				if errors.Is(refreshErr, store.ErrSubscriptionStale) {
+					s.setLast("订阅更新期间被修改，旧刷新结果已丢弃：" + sub.Name)
+					continue
+				}
+				// 普通失败照常推进到下一个 Cron 时刻（原因已落 last_error），不在每个 tick 重试。
 				s.setLast("订阅更新失败：" + sub.Name + "（" + refreshErr.Error() + "）")
 			} else {
 				s.setLast("已自动更新订阅：" + sub.Name + "（" + now.Format("15:04") + "）")
 			}
-		}
-		if !next.IsZero() {
-			if err := s.store.SetSubscriptionNextUpdate(ctx, sub.ID, next); err != nil {
-				return err
+			// ENG-02 修复：刷新完成后重新读取订阅快照（刷新成功或失败都会递增 revision）
+			afterRefresh, readErr := s.store.GetSubscription(ctx, sub.ID)
+			if readErr != nil {
+				// 刷新期间订阅被删除，跳过推进
+				s.setLast("订阅已被删除，跳过推进：" + sub.Name)
+				continue
+			}
+			// 基于刷新后快照重新计算 next（反映可能的 Cron 修改）
+			spec, parseErr := cron.Parse(afterRefresh.UpdateCron)
+			if parseErr != nil {
+				s.setLast("订阅更新频率无法解析：" + afterRefresh.Name)
+				continue
+			}
+			next := time.Time{}
+			if afterRefresh.NextUpdateAt != nil {
+				next, _ = nextOccurrence(spec, *afterRefresh.NextUpdateAt, now, s.Location())
+			}
+			if next.IsZero() {
+				next, _ = spec.Next(now, s.Location())
+			}
+			// 使用刷新后的快照推进；若期间被编辑/停用则 CAS 失败，静默丢弃
+			if !next.IsZero() {
+				if err := s.store.SetSubscriptionNextUpdate(ctx, sub.ID, next, afterRefresh); err != nil {
+					return err
+				}
+			}
+		} else {
+			// 无 refresh 回调（测试场景），直接用原快照推进
+			spec, parseErr := cron.Parse(sub.UpdateCron)
+			if parseErr != nil {
+				s.setLast("订阅更新频率无法解析：" + sub.Name)
+				continue
+			}
+			next := time.Time{}
+			if sub.NextUpdateAt != nil {
+				next, _ = nextOccurrence(spec, *sub.NextUpdateAt, now, s.Location())
+			}
+			if next.IsZero() {
+				next, _ = spec.Next(now, s.Location())
+			}
+			if !next.IsZero() {
+				if err := s.store.SetSubscriptionNextUpdate(ctx, sub.ID, next, sub); err != nil {
+					return err
+				}
 			}
 		}
 	}

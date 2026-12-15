@@ -640,6 +640,11 @@ export interface RunJob {
    * subscription-auto-check=订阅拉取后的关联体检；缺省为旧任务（引擎当时未记录）。
    */
   trigger?: string
+  /**
+   * INT-03: 终态和失败记录均未落库，可在当前进程中补写。
+   * 展示时需明确告知结果尚未持久化，提供重试入口。
+   */
+  persistencePending?: boolean
 }
 
 export interface RunListResponse {

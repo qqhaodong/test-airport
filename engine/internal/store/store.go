@@ -27,6 +27,10 @@ import (
 // ErrNotFound 表示目标记录不存在。
 var ErrNotFound = errors.New("store: not found")
 
+// ErrSubscriptionStale 表示刷新操作基于的快照已过期（订阅在刷新期间被并发修改）。
+// CAS 保护检测到 revision 不匹配时返回此错误，调用方应丢弃旧刷新结果。
+var ErrSubscriptionStale = errors.New("store: subscription stale")
+
 // IsSanitizedPlaceholder 检测展示脱敏地址：路径段 /***、或任意查询参数值在
 // URL 解码后恰好为 ***。不检测子串（如 prefix***suffix 是合法令牌）、不检测
 // Base64 形式（如 Kioq）。导出供导入校验复用，避免新建/导入/重放漏掉占位符。
@@ -67,6 +71,9 @@ type Subscription struct {
 	NextUpdateAt *time.Time `json:"nextUpdateAt,omitempty"`
 	// AutoCheck 表示「更新后自动检查」（表30 关联体检「是/否」）。
 	AutoCheck bool `json:"autoCheck"`
+	// Revision 是并发控制版本号（ENG-01/ENG-02）：每次写入递增，
+	// 刷新写回与定时推进据此判定快照是否过期。不对外暴露（小写不参与 JSON）。
+	revision int
 }
 
 // Node 是节点的对外表示。凭据不在此结构中，只以 HasCredential 表示是否存在。
@@ -396,6 +403,17 @@ var migrations = []migration{
 			response TEXT NOT NULL
 		)`},
 	},
+	{
+		// v14（订阅刷新并发专项）：subscriptions 增加 revision 列用于 CAS 保护。
+		//
+		// ENG-01/ENG-02 要求刷新写回与定时推进在并发修改时丢弃过期快照。
+		// 与 schedules.version 同口径：每条写路径（刷新成功/失败、编辑、删除、推进）
+		// 都递增 revision；历史库经 ALTER TABLE 补列后从 0 起步，首次写回即生效。
+		version: 14,
+		stmts: []string{
+			`ALTER TABLE subscriptions ADD COLUMN revision INTEGER NOT NULL DEFAULT 0`,
+		},
+	},
 }
 
 // Open opens (creates if necessary) the database and applies migrations.
@@ -577,9 +595,9 @@ func (s *Store) CreateSubscription(ctx context.Context, sub Subscription) (Subsc
 	return sub, nil
 }
 
-// subscriptionColumns 是订阅表的读取列（含 v9 的调度三列）。
+// subscriptionColumns 是订阅表的读取列（含 v9 的调度三列、v14 的 revision）。
 const subscriptionColumns = `id, name, kind, url, enabled, node_count, last_error,
-	created_at, updated_at, last_refreshed_at, update_cron, next_update_at, auto_check`
+	created_at, updated_at, last_refreshed_at, update_cron, next_update_at, auto_check, revision`
 
 func scanSubscription(row rowScanner) (Subscription, error) {
 	var sub Subscription
@@ -588,7 +606,7 @@ func scanSubscription(row rowScanner) (Subscription, error) {
 	var refreshed, nextUpdate sql.NullString
 	var updateCron sql.NullString
 	if err := row.Scan(&sub.ID, &sub.Name, &sub.Kind, &sub.URL, &enabled, &sub.NodeCount,
-		&sub.LastError, &created, &updated, &refreshed, &updateCron, &nextUpdate, &autoCheck); err != nil {
+		&sub.LastError, &created, &updated, &refreshed, &updateCron, &nextUpdate, &autoCheck, &sub.revision); err != nil {
 		return Subscription{}, err
 	}
 	sub.Enabled = enabled == 1
@@ -655,7 +673,7 @@ func (s *Store) UpdateSubscription(ctx context.Context, id string, name *string,
 	if enabled != nil {
 		current.Enabled = *enabled
 	}
-	if _, err := s.db.ExecContext(ctx, `UPDATE subscriptions SET name = ?, enabled = ?, updated_at = ? WHERE id = ?`,
+	if _, err := s.db.ExecContext(ctx, `UPDATE subscriptions SET name = ?, enabled = ?, updated_at = ?, revision = revision + 1 WHERE id = ?`,
 		current.Name, boolToInt(current.Enabled), nowText(), id); err != nil {
 		return Subscription{}, err
 	}
@@ -729,7 +747,7 @@ func (s *Store) UpdateSubscriptionSchedule(ctx context.Context, id string, updat
 		nextValue = next.UTC().Format(time.RFC3339Nano)
 	}
 	if _, err := s.db.ExecContext(ctx, `UPDATE subscriptions
-		SET update_cron = ?, next_update_at = ?, auto_check = ?, updated_at = ? WHERE id = ?`,
+		SET update_cron = ?, next_update_at = ?, auto_check = ?, updated_at = ?, revision = revision + 1 WHERE id = ?`,
 		current.UpdateCron, nextValue, boolToInt(current.AutoCheck), nowText(), id); err != nil {
 		return Subscription{}, err
 	}
@@ -786,7 +804,7 @@ func (s *Store) UpdateSubscriptionFull(ctx context.Context, id string, name *str
 		nextValue = next.UTC().Format(time.RFC3339Nano)
 	}
 	if _, err := s.db.ExecContext(ctx, `UPDATE subscriptions
-		SET name = ?, url = ?, enabled = ?, update_cron = ?, next_update_at = ?, auto_check = ?, updated_at = ?
+		SET name = ?, url = ?, enabled = ?, update_cron = ?, next_update_at = ?, auto_check = ?, updated_at = ?, revision = revision + 1
 		WHERE id = ?`,
 		current.Name, current.URL, boolToInt(current.Enabled), current.UpdateCron, nextValue,
 		boolToInt(current.AutoCheck), nowText(), id); err != nil {
@@ -817,10 +835,33 @@ func (s *Store) DueSubscriptions(ctx context.Context, now time.Time) ([]Subscrip
 }
 
 // SetSubscriptionNextUpdate 推进订阅的下一次自动更新时间（调度器用）。
-func (s *Store) SetSubscriptionNextUpdate(ctx context.Context, id string, next time.Time) error {
-	_, err := s.db.ExecContext(ctx, `UPDATE subscriptions SET next_update_at = ?, updated_at = ? WHERE id = ?`,
-		next.UTC().Format(time.RFC3339Nano), nowText(), id)
-	return err
+// ENG-02 修复：使用 CAS 保护，只在 enabled、update_cron、next_update_at、revision
+// 仍与调度器读取的快照一致时才推进；条件不匹配返回 nil（调度器丢弃过期推进）。
+func (s *Store) SetSubscriptionNextUpdate(ctx context.Context, id string, next time.Time, guard Subscription) error {
+	var guardNextStr string
+	if guard.NextUpdateAt != nil {
+		guardNextStr = guard.NextUpdateAt.UTC().Format(time.RFC3339Nano)
+	}
+
+	result, err := s.db.ExecContext(ctx, `UPDATE subscriptions
+		SET next_update_at = ?, updated_at = ?, revision = revision + 1
+		WHERE id = ? AND enabled = ? AND update_cron = ? AND revision = ?
+		AND (CASE WHEN ? = '' THEN next_update_at IS NULL ELSE next_update_at = ? END)`,
+		next.UTC().Format(time.RFC3339Nano), nowText(), id,
+		boolToInt(guard.Enabled), guard.UpdateCron, guard.revision,
+		guardNextStr, guardNextStr)
+	if err != nil {
+		return err
+	}
+	rows, err := result.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if rows == 0 {
+		// 条件不匹配：调度器的快照已过期（并发编辑或停用），静默丢弃推进
+		return nil
+	}
+	return nil
 }
 
 // CountIPProfiles 返回 IP 画像缓存条数（表35 统计卡）。
@@ -1011,18 +1052,33 @@ func replaceNodesTx(ctx context.Context, tx *sql.Tx, subscriptionID string, reco
 func (s *Store) MarkRefreshed(ctx context.Context, id string) error {
 	now := nowText()
 	_, err := s.db.ExecContext(ctx, `UPDATE subscriptions
-		SET last_refreshed_at = ?, last_error = '', updated_at = ? WHERE id = ?`, now, now, id)
+		SET last_refreshed_at = ?, last_error = '', updated_at = ?, revision = revision + 1 WHERE id = ?`, now, now, id)
 	return err
 }
 
 // MarkRefreshFailed 记录一次失败刷新（错误信息已脱敏）。
-func (s *Store) MarkRefreshFailed(ctx context.Context, id, message string) error {
-	_, err := s.db.ExecContext(ctx, `UPDATE subscriptions
-		SET last_error = ?, updated_at = ? WHERE id = ?`, message, nowText(), id)
-	return err
+// ENG-01 修复：使用 CAS 保护，只在 URL、enabled、revision 仍与刷新开始时一致才写入；
+// 条件不匹配返回 nil（刷新期间订阅已被编辑或删除，静默丢弃旧结果）。
+func (s *Store) MarkRefreshFailed(ctx context.Context, id, message string, guard Subscription) error {
+	result, err := s.db.ExecContext(ctx, `UPDATE subscriptions
+		SET last_error = ?, updated_at = ?, revision = revision + 1
+		WHERE id = ? AND url = ? AND enabled = ? AND revision = ?`,
+		message, nowText(), id, guard.URL, boolToInt(guard.Enabled), guard.revision)
+	if err != nil {
+		return err
+	}
+	rows, err := result.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if rows == 0 {
+		// 条件不匹配：刷新期间订阅已被编辑或删除，旧失败状态已过期
+		return ErrSubscriptionStale
+	}
+	return nil
 }
 
-func (s *Store) RefreshSubscriptionNodes(ctx context.Context, subscriptionID string, records []NodeRecord) (ReplaceNodesResult, Subscription, error) {
+func (s *Store) RefreshSubscriptionNodes(ctx context.Context, subscriptionID string, records []NodeRecord, guard Subscription) (ReplaceNodesResult, Subscription, error) {
 	if len(records) == 0 {
 		return ReplaceNodesResult{}, Subscription{}, errors.New("store: 刷新节点为空")
 	}
@@ -1031,14 +1087,37 @@ func (s *Store) RefreshSubscriptionNodes(ctx context.Context, subscriptionID str
 		return ReplaceNodesResult{}, Subscription{}, err
 	}
 	defer tx.Rollback()
+
+	// 先检查 CAS 条件：在替换节点前验证订阅状态，避免删除场景触发外键错误被误报为 STORE_ERROR
+	var exists int
+	err = tx.QueryRowContext(ctx, `SELECT 1 FROM subscriptions
+		WHERE id = ? AND url = ? AND enabled = ? AND revision = ?`,
+		subscriptionID, guard.URL, boolToInt(guard.Enabled), guard.revision).Scan(&exists)
+	if errors.Is(err, sql.ErrNoRows) {
+		return ReplaceNodesResult{}, Subscription{}, ErrSubscriptionStale
+	}
+	if err != nil {
+		return ReplaceNodesResult{}, Subscription{}, fmt.Errorf("store: 检查订阅状态失败: %w", err)
+	}
+
 	result, err := replaceNodesTx(ctx, tx, subscriptionID, records)
 	if err != nil {
 		return ReplaceNodesResult{}, Subscription{}, err
 	}
 	now := nowText()
-	if _, err := tx.ExecContext(ctx, `UPDATE subscriptions
-		SET last_refreshed_at = ?, last_error = '', updated_at = ? WHERE id = ?`, now, now, subscriptionID); err != nil {
+	markResult, err := tx.ExecContext(ctx, `UPDATE subscriptions
+		SET last_refreshed_at = ?, last_error = '', updated_at = ?, revision = revision + 1
+		WHERE id = ? AND url = ? AND enabled = ? AND revision = ?`,
+		now, now, subscriptionID, guard.URL, boolToInt(guard.Enabled), guard.revision)
+	if err != nil {
 		return ReplaceNodesResult{}, Subscription{}, fmt.Errorf("store: 记录刷新成功失败: %w", err)
+	}
+	rows, err := markResult.RowsAffected()
+	if err != nil {
+		return ReplaceNodesResult{}, Subscription{}, err
+	}
+	if rows == 0 {
+		return ReplaceNodesResult{}, Subscription{}, ErrSubscriptionStale
 	}
 	updated, err := scanSubscription(tx.QueryRowContext(ctx, `SELECT `+subscriptionColumns+` FROM subscriptions WHERE id = ?`, subscriptionID))
 	if errors.Is(err, sql.ErrNoRows) {
@@ -1382,7 +1461,7 @@ func (s *Store) UpdateSubscriptionWithSettings(
 	var lastError sql.NullString
 	err = tx.QueryRowContext(ctx, `SELECT `+subscriptionColumns+` FROM subscriptions WHERE id = ?`, id).
 		Scan(&current.ID, &current.Name, &current.Kind, &current.URL, &enabledInt, &current.NodeCount,
-			&lastError, &createdStr, &updatedStr, &lastRefreshedStr, &cronValue, &nextUpdateStr, &autoCheckInt)
+			&lastError, &createdStr, &updatedStr, &lastRefreshedStr, &cronValue, &nextUpdateStr, &autoCheckInt, &current.revision)
 	if errors.Is(err, sql.ErrNoRows) {
 		return rollback(ErrNotFound)
 	}
@@ -1451,7 +1530,7 @@ func (s *Store) UpdateSubscriptionWithSettings(
 
 	// 4. 更新订阅本体
 	_, err = tx.ExecContext(ctx, `UPDATE subscriptions
-		SET name = ?, url = ?, enabled = ?, update_cron = ?, next_update_at = ?, auto_check = ?, updated_at = ?
+		SET name = ?, url = ?, enabled = ?, update_cron = ?, next_update_at = ?, auto_check = ?, updated_at = ?, revision = revision + 1
 		WHERE id = ?`,
 		current.Name, current.URL, boolToInt(current.Enabled), current.UpdateCron, nextValue,
 		boolToInt(current.AutoCheck), nowText(), id)

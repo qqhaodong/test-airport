@@ -49,6 +49,17 @@ export function cancelRun(id: string, signal?: AbortSignal): Promise<RunJob> {
 }
 
 /**
+ * INT-03: 补写失败的终态和失败记录。
+ * 只对保留的失败快照有效，成功后 persistencePending 消除。
+ */
+export function retryPersist(id: string, signal?: AbortSignal): Promise<RunJob> {
+  return apiRequest<RunJob>(`/api/v1/runs/${encodeURIComponent(id)}/retry`, {
+    method: 'POST',
+    signal,
+  })
+}
+
+/**
  * 出口漂移基线（Word 表7 / 5.2.2④）：最近两次已完成检查的出口对比。
  * 没有可比基线时 message 为空字符串——界面不能把「没得比」显示成「一致」。
  */
@@ -443,11 +454,15 @@ export function useRunStream(
     finished: false,
   })
 
-  // 完成回调每次渲染都可能是新函数：放进 ref，避免它把订阅重建一遍。
   const finishedRef = useRef(onFinished)
   useEffect(() => {
     finishedRef.current = onFinished
   }, [onFinished])
+
+  const initialRef = useRef(initial)
+  useEffect(() => {
+    initialRef.current = initial
+  }, [initial])
 
   useEffect(() => {
     if (!id || !enabled) return
@@ -458,6 +473,7 @@ export function useRunStream(
       id,
       {
         onEvent: (event) => {
+          if (controller.signal.aborted) return
           setState((prev) => ({
             forId,
             event,
@@ -469,17 +485,27 @@ export function useRunStream(
           if (event.type === 'finished') finishedRef.current?.(event.job)
         },
         onReconnect: (attempt) => {
-          setState((prev) => ({ ...prev, forId, reconnects: attempt }))
+          if (controller.signal.aborted) return
+          setState((prev) => ({
+            forId,
+            event: prev.forId === forId ? prev.event : null,
+            job: prev.forId === forId ? prev.job : (prev.forId === null ? initialRef.current : null),
+            reconnects: attempt,
+            error: null,
+            finished: prev.forId === forId ? prev.finished : false,
+          }))
         },
       },
       { signal: controller.signal },
     ).catch((error: unknown) => {
       if (controller.signal.aborted) return
       setState((prev) => ({
-        ...prev,
         forId,
-        finished: true,
+        event: prev.forId === forId ? prev.event : null,
+        job: prev.forId === forId ? prev.job : (prev.forId === null ? initialRef.current : null),
+        reconnects: prev.forId === forId ? prev.reconnects : 0,
         error: error instanceof Error ? error.message : '进度流已断开',
+        finished: true,
       }))
     })
 

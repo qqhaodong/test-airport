@@ -900,5 +900,21 @@ func (s *Server) handleRestoreBackup(w http.ResponseWriter, r *http.Request) {
 		s.writeError(w, http.StatusInternalServerError, "RESTORE_FAILED", "恢复失败，未改动任何数据："+err.Error(), nil)
 		return
 	}
+
+	// ENG-03 修复：恢复成功后读取最终设置并同步应用 LAN 访问状态到运行中的分发服务
+	// 若 LAN 应用失败，不能仅记日志，必须向 UI 返回明确状态，防止误以为已开放
+	finalSettings, _, loadErr := s.loadSettings(r.Context())
+	if loadErr != nil {
+		s.logger.Error("恢复后读取最终设置失败", "error", loadErr)
+		// 读取失败，记录到 LAN 错误状态
+		s.recordLANApplyError(fmt.Errorf("读取恢复后设置失败: %w", loadErr))
+	} else {
+		if applyErr := s.applyDistributionSecurity(finalSettings.Security.LANAccess); applyErr != nil {
+			s.logger.Error("恢复后应用局域网访问设置失败", "error", applyErr)
+			// applyDistributionSecurity 已经记录了错误，这里不重复记录
+		}
+	}
+
+	// 返回包含 LAN 应用状态的完整视图
 	s.writeJSON(w, http.StatusOK, map[string]any{"result": result, "settings": s.buildSettingsView(r.Context())})
 }

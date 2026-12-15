@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { renderHook } from '@testing-library/react'
 import type { AppConfig, RunEvent, RunJob } from '@ipcheck/contracts'
 import { ApiRequestError, resetRuntimeConfig } from './client'
-import { createSseDecoder, createRun, streamRunEvents } from './runs'
+import { createSseDecoder, createRun, streamRunEvents, useRunStream } from './runs'
 import type { IpCheckBridge } from '../types/bridge'
 
 /**
@@ -124,6 +125,26 @@ describe('检查任务请求', () => {
     await expect(createRun({ nodeIds: ['n1'] })).rejects.toMatchObject({
       code: 'CHECKS_BUSY',
       status: 409,
+    })
+  })
+
+  it('503 PERSISTENCE_BACKLOG 映射为 ApiRequestError', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () =>
+        new Response(
+          JSON.stringify({ error: { code: 'PERSISTENCE_BACKLOG', message: '补写队列已满，请稍后重试' } }),
+          {
+            status: 503,
+            headers: { 'Content-Type': 'application/json' },
+          },
+        ),
+      ),
+    )
+    await expect(createRun({ nodeIds: ['n1'] })).rejects.toMatchObject({
+      code: 'PERSISTENCE_BACKLOG',
+      status: 503,
+      message: '补写队列已满，请稍后重试',
     })
   })
 })
@@ -249,5 +270,56 @@ describe('进度事件流', () => {
       }),
     ).rejects.toBeInstanceOf(ApiRequestError)
     expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
+
+  it('useRunStream A→B 切换后不保留 A 的 job', async () => {
+    const jobA: RunJob = {
+      id: 'run_A',
+      status: 'running',
+      createdAt: '2024-01-01T00:00:00Z',
+      startedAt: '2024-01-01T00:00:00Z',
+      total: 10,
+      completed: 0,
+      trigger: 'manual',
+      checkItems: [],
+      results: [],
+      speedTest: false,
+    }
+
+    const jobB: RunJob = {
+      id: 'run_B',
+      status: 'running',
+      createdAt: '2024-01-01T00:01:00Z',
+      startedAt: '2024-01-01T00:01:00Z',
+      total: 20,
+      completed: 0,
+      trigger: 'manual',
+      checkItems: [],
+      results: [],
+      speedTest: false,
+    }
+
+    const fetchMock = vi.fn(async () => {
+      return new Response('', { status: 200 })
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    const { result, rerender } = renderHook(
+      ({ id, initial }) => useRunStream(id, initial, true),
+      { initialProps: { id: 'run_A', initial: jobA } },
+    )
+
+    await vi.waitFor(() => {
+      expect(result.current.job?.id).toBe('run_A')
+    })
+
+    rerender({ id: 'run_B', initial: jobB })
+
+    await vi.waitFor(() => {
+      const currentJob = result.current.job
+      if (currentJob) {
+        expect(currentJob.id).not.toBe('run_A')
+      }
+    })
   })
 })

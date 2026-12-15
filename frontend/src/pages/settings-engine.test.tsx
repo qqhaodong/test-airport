@@ -348,6 +348,227 @@ describe('设置接真实引擎', () => {
     ).toBeTruthy()
   })
 
+  // IPCheck 1215 任务 C 专项回归
+  it('INT-05：跨页保存只提交当前组，用服务端基线合入其他组', async () => {
+    let current = settingsResponse(defaultSettings())
+    const handle = mockApi(
+      [
+        { method: 'GET', path: SETTINGS_PATH, respond: () => json(current) },
+        {
+          method: 'PUT',
+          path: SETTINGS_PATH,
+          respond: (request) => {
+            current = settingsResponse(request.body as AppSettings)
+            return json(current)
+          },
+        },
+      ],
+      m5Meta(),
+    )
+    installBridge()
+    renderRoute('/settings/runtime')
+
+    const mihomoInput = (await screen.findByLabelText('mihomo 路径')) as HTMLInputElement
+    fireEvent.change(mihomoInput, { target: { value: '/custom/mihomo' } })
+
+    // 切到端点页修改
+    fireEvent.click(screen.getByText('检查端点'))
+    const googleInput = (await screen.findByLabelText('Google 端点')) as HTMLInputElement
+    fireEvent.change(googleInput, { target: { value: 'https://example.com/204' } })
+
+    // 切回运行参数保存
+    fireEvent.click(screen.getByText('运行参数'))
+    await waitFor(() => expect(screen.getByLabelText('mihomo 路径')).toBeTruthy())
+    fireEvent.click(screen.getByRole('button', { name: '保存' }))
+
+    await waitFor(() => expect(screen.getByText('运行参数已保存')).toBeTruthy())
+
+    const putCall = handle.calls.find((c) => c.method === 'PUT')
+    expect((putCall?.body as AppSettings).run.mihomoPath).toBe('/custom/mihomo')
+    // 端点保持服务端基线，未被端点页草稿污染
+    expect((putCall?.body as AppSettings).endpoints.google).toBe('https://www.gstatic.com/generate_204')
+  })
+
+  it('INT-05：撤销只清空当前 tab 草稿，不影响其他页', async () => {
+    const settings = settingsResponse(defaultSettings())
+    mockApi([{ method: 'GET', path: SETTINGS_PATH, respond: () => json(settings) }], m5Meta())
+    installBridge()
+    renderRoute('/settings/runtime')
+
+    const mihomoInput = (await screen.findByLabelText('mihomo 路径')) as HTMLInputElement
+    fireEvent.change(mihomoInput, { target: { value: '/draft/mihomo' } })
+
+    // 切到数据页修改
+    fireEvent.click(screen.getByText('缓存与数据'))
+    const cacheInput = (await screen.findByLabelText('IP 画像缓存有效期')) as HTMLInputElement
+    fireEvent.change(cacheInput, { target: { value: '30' } })
+
+    // 重置当前页
+    fireEvent.click(screen.getByRole('button', { name: '撤销修改' }))
+    await waitFor(() => expect((screen.getByLabelText('IP 画像缓存有效期') as HTMLInputElement).value).toBe('7'))
+
+    // 切回运行参数，草稿仍在
+    fireEvent.click(screen.getByText('运行参数'))
+    await waitFor(() => expect((screen.getByLabelText('mihomo 路径') as HTMLInputElement).value).toBe('/draft/mihomo'))
+  })
+
+  it('INT-06：阈值保存成功后 settings 失败，重试不重复写阈值', async () => {
+    let current = settingsResponse(defaultSettings())
+    let thresholdCallCount = 0
+    let settingsCallCount = 0
+    mockApi(
+      [
+        { method: 'GET', path: SETTINGS_PATH, respond: () => json(current) },
+        {
+          method: 'PUT',
+          path: '/api/v1/settings/thresholds',
+          respond: (request) => {
+            thresholdCallCount++
+            return json(request.body)
+          },
+        },
+        {
+          method: 'PUT',
+          path: SETTINGS_PATH,
+          respond: (request) => {
+            settingsCallCount++
+            if (settingsCallCount === 1) {
+              return apiError(500, 'STORE_ERROR', '数据库写入失败')
+            }
+            current = settingsResponse(request.body as AppSettings)
+            return json(current)
+          },
+        },
+      ],
+      m5Meta(),
+    )
+    installBridge()
+    renderRoute('/settings/scoring')
+
+    // 修改阈值和权重，触发分步保存，权重合计保持 100
+    const aiMinInput = (await screen.findByLabelText('AI 可用数 ≥')) as HTMLInputElement
+    fireEvent.change(aiMinInput, { target: { value: '3' } })
+
+    // 修改权重：AI 40 (不变)、latency 25 (不变)、purity 20 (减 5)、speed 15 (加 5)，合计 100
+    const purityWeightInput = screen.getByLabelText('纯净度权重') as HTMLInputElement
+    fireEvent.change(purityWeightInput, { target: { value: '20' } })
+    const speedWeightInput = screen.getByLabelText('速度权重') as HTMLInputElement
+    fireEvent.change(speedWeightInput, { target: { value: '15' } })
+
+    fireEvent.click(screen.getByRole('button', { name: '保存' }))
+    // 等待失败消息
+    await waitFor(() => {
+      return screen.queryByText(/权重保存失败/) !== null || screen.queryByText(/评分门槛已保存/) !== null
+    }, { timeout: 2000 })
+
+    expect(thresholdCallCount).toBe(1)
+    expect(settingsCallCount).toBe(1)
+
+    // 重试
+    fireEvent.click(screen.getByRole('button', { name: '保存' }))
+    await waitFor(() => expect(screen.getByText('评分配置已保存')).toBeTruthy())
+
+    // 断言：阈值只写了一次（第一次），重试没有重复写；settings 写了两次
+    expect(thresholdCallCount).toBe(1)
+    expect(settingsCallCount).toBe(2)
+  })
+
+  it('备份恢复：取消不发 POST，确认发一次 POST', async () => {
+    const settings = settingsResponse(defaultSettings())
+    const handle = mockApi(
+      [
+        { method: 'GET', path: SETTINGS_PATH, respond: () => json(settings) },
+        {
+          method: 'POST',
+          path: '/api/v1/backup/restore',
+          respond: () =>
+            json({
+              result: { settingsApplied: true, schedulesRestored: 0, schedulesReplaced: 0 },
+              settings,
+            }),
+        },
+      ],
+      m5Meta(),
+    )
+    installBridge()
+    renderRoute('/settings/cache')
+
+    await screen.findByRole('button', { name: '恢复备份' })
+
+    const backup = { version: 1, settings: defaultSettings(), schedules: [] }
+    const file = new File([JSON.stringify(backup)], 'test.json', { type: 'application/json' })
+
+    // 第一次：取消
+    const fileInput1 = document.querySelector('input[type="file"]') as HTMLInputElement
+    Object.defineProperty(fileInput1, 'files', { value: [file], configurable: true })
+    fireEvent.change(fileInput1)
+
+    await waitFor(() => expect(screen.getByText(/恢复备份/)).toBeTruthy())
+    fireEvent.click(screen.getByRole('button', { name: '取消' }))
+    await waitFor(() => expect(screen.queryByText(/恢复备份\?/)).toBeFalsy())
+    expect(handle.count('/api/v1/backup/restore', 'POST')).toBe(0)
+
+    // 第二次：确认
+    const fileInput2 = document.querySelector('input[type="file"]') as HTMLInputElement
+    Object.defineProperty(fileInput2, 'files', { value: [file], configurable: true })
+    fireEvent.change(fileInput2)
+    await waitFor(() => expect(screen.getByText(/恢复备份/)).toBeTruthy())
+    fireEvent.click(screen.getByRole('button', { name: '恢复' }))
+
+    await waitFor(() => expect(screen.getByText(/已恢复/)).toBeTruthy())
+    expect(handle.count('/api/v1/backup/restore', 'POST')).toBe(1)
+  })
+
+  it('备份恢复：文件过大前置拒绝', async () => {
+    const settings = settingsResponse(defaultSettings())
+    mockApi([{ method: 'GET', path: SETTINGS_PATH, respond: () => json(settings) }], m5Meta())
+    installBridge()
+    renderRoute('/settings/cache')
+
+    await screen.findByRole('button', { name: '恢复备份' })
+    const fileInput = document.querySelector('input[type="file"]') as HTMLInputElement
+
+    const file = new File(['x'], 'large.json', { type: 'application/json' })
+    Object.defineProperty(file, 'size', { value: 20 * 1024 * 1024, writable: false })
+    Object.defineProperty(fileInput, 'files', { value: [file], writable: false })
+    fireEvent.change(fileInput)
+
+    await waitFor(() => expect(screen.getByText(/备份文件过大/)).toBeTruthy())
+    expect(screen.queryByText(/恢复备份\?/)).toBeFalsy()
+  })
+
+  it('备份恢复：空文件拒绝', async () => {
+    const settings = settingsResponse(defaultSettings())
+    mockApi([{ method: 'GET', path: SETTINGS_PATH, respond: () => json(settings) }], m5Meta())
+    installBridge()
+    renderRoute('/settings/cache')
+
+    await screen.findByRole('button', { name: '恢复备份' })
+    const fileInput = document.querySelector('input[type="file"]') as HTMLInputElement
+
+    const file = new File([], 'empty.json', { type: 'application/json' })
+    Object.defineProperty(fileInput, 'files', { value: [file], writable: false })
+    fireEvent.change(fileInput)
+
+    await waitFor(() => expect(screen.getByText(/备份文件为空/)).toBeTruthy())
+  })
+
+  it('备份恢复：无效 JSON 拒绝', async () => {
+    const settings = settingsResponse(defaultSettings())
+    mockApi([{ method: 'GET', path: SETTINGS_PATH, respond: () => json(settings) }], m5Meta())
+    installBridge()
+    renderRoute('/settings/cache')
+
+    await screen.findByRole('button', { name: '恢复备份' })
+    const fileInput = document.querySelector('input[type="file"]') as HTMLInputElement
+
+    const file = new File(['not json'], 'bad.json', { type: 'application/json' })
+    Object.defineProperty(fileInput, 'files', { value: [file], writable: false })
+    fireEvent.change(fileInput)
+
+    await waitFor(() => expect(screen.getByText(/备份文件格式错误/)).toBeTruthy())
+  })
+
   it('引擎未就绪时五个表单 Tab 只读，并给出重连出口', async () => {
     mockApi([], m5Meta())
     installBridge()

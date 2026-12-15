@@ -44,6 +44,8 @@ var (
 	ErrBusy = errors.New("check: 已有检查任务在运行")
 	// ErrQueueFull 表示排队任务已达上限：继续挤进来会让内存与「排队位置」失真。
 	ErrQueueFull = errors.New("check: 检查任务排队已满")
+	// ErrPersistenceBacklog 表示待补写快照已达上限（INT-04）。
+	ErrPersistenceBacklog = errors.New("check: 待补写快照已达上限，请先重试保存失败的任务")
 	// ErrNotFound 表示任务不存在。
 	ErrNotFound = errors.New("check: 任务不存在")
 	// ErrPersistSkipped 表示快照版本过期被跳过（中间态可接受，终态需重新获取快照重试）。
@@ -65,6 +67,11 @@ const maxRetainedJobs = 100
 // maxQueuedJobs 是排队上限：全局串行下一次任务动辄几分钟，排队无限增长
 // 只会让「排队位置」这个承诺变得没有意义。
 const maxQueuedJobs = 20
+
+// INT-04: maxRetrySnapshots 是待补写快照的硬上限。
+// 保护待补写任务不被淘汰的同时，不能让 retrySnapshots 无限增长突破 100 条总限。
+// 饱和时拒绝新任务，明确告知用户需先补写或清理。
+const maxRetrySnapshots = 10
 
 // NodeRef 是一个待检查节点的最小信息（不含凭据）。
 type NodeRef struct {
@@ -713,6 +720,11 @@ func (r *Runner) StartSpec(spec Spec) (Job, error) {
 		r.mu.Unlock()
 		return Job{}, ErrQueueFull
 	}
+	// INT-04: 待补写快照饱和检查，防止无限增长突破 100 条总限。
+	if len(r.retrySnapshots) >= maxRetrySnapshots {
+		r.mu.Unlock()
+		return Job{}, ErrPersistenceBacklog
+	}
 	r.seq++
 	job := &Job{
 		ID:              fmt.Sprintf("run_%d_%d", time.Now().UnixNano(), r.seq),
@@ -956,6 +968,7 @@ func (r *Runner) maybeStart(spec Spec, jobID string) {
 
 // evictLocked 淘汰最老的已完成任务：不设界的话跑一整天就变成内存泄漏。
 // 正在跑与排队中的任务永不淘汰——它们的排队位置和结果还有人等着看。
+// INT-04: 保护待补写快照不被淘汰，防止内存唯一补写机会丢失。
 func (r *Runner) evictLocked() {
 	if len(r.order) <= maxRetainedJobs {
 		return
@@ -973,6 +986,10 @@ func (r *Runner) evictLocked() {
 	}
 	// P1 Codex：pendingDispatch 任务也不可淘汰（acceptHook 未完成前淘汰会导致 maybeStart 找不到任务）。
 	for id := range r.pendingDispatch {
+		pending[id] = true
+	}
+	// INT-04: 待补写快照任务不可淘汰（持久化失败后的唯一恢复路径）。
+	for id := range r.retrySnapshots {
 		pending[id] = true
 	}
 	remaining := maxRetainedJobs - len(pending)

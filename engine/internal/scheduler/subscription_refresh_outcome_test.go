@@ -28,7 +28,11 @@ func dueSubscriptionFixture(t *testing.T, path string, due time.Time) (*store.St
 	if _, err := st.UpdateSubscriptionFull(ctx, sub.ID, nil, nil, nil, &cron, nil); err != nil {
 		t.Fatalf("设置更新频率失败: %v", err)
 	}
-	if err := st.SetSubscriptionNextUpdate(ctx, sub.ID, due); err != nil {
+	snapshot, err := st.GetSubscription(ctx, sub.ID)
+	if err != nil {
+		t.Fatalf("读取订阅快照失败: %v", err)
+	}
+	if err := st.SetSubscriptionNextUpdate(ctx, sub.ID, due, snapshot); err != nil {
 		t.Fatalf("设为已到点失败: %v", err)
 	}
 	return st, sub

@@ -519,10 +519,17 @@ func (s *Server) refreshSubscription(ctx context.Context, id string) (map[string
 	return payload, nil
 }
 
-func (s *Server) recordRefreshFailure(ctx context.Context, id, message string) {
-	if err := s.store.MarkRefreshFailed(ctx, id, message); err != nil {
-		s.logger.Warn("保存订阅刷新失败状态失败", "subscription_id", id)
+func (s *Server) recordRefreshFailure(ctx context.Context, id, message string, guard store.Subscription) error {
+	if err := s.store.MarkRefreshFailed(ctx, id, message, guard); err != nil {
+		if errors.Is(err, store.ErrSubscriptionStale) {
+			// CAS 未命中：刷新期间订阅已被编辑，旧失败状态已过期
+			return err
+		}
+		// 存储写失败
+		s.logger.Warn("保存订阅刷新失败状态失败", "subscription_id", id, "error", err)
+		return fmt.Errorf("STORE_ERROR: %w", err)
 	}
+	return nil
 }
 
 // refreshSubscriptionLocked 是持有串行通道时执行的拉取 + 写库部分。
@@ -534,6 +541,8 @@ func (s *Server) refreshSubscriptionLocked(ctx context.Context, id string) (map[
 	if err != nil {
 		return nil, store.Subscription{}, &refreshError{status: http.StatusInternalServerError, code: "STORE_ERROR", message: "读取订阅失败"}
 	}
+	// ENG-01 修复：捕获刷新开始时的快照（URL、enabled、revision），用于写回时的 CAS 保护
+	snapshot := item
 	if item.URL == "" {
 		return nil, store.Subscription{}, &refreshError{status: http.StatusConflict, code: "NO_SOURCE", message: "该订阅来自粘贴或文件，没有可刷新的地址"}
 	}
@@ -550,18 +559,35 @@ func (s *Server) refreshSubscriptionLocked(ctx context.Context, id string) (map[
 	if err != nil {
 		// 落库的 last_error 与响应同源：统一用脱敏后的稳定文案，
 		// 不让 err.Error() 里的完整 URL / 查询串进入数据库与界面。
-		s.recordRefreshFailure(ctx, id, describeSubscriptionFetchFailure(err).Message)
+		if recordErr := s.recordRefreshFailure(ctx, id, describeSubscriptionFetchFailure(err).Message, snapshot); recordErr != nil {
+			if errors.Is(recordErr, store.ErrSubscriptionStale) {
+				return nil, store.Subscription{}, &refreshError{status: http.StatusConflict, code: "REFRESH_STALE",
+					message: "刷新期间订阅已被修改，本次刷新结果已丢弃", cause: recordErr}
+			}
+			// 存储写失败，但仍返回原下载错误（cause 保留 recordErr）
+			return nil, store.Subscription{}, downloadRefreshFailure(err)
+		}
 		return nil, store.Subscription{}, downloadRefreshFailure(err)
 	}
 	// 设计 §6：真正 HTML/登录页返回 SUB_CONTENT_UNSUPPORTED，不把页面原文写进错误。
 	if looksLikeHTMLPage(body) {
-		s.recordRefreshFailure(ctx, id, "订阅源返回了 HTML 页面而非订阅内容")
+		if recordErr := s.recordRefreshFailure(ctx, id, "订阅源返回了 HTML 页面而非订阅内容", snapshot); recordErr != nil {
+			if errors.Is(recordErr, store.ErrSubscriptionStale) {
+				return nil, store.Subscription{}, &refreshError{status: http.StatusConflict, code: "REFRESH_STALE",
+					message: "刷新期间订阅已被修改，本次刷新结果已丢弃", cause: recordErr}
+			}
+		}
 		return nil, store.Subscription{}, &refreshError{status: http.StatusUnprocessableEntity, code: "SUB_CONTENT_UNSUPPORTED",
 			message: "订阅源返回了登录页或 HTML 页面，不是可解析的订阅内容"}
 	}
 	nodes, issues, stats, err := subscription.ParsePayloadWithStats(body)
 	if err != nil {
-		s.recordRefreshFailure(ctx, id, err.Error())
+		if recordErr := s.recordRefreshFailure(ctx, id, err.Error(), snapshot); recordErr != nil {
+			if errors.Is(recordErr, store.ErrSubscriptionStale) {
+				return nil, store.Subscription{}, &refreshError{status: http.StatusConflict, code: "REFRESH_STALE",
+					message: "刷新期间订阅已被修改，本次刷新结果已丢弃", cause: recordErr}
+			}
+		}
 		return nil, store.Subscription{}, &refreshError{status: http.StatusUnprocessableEntity, code: "PARSE_FAILED", message: err.Error()}
 	}
 	if issues == nil {
@@ -578,7 +604,12 @@ func (s *Server) refreshSubscriptionLocked(ctx context.Context, id string) (map[
 		if len(issues) > 0 {
 			detail = fmt.Sprintf("%s（%d 条解析问题）", message, len(issues))
 		}
-		s.recordRefreshFailure(ctx, id, detail)
+		if recordErr := s.recordRefreshFailure(ctx, id, detail, snapshot); recordErr != nil {
+			if errors.Is(recordErr, store.ErrSubscriptionStale) {
+				return nil, store.Subscription{}, &refreshError{status: http.StatusConflict, code: "REFRESH_STALE",
+					message: "刷新期间订阅已被修改，本次刷新结果已丢弃", cause: recordErr}
+			}
+		}
 		return nil, store.Subscription{}, &refreshError{
 			status:  http.StatusUnprocessableEntity,
 			code:    "NO_NODES",
@@ -598,8 +629,16 @@ func (s *Server) refreshSubscriptionLocked(ctx context.Context, id string) (map[
 	accounting := accountingWithComparison(nodes, stats, existing, compareErr)
 	// 按快照做差集：新增写进去、同指纹更新、快照里没有的删掉（同一个事务）。
 	// removed 必须如实回给界面：上游下线节点是用户要看见的事实，不能静默。
-	result, updated, err := s.store.RefreshSubscriptionNodes(ctx, id, records)
+	// ENG-01 修复：传递刷新开始时的快照用于 CAS 保护；条件不匹配时整体回滚并返回错误
+	result, updated, err := s.store.RefreshSubscriptionNodes(ctx, id, records, snapshot)
 	if err != nil {
+		if errors.Is(err, store.ErrSubscriptionStale) {
+			// CAS 失败：刷新期间订阅已被编辑或删除，旧响应已丢弃
+			// 保留 cause: err 以便 scheduler 用 errors.Is(store.ErrSubscriptionStale) 识别
+			s.logger.Info("刷新快照已过期，已丢弃旧响应", "subscription_id", id)
+			return nil, store.Subscription{}, &refreshError{status: http.StatusConflict, code: "REFRESH_STALE",
+				message: "刷新期间订阅已被修改，本次刷新结果已丢弃", cause: err}
+		}
 		return nil, store.Subscription{}, &refreshError{status: http.StatusInternalServerError, code: "STORE_ERROR", message: "写入节点失败"}
 	}
 	return map[string]any{

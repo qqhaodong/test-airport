@@ -24,6 +24,7 @@ import {
   weightsAreValid,
 } from '../components/settings-panels'
 import type { PanelContext } from '../components/settings-panels'
+import { useConfirmDialog } from '../components/confirm-dialog'
 import {
   SETTINGS_DEFAULT_TAB,
   SETTINGS_TABS,
@@ -97,6 +98,7 @@ export function SettingsPage() {
   const [restoreMessage, setRestoreMessage] = useState<string | null>(null)
   const [clearMessage, setClearMessage] = useState<string | null>(null)
   const [guideState, setGuideState] = useState(() => readGuideState())
+  const { confirm: confirmRestore, dialog: restoreDialog } = useConfirmDialog()
 
   useEffect(() => onGuideChange(setGuideState), [])
 
@@ -162,45 +164,186 @@ export function SettingsPage() {
   }
 
   const resetDraft = () => {
-    setEdits({})
-    setThresholdEdit(null)
+    if (!formTab) return
+    // INT-05 修复：重置只清空当前表单组的改动，不影响其他页草稿
+    if (formTab === 'scoring') {
+      setEdits((prev) => {
+        const next = { ...prev }
+        delete next.scoring
+        return next
+      })
+      setThresholdEdit(null)
+    } else {
+      const group = TAB_GROUP[formTab]
+      setEdits((prev) => {
+        const next = { ...prev }
+        delete next[group]
+        return next
+      })
+    }
     setMessage(null)
   }
 
   const submit = async () => {
-    if (!draft || !formTab) return
+    if (!draft || !formTab || !serverSettings) return
     setMessage(null)
+
+    // INT-05 修复：只提交当前组，用服务端基线合入
+    const group = formTab === 'scoring' ? 'scoring' : TAB_GROUP[formTab]
+    const payload: AppSettings = { ...serverSettings, [group]: draft[group] }
+
     try {
       if (formTab === 'scoring') {
-        if (!weightsAreValid(draft)) {
+        if (!weightsAreValid(payload)) {
           setMessage('权重合计需为 100，保存被拦住')
           return
         }
+        // INT-06 修复：分步保存，记录阈值保存状态
+        let thresholdSaved = false
         if (thresholdEdit) {
-          await saveThresholds.mutateAsync(thresholdEdit)
+          try {
+            await saveThresholds.mutateAsync(thresholdEdit)
+            thresholdSaved = true
+            setThresholdEdit(null)
+          } catch (thresholdError) {
+            // 阈值失败，终止后续保存并明确反馈
+            setMessage(
+              thresholdError instanceof Error
+                ? `评分门槛保存失败：${thresholdError.message}`
+                : '评分门槛保存失败'
+            )
+            return
+          }
         }
+
+        // 阈值成功（或无需保存），继续保存设置
+        try {
+          await saveSettings.mutateAsync(payload)
+          setEdits((prev) => {
+            const next = { ...prev }
+            delete next.scoring
+            return next
+          })
+          setMessage('评分配置已保存')
+        } catch (settingsError) {
+          setMessage(
+            thresholdSaved
+              ? `评分门槛已保存，但权重保存失败：${settingsError instanceof Error ? settingsError.message : '未知错误'}`
+              : `权重保存失败：${settingsError instanceof Error ? settingsError.message : '未知错误'}`
+          )
+        }
+      } else {
+        await saveSettings.mutateAsync(payload)
+        // 保存成功：只清空当前组的本地改动
+        setEdits((prev) => {
+          const next = { ...prev }
+          delete next[group]
+          return next
+        })
+        setMessage(TAB_SAVED[formTab])
       }
-      await saveSettings.mutateAsync(draft)
-      if (formTab === 'scoring') setThresholdEdit(null)
-      // 保存成功：基线由响应刷新，本地改动清空；dirty 因此回到 false。
-      setEdits({})
-      setMessage(TAB_SAVED[formTab])
     } catch (submitError) {
       setMessage(submitError instanceof Error ? submitError.message : '保存失败')
     }
   }
 
   const onRestoreFile = async (file: File) => {
+    if (restore.isPending) return
+
     setRestoreMessage(null)
+
+    // INT-06 修复：前置检查文件大小
+    const maxSize = 16 * 1024 * 1024
+    if (file.size > maxSize) {
+      setRestoreMessage(`备份文件过大（${(file.size / 1024 / 1024).toFixed(1)} MB），不能超过 16 MB`)
+      return
+    }
+
+    if (file.size === 0) {
+      setRestoreMessage('备份文件为空，无法恢复')
+      return
+    }
+
+    let text: string
     try {
-      const payload = JSON.parse(await file.text()) as unknown
+      text = await file.text()
+    } catch (readError) {
+      setRestoreMessage(readError instanceof Error ? readError.message : '读取文件失败')
+      return
+    }
+
+    let payload: unknown
+    try {
+      payload = JSON.parse(text)
+    } catch (parseError) {
+      setRestoreMessage(
+        parseError instanceof Error
+          ? `备份文件格式错误：${parseError.message}`
+          : '备份文件不是有效的 JSON'
+      )
+      return
+    }
+
+    // 解析备份内容以显示影响范围
+    const backup = payload as {
+      settings?: { security?: { lanAccess?: boolean } }
+      schedules?: unknown[]
+    }
+
+    const schedulesCount = Array.isArray(backup.schedules) ? backup.schedules.length : 0
+    const currentLAN = serverSettings?.security.lanAccess ?? false
+    const backupLAN = backup.settings?.security?.lanAccess ?? false
+    const lanWillChange = currentLAN !== backupLAN
+
+    const formatBytes = (value: number): string => {
+      if (!Number.isFinite(value) || value <= 0) return '0 B'
+      if (value < 1024) return `${value} B`
+      if (value < 1024 * 1024) return `${(value / 1024).toFixed(1)} KB`
+      return `${(value / 1024 / 1024).toFixed(1)} MB`
+    }
+
+    const confirmed = await confirmRestore({
+      title: '恢复备份？',
+      description: (
+        <>
+          <p className="app-muted">
+            文件：<span className="mono">{file.name}</span>（{formatBytes(file.size)}）
+          </p>
+          <p className="app-muted">
+            <strong>将覆盖：</strong>
+          </p>
+          <ul className="app-muted" style={{ marginLeft: '1.5rem', marginTop: '0.5rem' }}>
+            <li>当前所有设置（运行参数、端点、评分、缓存、安全）</li>
+            <li>评分门槛配置</li>
+            <li>定时任务（{schedulesCount} 条）</li>
+            {lanWillChange && (
+              <li>
+                <strong>局域网访问将{backupLAN ? '开启' : '关闭'}</strong>
+              </li>
+            )}
+          </ul>
+        </>
+      ),
+      confirmLabel: '恢复',
+      cancelLabel: '取消',
+      testId: 'restore-confirm',
+    })
+
+    if (!confirmed) return
+
+    try {
       const result = await restore.mutateAsync(payload)
-      // 恢复会整份覆盖设置与任务：本地未保存的改动必须丢弃，否则界面会和库里不一致。
       setEdits({})
       setThresholdEdit(null)
+
+      const lanStatus = result.settings?.security
+      const lanWarning = lanStatus?.lanApplyError
+        ? `；局域网访问切换失败：${lanStatus.lanApplyError}`
+        : ''
+
       setRestoreMessage(
-        `已恢复：设置${result.result.settingsApplied ? '已应用' : '未变更'}，` +
-          `定时任务还原 ${result.result.schedulesRestored} 条（替换 ${result.result.schedulesReplaced} 条）。` +
+        `已恢复 ${file.name}：设置${result.result.settingsApplied ? '已应用' : '未变更'}，` +
+          `定时任务还原 ${result.result.schedulesRestored} 条（替换 ${result.result.schedulesReplaced} 条）${lanWarning}。` +
           `恢复只覆盖设置、门槛与定时任务；检查端点的 query 已被移除，需要时请重新配置。`,
       )
     } catch (restoreError) {
@@ -275,7 +418,8 @@ export function SettingsPage() {
     : []
 
   return (
-    <div className="app-page app-page--t15-text">
+    <>
+      <div className="app-page app-page--t15-text">
       <PageHeader
         title="设置"
         actions={
@@ -404,6 +548,7 @@ export function SettingsPage() {
             backupResult={saveBackup.data ?? null}
             backupPending={saveBackup.isPending}
             restoreMessage={restoreMessage}
+            restorePending={restore.isPending}
             guideState={guideState}
             clearPending={clearProfiles.isPending}
             clearMessage={clearMessage}
@@ -469,6 +614,8 @@ export function SettingsPage() {
           />
         </Card>
       )}
-    </div>
+      </div>
+      {restoreDialog}
+    </>
   )
 }

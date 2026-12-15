@@ -255,7 +255,7 @@ func TestLegacyV10DatabaseStaysReadable(t *testing.T) {
 
 	s, err := Open(ctx, path)
 	if err != nil {
-		t.Fatalf("打开旧库（应自动升级到 v13）失败: %v", err)
+		t.Fatalf("打开旧库（应自动升级到 v14）失败: %v", err)
 	}
 	defer func() { _ = s.Close() }()
 
@@ -263,8 +263,8 @@ func TestLegacyV10DatabaseStaysReadable(t *testing.T) {
 	if err := s.db.QueryRowContext(ctx, `SELECT MAX(version) FROM schema_migrations`).Scan(&version); err != nil {
 		t.Fatalf("读取迁移版本失败: %v", err)
 	}
-	if version != 13 {
-		t.Fatalf("旧库应升级到 v13，实际 %d", version)
+	if version != 14 {
+		t.Fatalf("旧库应升级到 v14，实际 %d", version)
 	}
 
 	node, err := s.GetNode(ctx, "node_legacy")

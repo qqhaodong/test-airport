@@ -713,3 +713,103 @@ func TestPersistSkippedRefetchesFreshSnapshot(t *testing.T) {
 		t.Errorf("persist-only路径不应修改内存，实际：%s", mem2.Status)
 	}
 }
+
+func TestPersistenceBacklogRejectsEleventhTask(t *testing.T) {
+	ctx := context.Background()
+	dbPath := filepath.Join(t.TempDir(), "check.db")
+	st, err := store.Open(ctx, dbPath)
+	if err != nil {
+		t.Fatalf("打开数据库失败: %v", err)
+	}
+	defer st.Close()
+
+	parent, parentCancel := context.WithCancel(ctx)
+	defer parentCancel()
+
+	executor := ExecutorFunc(func(ctx context.Context, node NodeRef, options Options) NodeResult {
+		return NodeResult{NodeID: node.ID, NodeName: node.Name, Status: "ok"}
+	})
+
+	runner := NewRunnerWithContext(parent, executor)
+	defer func() {
+		shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		runner.Shutdown(shutdownCtx)
+	}()
+
+	failCount := 0
+	save := func(job Job) error {
+		failCount++
+		return fmt.Errorf("模拟持久化失败 #%d", failCount)
+	}
+	runner.SetOnStateChange(save)
+	runner.SetOnFinished(save)
+
+	for i := 1; i <= 10; i++ {
+		job, err := runner.StartSpec(Spec{Nodes: []NodeRef{{ID: fmt.Sprintf("node-%d", i), Name: fmt.Sprintf("节点%d", i)}}})
+		if err != nil {
+			t.Fatalf("启动任务%d失败: %v", i, err)
+		}
+		for {
+			mem, _ := runner.Get(job.ID)
+			if mem.Status == StatusDone || mem.Status == StatusFailed {
+				break
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+	}
+
+	runner.mu.Lock()
+	snapshotCount := len(runner.retrySnapshots)
+	runner.mu.Unlock()
+
+	if snapshotCount != 10 {
+		t.Fatalf("应有10个待补写快照，实际: %d", snapshotCount)
+	}
+
+	_, err = runner.StartSpec(Spec{Nodes: []NodeRef{{ID: "node-11", Name: "节点11"}}})
+	if err == nil {
+		t.Fatal("第11个任务应被拒绝")
+	}
+	if !strings.Contains(err.Error(), "待补写快照已达上限") {
+		t.Errorf("应返回 ErrPersistenceBacklog，实际: %v", err)
+	}
+
+	firstJobID := ""
+	runner.mu.Lock()
+	for id := range runner.retrySnapshots {
+		firstJobID = id
+		break
+	}
+	runner.mu.Unlock()
+
+	goodSave := func(job Job) error {
+		payload, _ := json.Marshal(job)
+		return st.SaveCheckRun(ctx, store.CheckRun{
+			ID:        job.ID,
+			Status:    string(job.Status),
+			CreatedAt: job.CreatedAt,
+			Payload:   payload,
+		})
+	}
+	runner.SetOnStateChange(goodSave)
+	runner.SetOnFinished(goodSave)
+
+	_, err = runner.RetryPersist(firstJobID)
+	if err != nil {
+		t.Fatalf("重试第一个任务应成功: %v", err)
+	}
+
+	runner.mu.Lock()
+	snapshotCountAfter := len(runner.retrySnapshots)
+	runner.mu.Unlock()
+
+	if snapshotCountAfter != 9 {
+		t.Fatalf("重试后应剩9个快照，实际: %d", snapshotCountAfter)
+	}
+
+	_, err = runner.StartSpec(Spec{Nodes: []NodeRef{{ID: "node-12", Name: "节点12"}}})
+	if err != nil {
+		t.Fatalf("释放一个快照后新任务应可受理: %v", err)
+	}
+}

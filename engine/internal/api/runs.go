@@ -128,6 +128,10 @@ func (s *Server) handleCreateRun(w http.ResponseWriter, r *http.Request) {
 		// 排队也满了：这是唯一该拒绝的情形，如实告知而不是无限排队。
 		s.writeError(w, http.StatusTooManyRequests, "QUEUE_FULL", "检查队列已满，请等待当前任务结束后再试", nil)
 		return
+	case errors.Is(err, check.ErrPersistenceBacklog):
+		// INT-04: 待补写快照已达上限，拒绝新任务并提示用户先重试保存
+		s.writeError(w, http.StatusServiceUnavailable, "PERSISTENCE_BACKLOG", "待补写快照已达上限，请先重试保存失败的任务", nil)
+		return
 	case errors.Is(err, check.ErrBusy):
 		s.writeError(w, http.StatusConflict, "CHECKS_BUSY", "已有检查任务在运行，请等待或取消", nil)
 		return

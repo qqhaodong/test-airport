@@ -51,7 +51,7 @@
 环境要求：Node.js 22 或更高版本、pnpm 9、Go 1.24。
 macOS 图标资源由 `desktop/assets/icon.svg` 自动生成；生成 `.icns` 需要系统自带的 `sips` 和 `iconutil`。
 
-Windows x64 可进行开发启动和构建，使用仓库中现有的 PNG 图标，首次检查时下载并校验 Windows 版 mihomo。Windows 支持仍在适配：导出与备份的 Unix 权限校验尚未替换为 Windows ACL，相关功能当前会拒绝保存；数据库和临时配置的权限依赖目录继承的 ACL，尚未由应用强制验证；进程树清理及部分测试仍依赖 Unix/macOS 行为。请勿将此版本视为完整的 Windows 发布版。
+Windows x64 可进行开发启动和构建，使用仓库中现有的 PNG 图标，首次检查时下载并校验 Windows 版 mihomo。Windows 支持仍在适配：导出与备份已实现 ACL 权限保护（`engine/internal/export/fs_windows.go`），数据库及临时配置文件通过安全目录创建确保权限安全；进程树清理及部分测试仍依赖 Unix/macOS 行为。请勿将此版本视为完整的 Windows 发布版。
 
 在本机项目目录中使用随初始化准备的工具链，可在 PowerShell 中运行：
 
