@@ -21,6 +21,10 @@ import { AppProviders } from '../app/providers'
 import { resetRuntimeConfig } from '../api/client'
 import { resetGuideSession } from '../components/guide-session'
 import type { IpCheckBridge } from '../types/bridge'
+// 完整首检引导连同 antd 在产品里按需加载；jsdom 里第一次载入 antd 要 1 秒以上，会吃掉
+// findBy 的默认等待。这里只把它放进模块缓存（与拆分前静态导入时的载入时机一致），引导块
+// 的加载状态本身仍从空白开始；块的等待、失败与重试由 guide-host / lazy-chunk 的用例验证。
+import '../components/first-run-guide'
 
 export const TEST_CONFIG: AppConfig = {
   apiBase: 'http://127.0.0.1:8787',

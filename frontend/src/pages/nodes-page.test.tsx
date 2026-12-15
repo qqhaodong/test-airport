@@ -682,6 +682,146 @@ describe('节点全量分页（Qoder v3：消除 200 截断）', () => {
     expect(await screen.findByText('批量-250')).toBeTruthy()
     expect(screen.getByText('批量-1')).toBeTruthy()
   })
+
+  it('251+ 节点分页：首屏 250 行、第二页 1 行，边界禁用、翻页焦点可达、搜索后回到首屏', async () => {
+    const all = Array.from({ length: 251 }, (_, index) =>
+      makeNode({ id: `node-p${index}`, name: `分页-${String(index + 1).padStart(3, '0')}` }),
+    )
+    renderNodes([
+      {
+        method: 'GET',
+        path: '/api/v1/subscriptions',
+        respond: () => json({ items: [TEST_SUBSCRIPTION], total: 1 }),
+      },
+      {
+        method: 'GET',
+        path: '/api/v1/nodes',
+        respond: (request) => {
+          const offset = Number(request.url.searchParams.get('offset') ?? 0)
+          const limit = Number(request.url.searchParams.get('limit') ?? 200)
+          const query = request.url.searchParams.get('query') ?? ''
+          const filtered = all.filter((node) => node.name.includes(query))
+          const items = filtered.slice(offset, offset + limit)
+          return json({
+            items,
+            total: all.length,
+            matched: items.length,
+          })
+        },
+      },
+    ])
+
+    await screen.findByText('分页-001')
+    await screen.findByText('分页-250')
+    expect(screen.queryByText('分页-251')).toBeNull()
+    expect(screen.getByTestId('nodes-pager-info').textContent).toContain('第 1 / 2 页')
+    expect(screen.getByTestId('nodes-pager-info').textContent).toContain('共 251 个节点')
+    expect((screen.getByRole('button', { name: '上一页' }) as HTMLButtonElement).disabled).toBe(true)
+    expect((screen.getByRole('button', { name: '下一页' }) as HTMLButtonElement).disabled).toBe(false)
+
+    fireEvent.click(screen.getByRole('button', { name: '下一页' }))
+    await screen.findByText('分页-251')
+    expect(screen.queryByText('分页-001')).toBeNull()
+    expect(screen.getByTestId('nodes-pager-info').textContent).toContain('第 2 / 2 页')
+    expect((screen.getByRole('button', { name: '下一页' }) as HTMLButtonElement).disabled).toBe(true)
+    // 翻页后焦点落在可用按钮上，键盘可继续翻页
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: '上一页' }))
+    fireEvent.click(document.activeElement as HTMLElement)
+    await screen.findByText('分页-001')
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: '下一页' }))
+
+    // 勾选跨页保留：第二页勾选后回到第一页，勾选仍在
+    fireEvent.click(screen.getByRole('button', { name: '下一页' }))
+    await screen.findByText('分页-251')
+    fireEvent.click(screen.getByLabelText('勾选节点 分页-251'))
+    fireEvent.click(screen.getByRole('button', { name: '上一页' }))
+    await screen.findByText('分页-001')
+
+    // 搜索收窄到单页：分页控件消失且回到首屏
+    fireEvent.change(screen.getByLabelText('搜索节点'), { target: { value: '分页-251' } })
+    await screen.findByText('分页-251')
+    expect((screen.getByLabelText('勾选节点 分页-251') as HTMLInputElement).checked).toBe(true)
+    expect(screen.queryByRole('button', { name: '上一页' })).toBeNull()
+    expect(screen.queryByRole('button', { name: '下一页' })).toBeNull()
+    expect(screen.queryByTestId('nodes-pager-info')).toBeNull()
+  })
+
+  it('250 个节点单页时不渲染分页信息', async () => {
+    const all = Array.from({ length: 250 }, (_, index) =>
+      makeNode({ id: `node-s${index}`, name: `单页-${String(index + 1).padStart(3, '0')}` }),
+    )
+    mockApi(
+      [
+        {
+          method: 'GET',
+          path: '/api/v1/subscriptions',
+          respond: () => json({ items: [TEST_SUBSCRIPTION], total: 1 }),
+        },
+        {
+          method: 'GET',
+          path: '/api/v1/nodes',
+          respond: (request) => {
+            const offset = Number(request.url.searchParams.get('offset') ?? 0)
+            const limit = Number(request.url.searchParams.get('limit') ?? 200)
+            return json({ items: all.slice(offset, offset + limit), total: all.length, matched: all.length })
+          },
+        },
+      ],
+      m4Meta(),
+    )
+    installBridge()
+    renderRoute('/nodes')
+
+    await screen.findByText('单页-250')
+    expect(screen.queryByTestId('nodes-pager-info')).toBeNull()
+    expect(screen.queryByRole('button', { name: '下一页' })).toBeNull()
+  })
+
+  it('多订阅跨页分组：组头不占分页行，折叠组不产生空页', async () => {
+    const subA = { ...TEST_SUBSCRIPTION, id: 'sub-a', name: '订阅A' }
+    const subB = { ...TEST_SUBSCRIPTION, id: 'sub-b', name: '订阅B' }
+    const nodesA = Array.from({ length: 250 }, (_, index) =>
+      makeNode({ id: `a-${index}`, name: `A-${String(index + 1).padStart(3, '0')}`, subscriptionId: 'sub-a' }),
+    )
+    const nodesB = Array.from({ length: 2 }, (_, index) =>
+      makeNode({ id: `b-${index}`, name: `B-${index + 1}`, subscriptionId: 'sub-b' }),
+    )
+    const all = [...nodesA, ...nodesB]
+    renderNodes([
+      {
+        method: 'GET',
+        path: '/api/v1/subscriptions',
+        respond: () => json({ items: [subA, subB], total: 2 }),
+      },
+      {
+        method: 'GET',
+        path: '/api/v1/nodes',
+        respond: (request) => {
+          const offset = Number(request.url.searchParams.get('offset') ?? 0)
+          const limit = Number(request.url.searchParams.get('limit') ?? 200)
+          return json({ items: all.slice(offset, offset + limit), total: all.length, matched: all.length })
+        },
+      },
+    ])
+
+    // 第 1 页装满 A 组 250 个节点；B 组整体落到第 2 页。
+    await screen.findByText('A-250')
+    expect(screen.queryByText('B-1')).toBeNull()
+    expect(screen.getByTestId('nodes-pager-info').textContent).toContain('第 1 / 2 页')
+    // 组头仍按全组计数，折叠不占行
+    expect(screen.getByRole('button', { name: '折叠订阅分组 订阅A' })).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('button', { name: '折叠订阅分组 订阅A' }))
+    // A 组折叠后可见节点只剩 B 组 2 个 → 单页，不产生空的第 2 页；
+    // B 组可直接展开看到全部节点（折叠不占分页行）
+    expect(screen.queryByRole('button', { name: '下一页' })).toBeNull()
+    expect(screen.queryByTestId('nodes-pager-info')).toBeNull()
+    expect(screen.getByText('B-1')).toBeTruthy()
+    expect(screen.getByText('B-2')).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('button', { name: '展开订阅分组 订阅A' }))
+    expect(await screen.findByRole('button', { name: '下一页' })).toBeTruthy()
+  })
 })
 
 describe('订阅导入弹窗（表11）', () => {

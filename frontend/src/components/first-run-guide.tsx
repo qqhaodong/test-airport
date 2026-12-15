@@ -1,11 +1,12 @@
 import { cloneElement, isValidElement, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { ChangeEvent, ReactElement, ReactNode } from 'react'
-import { useNavigate } from 'react-router-dom'
 import { useQueryClient } from '@tanstack/react-query'
-import { Alert, Button, Input, Modal, Spin, Steps, Tabs } from 'antd'
+import { Alert, Button, Spin, Steps } from 'antd'
 import type { StepsProps } from 'antd'
+import Input from 'antd/es/input/Input'
+import TextArea from 'antd/es/input/TextArea'
+import type ModalComponent from 'antd/es/modal/Modal'
 import {
-  Button as UiButton,
   IconAlert,
   IconCheck,
   IconClose,
@@ -63,8 +64,10 @@ import type {
 /**
  * 首检引导：入口条 + 全窗三步引导（导入 → 检查 → 系统）。
  *
- *  - FirstRunEntryBar：概览顶部的入口条（历史「已跳过」状态保留它）。
- *  - FirstRunGuide：全窗不透明容器，盖住标题区、侧栏、主面板与状态条。
+ *  - FirstRunEntryBar：概览顶部的入口条（历史「已跳过」状态保留它）。定义在
+ *      first-run-entry-bar，这里转出原有导入名；概览直接从那里取，不经过本文件。
+ *  - FirstRunGuide：全窗不透明容器，盖住标题区、侧栏、主面板与状态条。本文件连同 antd
+ *      只经 guide-dialog 按需加载（见 guide-host），不进首屏。
  *      第 1 步 导入：订阅链接逐行 / 粘贴内容 / 本地 YAML 多选，一批提交当前方式，
  *              每项各走一次单来源导入接口，逐项报告失败、成功项不重复提交；
  *      第 2 步 检查：自动发起一次默认检查，只认事件流里真实的 done；
@@ -76,48 +79,8 @@ import type {
  * 遮罩、Esc 与右上角都不提供跳过。
  */
 
-export interface FirstRunEntryBarProps {
-  onStart: () => void
-  /** 「稍后再说」＝跳过（skipped），入口条继续保留；不是「不再提示」。 */
-  onSkip?: () => void
-}
-
-/** 屏 02/10：首检引导入口条。 */
-export function FirstRunEntryBar({ onStart, onSkip }: FirstRunEntryBarProps) {
-  /**
-   * 无障碍（Task 16R）：`section` 带可访问名后成为 region 地标，VoiceOver 的「地标」
-   * 列表能直接跳到这条入口条；标题与说明各自挂 id，读屏按「标题 → 说明 → 两个按钮」
-   * 的原次序播报，不改变任何按钮与其行为。
-   */
-  return (
-    <section
-      className="app-entry-bar"
-      data-testid="first-run-entry-bar"
-      aria-labelledby="first-run-entry-title"
-      aria-describedby="first-run-entry-desc"
-    >
-      <div className="app-entry-bar__text">
-        <h2 className="app-entry-bar__title" id="first-run-entry-title">
-          开始第一次节点体检
-        </h2>
-        <p className="app-entry-bar__desc" id="first-run-entry-desc">
-          三步走完导入 → 检查 → 系统：体检只针对你自己的订阅节点，数据留在本机。
-        </p>
-      </div>
-      <div className="app-entry-bar__actions">
-        {/* 暂缓后的回焦落点：宿主按这个标记找到入口（见 guide-host）。 */}
-        <UiButton variant="primary" onClick={onStart} data-testid="first-run-entry-start">
-          开始首检
-        </UiButton>
-        {onSkip && (
-          <UiButton variant="ghost" onClick={onSkip}>
-            稍后再说
-          </UiButton>
-        )}
-      </div>
-    </section>
-  )
-}
+export { FirstRunEntryBar } from './first-run-entry-bar'
+export type { FirstRunEntryBarProps } from './first-run-entry-bar'
 
 export interface FirstRunGuideProps {
   open: boolean
@@ -400,7 +363,6 @@ function FirstRunGuideContent({
   onDefer: () => void
   layer: ModalLayerPosition
 }) {
-  const navigate = useNavigate()
   const queryClient = useQueryClient()
   const invalidateCatalog = useInvalidateCatalog()
   const {
@@ -447,6 +409,7 @@ function FirstRunGuideContent({
   const [importNotice, setImportNotice] = useState<string | null>(null)
   /** 部分导入失败、但已有可检查节点时，问用户重新编辑还是略过失败项继续。 */
   const [skipPromptOpen, setSkipPromptOpen] = useState(false)
+  const [Modal, setModal] = useState<typeof ModalComponent | null>(null)
   const [quitting, setQuitting] = useState(false)
   const [quitError, setQuitError] = useState<string | null>(null)
   const [engineBusy, setEngineBusy] = useState(false)
@@ -940,9 +903,8 @@ function FirstRunGuideContent({
     if (importingRef.current || readingRef.current > 0 || startingRef.current) return
     // 不写任何持久状态：既不调用 onFinish（写 completed），也不调用 skipGuide（写 skipped）。
     // 关闭引导与本会话的抑制交给宿主。
-    navigate('/overview')
     onDefer()
-  }, [navigate, onDefer])
+  }, [onDefer])
 
   /**
    * 「下一步」：一批提交当前方式。没有新输入且本机已有节点时直接检查已有节点；
@@ -1055,7 +1017,16 @@ function FirstRunGuideContent({
           // 自动处理（如系统代理不可用时改直连）之后仍有失败：已有可检查节点就问用户，
           // 没有任何节点则只能停在导入页。
           try {
-            if ((await refreshNodeCatalog()) > 0) setSkipPromptOpen(true)
+            const nodeCount = await refreshNodeCatalog()
+            if (nodeCount > 0) {
+              try {
+                const { default: LoadedModal } = await import('antd/es/modal/Modal')
+                setModal(() => LoadedModal)
+                setSkipPromptOpen(true)
+              } catch {
+                setImportNotice('确认窗口加载失败，请再次点击「下一步」重试，已导入的节点会保留。')
+              }
+            }
           } catch {
             // 读取目录失败时保持原行为：停在导入页，失败汇总仍然可见。
           }
@@ -1213,7 +1184,6 @@ function FirstRunGuideContent({
   }, [doneJob])
 
   const enterSystem = () => {
-    navigate('/overview')
     onFinish()
   }
 
@@ -1344,7 +1314,7 @@ function FirstRunGuideContent({
   const pasteLocked = pasteItem.status === 'success'
   const pastePane = (
     <div className="app-guide-pane" data-testid="guide-paste-pane">
-      <Input.TextArea
+      <TextArea
         aria-label="订阅内容"
         className="app-guide-textarea"
         value={pasteItem.content}
@@ -1431,19 +1401,55 @@ function FirstRunGuideContent({
   const importBody = (
     <div className="app-guide-import" data-testid="guide-import">
       {engineNotice}
-      <Tabs
+      <div
         className="app-guide-tabs"
-        activeKey={kind}
-        onChange={switchKind}
-        tabBarGutter={0}
-        items={(['url', 'paste', 'file'] as const).map((key) => ({
-          key,
-          label: KIND_LABELS[key],
-          // 批次执行期间不能切换方式：本批只提交开始时的那一种。
-          disabled: importing && key !== kind,
-          children: key === 'url' ? urlPane : key === 'paste' ? pastePane : filePane,
-        }))}
-      />
+        role="tablist"
+        aria-label="导入方式"
+        onKeyDown={(event) => {
+          if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return
+          event.preventDefault()
+          if (importingRef.current) return
+          const order = ['url', 'paste', 'file'] as const
+          const index = order.indexOf(kind)
+          const next =
+            event.key === 'Home'
+              ? order[0]
+              : event.key === 'End'
+                ? order[order.length - 1]
+                : event.key === 'ArrowLeft'
+                  ? order[(index - 1 + order.length) % order.length]
+                  : order[(index + 1) % order.length]
+          if (!next) return
+          switchKind(next)
+          event.currentTarget.querySelector<HTMLButtonElement>(`[id="${titleId}-${next}"]`)?.focus()
+        }}
+      >
+        {(['url', 'paste', 'file'] as const).map((key) => (
+          <Button
+            type="text"
+            role="tab"
+            key={key}
+            id={`${titleId}-${key}`}
+            aria-controls={`${titleId}-pane`}
+            aria-selected={key === kind}
+            aria-disabled={importing && key !== kind}
+            disabled={importing && key !== kind}
+            tabIndex={kind === key ? 0 : -1}
+            onClick={() => switchKind(key)}
+            autoInsertSpace={false}
+          >
+            {KIND_LABELS[key]}
+          </Button>
+        ))}
+      </div>
+      <div
+        className="app-guide-pane"
+        role="tabpanel"
+        id={`${titleId}-pane`}
+        aria-labelledby={`${titleId}-${kind}`}
+      >
+        {kind === 'url' ? urlPane : kind === 'paste' ? pastePane : filePane}
+      </div>
       {batchProgress && (
         <p className="app-guide-hint" role="status" data-testid="guide-import-progress">
           正在逐项导入（第 {batchProgress.current} / {batchProgress.total} 项），完成前不能修改、删除或切换导入方式。
@@ -1459,7 +1465,7 @@ function FirstRunGuideContent({
           本机已有 {existingNodes} 个节点：当前方式没有新的输入时，直接点「下一步」会用这些节点检查。
         </p>
       )}
-      {skipPromptOpen && <Modal
+      {skipPromptOpen && Modal && <Modal
         open
         title="部分订阅没有导入成功"
         centered
@@ -1809,6 +1815,7 @@ function FirstRunGuideContent({
     <div
       className="app-guide-overlay"
       data-testid="first-run-guide"
+      data-engine-status={engineStatus}
       {...(layer.covered ? { inert: true, 'aria-hidden': true } : {})}
     >
       {/* 标题栏被盖住后窗口仍要能拖动：顶部留一条与原标题栏等高的拖拽区。 */}

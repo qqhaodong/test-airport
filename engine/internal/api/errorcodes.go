@@ -148,6 +148,13 @@ var prdErrorByCode = map[string]prdError{
 	"HISTORY_READ_ERROR":  {"backend_error", "重启本地服务；仍失败请查看日志目录里的 engine.log"},
 	"RUN_CORRUPTED":       {"backend_error", "重启本地服务后重试；仍失败请清空日志恢复"},
 
+	// —— 持久化未确认重试（P3-002） ——
+	"PERSISTENCE_UNCONFIRMED": {
+		"persistence_unconfirmed", "存储短暂不可用，任务已保存在内存但未落库；存储恢复后可补写",
+	},
+	"NOT_RETRYABLE":     {"retry_not_available", "请刷新任务状态，只有待补写的结果可以重试"},
+	"RETRY_IN_PROGRESS": {"retry_in_progress", "该任务已在重试中，请稍候再试"},
+
 	// —— PRD 未定义的边缘码：只给建议，不硬套 PRD 码值 ——
 	"NOT_FOUND":          {"", "刷新列表后重试；被清理的记录不会恢复"},
 	"QUEUE_FULL":         {"", "等当前任务结束或先取消它，再发起这次检查"},

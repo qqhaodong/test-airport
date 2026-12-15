@@ -24,6 +24,62 @@ import (
 // Version 是备份格式版本；不兼容时直接拒绝。
 const Version = 1
 
+const (
+	maxScheduleNameLength = 60
+	maxSchedules          = 100
+)
+
+var knownCheckItems = map[string]bool{
+	store.ItemAI: true, store.ItemStreaming: true, store.ItemPurity: true, store.ItemSpeed: true,
+}
+
+// NormalizeSchedule 校验并归一化任务定义；规则与接口层创建/修改任务一致，
+// 备份恢复必须走同一套口径，不能绕过合法性检查。
+func NormalizeSchedule(item ScheduleMeta) (ScheduleMeta, error) {
+	if _, err := cron.Parse(item.Cron); err != nil {
+		return item, err
+	}
+	return NormalizeScheduleFields(item)
+}
+
+// NormalizeScheduleFields 归一化任务的非 Cron 字段：名称、检查项与范围。
+func NormalizeScheduleFields(item ScheduleMeta) (ScheduleMeta, error) {
+	name := strings.TrimSpace(item.Name)
+	if name == "" {
+		return item, errors.New("请输入任务名称")
+	}
+	if len([]rune(name)) > maxScheduleNameLength {
+		return item, errors.New("任务名称不能超过 60 个字")
+	}
+	items := make([]string, 0, len(item.CheckItems))
+	seen := make(map[string]bool, len(item.CheckItems))
+	for _, checkItem := range item.CheckItems {
+		trimmed := strings.TrimSpace(checkItem)
+		if trimmed == "" || seen[trimmed] {
+			continue
+		}
+		if !knownCheckItems[trimmed] {
+			return item, errors.New("检查项 " + trimmed + " 不认识")
+		}
+		seen[trimmed] = true
+		items = append(items, trimmed)
+	}
+	if len(items) == 0 {
+		return item, errors.New("至少选择一个检查项")
+	}
+	scope := strings.TrimSpace(item.Scope)
+	if scope == "" {
+		scope = store.ScopeAllNodes
+	}
+	if scope != store.ScopeAllNodes && scope != store.ScopeAIAvailable {
+		return item, errors.New("检查范围只能是全部节点或仅 AI 可用节点")
+	}
+	return ScheduleMeta{
+		Name: name, Enabled: item.Enabled, Cron: strings.TrimSpace(item.Cron),
+		CheckItems: items, Scope: scope,
+	}, nil
+}
+
 // SubscriptionMeta 是订阅的元数据（不含 URL）。
 type SubscriptionMeta struct {
 	ID        string `json:"id"`
@@ -124,9 +180,40 @@ func SanitizeEndpointURL(raw string) string {
 
 // Build 汇总备份内容；current 是调用方刚从存储读出的设置。
 func Build(ctx context.Context, st *store.Store, current settings.Settings) (Payload, error) {
+	return buildSnapshot(ctx, st, &current)
+}
+
+// BuildSnapshot 在只读事务里读取备份所需的全部数据，保证各表来自同一快照。
+func BuildSnapshot(ctx context.Context, st *store.Store) (Payload, error) {
+	return buildSnapshot(ctx, st, nil)
+}
+
+func buildSnapshot(ctx context.Context, st *store.Store, override *settings.Settings) (Payload, error) {
 	if st == nil {
 		return Payload{}, errors.New("backup: 缺少存储")
 	}
+	var payload Payload
+	if err := st.WithBackupSnapshot(ctx, func(reader store.BackupReader) error {
+		current := settings.Settings{}
+		if override != nil {
+			current = *override
+		} else {
+			var err error
+			current, _, err = settings.LoadFrom(ctx, reader)
+			if err != nil {
+				return err
+			}
+		}
+		var err error
+		payload, err = buildPayload(ctx, reader, current)
+		return err
+	}); err != nil {
+		return Payload{}, err
+	}
+	return payload, nil
+}
+
+func buildPayload(ctx context.Context, st store.BackupReader, current settings.Settings) (Payload, error) {
 	payload := Payload{Version: Version, GeneratedAt: time.Now(), Excluded: DefaultExcluded()}
 	// 端点凭据剥离（attempt2 / rework1）：settings 里端点 URL 的 userinfo 密码与
 	// query 令牌是凭据形态的信息，进备份就等于泄漏（监督方哨兵复现过）。
@@ -213,21 +300,12 @@ func Validate(payload Payload) error {
 			return fmt.Errorf("备份中的推荐门槛不合法: %w", err)
 		}
 	}
-	if len(payload.Schedules) > 100 {
-		return fmt.Errorf("备份中的定时任务过多（%d 个，上限 100）", len(payload.Schedules))
+	if len(payload.Schedules) > maxSchedules {
+		return fmt.Errorf("备份中的定时任务过多（%d 个，上限 %d）", len(payload.Schedules), maxSchedules)
 	}
 	for index, item := range payload.Schedules {
-		if strings.TrimSpace(item.Name) == "" {
-			return fmt.Errorf("第 %d 个定时任务缺少名称", index+1)
-		}
-		if _, err := cron.Parse(item.Cron); err != nil {
-			return fmt.Errorf("第 %d 个定时任务的 Cron 不合法: %w", index+1, err)
-		}
-		if len(item.CheckItems) == 0 {
-			return fmt.Errorf("第 %d 个定时任务没有选择检查项", index+1)
-		}
-		if item.Scope != "" && item.Scope != store.ScopeAllNodes && item.Scope != store.ScopeAIAvailable {
-			return fmt.Errorf("第 %d 个定时任务的检查范围 %q 不认识", index+1, item.Scope)
+		if _, err := NormalizeSchedule(item); err != nil {
+			return fmt.Errorf("第 %d 个定时任务不合法: %w", index+1, err)
 		}
 	}
 	return nil
@@ -260,18 +338,18 @@ func Apply(ctx context.Context, st *store.Store, payload Payload, next NextFunc)
 	}
 	// 先把要新建的任务全部算好下次执行时间：算不出来就整体放弃。
 	planned := make([]store.Schedule, 0, len(payload.Schedules))
-	for _, item := range payload.Schedules {
-		scope := item.Scope
-		if strings.TrimSpace(scope) == "" {
-			scope = store.ScopeAllNodes
-		}
-		nextAt, err := next(item.Cron, time.Now())
+	for index, item := range payload.Schedules {
+		normalized, err := NormalizeSchedule(item)
 		if err != nil {
-			return Result{}, fmt.Errorf("backup: 任务 %q 的 Cron 无法计算下次执行时间: %w", item.Name, err)
+			return Result{}, fmt.Errorf("backup: 第 %d 个定时任务不合法: %w", index+1, err)
+		}
+		nextAt, err := next(normalized.Cron, time.Now())
+		if err != nil {
+			return Result{}, fmt.Errorf("backup: 任务 %q 的 Cron 无法计算下次执行时间: %w", normalized.Name, err)
 		}
 		planned = append(planned, store.Schedule{
-			Name: item.Name, Enabled: item.Enabled, Cron: item.Cron,
-			CheckItems: item.CheckItems, Scope: scope, NextRunAt: nextAt,
+			Name: normalized.Name, Enabled: normalized.Enabled, Cron: normalized.Cron,
+			CheckItems: normalized.CheckItems, Scope: normalized.Scope, NextRunAt: nextAt,
 		})
 	}
 	// 设置也先在事务外编好：编码失败（例如取值越界）不该写进去任何东西。

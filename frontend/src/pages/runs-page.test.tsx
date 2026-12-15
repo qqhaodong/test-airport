@@ -883,6 +883,59 @@ describe('报告快照新鲜度（a7：刚结束就点查看报告）', () => {
 
 // ── Task 14R：报告卡可达性（真实 1280×800 窗口里点开报告必须看得见）──
 
+describe('待检查节点分页（251 节点回归）', () => {
+  const MANY_NODES: ProxyNode[] = Array.from({ length: 251 }, (_, index) =>
+    makeNode({ id: `node-${index + 1}`, name: `节点-${String(index + 1).padStart(3, '0')}` }),
+  )
+
+  const checkboxes = () =>
+    within(screen.getByLabelText('选择待检查节点')).getAllByRole('checkbox')
+
+  it('每页 250、跨页勾选保留、全选覆盖末页、取消全选清空', async () => {
+    const { list } = routes({ nodes: MANY_NODES })
+    mockApi(list, m2Meta())
+    renderRoute('/runs')
+
+    await screen.findByLabelText('选择待检查节点')
+    expect(checkboxes()).toHaveLength(250)
+    const pagination = screen.getByTestId('node-list-pagination')
+    expect(pagination.textContent).toContain('共 251 个节点')
+    expect(pagination.textContent).toContain('第 1 / 2 页')
+
+    // 第一页勾选一个节点，翻到第二页再勾选
+    fireEvent.click(checkboxes()[0] as HTMLInputElement)
+    fireEvent.click(screen.getByRole('button', { name: '待检查节点下一页' }))
+    await waitFor(() =>
+      expect(screen.getByTestId('node-list-pagination').textContent).toContain('第 2 / 2 页'),
+    )
+    const pageTwo = checkboxes()
+    expect(pageTwo).toHaveLength(1)
+    fireEvent.click(pageTwo[0] as HTMLInputElement)
+
+    // 返回第一页：勾选保留，计数为 2
+    fireEvent.click(screen.getByRole('button', { name: '待检查节点上一页' }))
+    await waitFor(() =>
+      expect(screen.getByTestId('node-list-pagination').textContent).toContain('第 1 / 2 页'),
+    )
+    expect((checkboxes()[0] as HTMLInputElement).checked).toBe(true)
+    expect(screen.getByText(/已选 2 \/ 251/)).toBeTruthy()
+
+    // 全选覆盖所有页（含末页）：已选计数变成 251
+    fireEvent.click(screen.getByRole('button', { name: '全选' }))
+    expect(screen.getByText(/已选 251 \/ 251/)).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: '待检查节点下一页' }))
+    await waitFor(() =>
+      expect(screen.getByTestId('node-list-pagination').textContent).toContain('第 2 / 2 页'),
+    )
+    expect((checkboxes()[0] as HTMLInputElement).checked).toBe(true)
+
+    // 取消全选：全部节点计数清零
+    fireEvent.click(screen.getByRole('button', { name: '取消全选' }))
+    expect(screen.getByText(/已选 0 \/ 251/)).toBeTruthy()
+    expect((checkboxes()[0] as HTMLInputElement).checked).toBe(false)
+  })
+})
+
 describe('报告卡可达性（a7：点「查看报告」后要看得见报告）', () => {
   it('打开报告时把报告卡滚入视口，关闭后不再继续滚', async () => {
     const { list } = routes({ runs: [finishedJob()] })

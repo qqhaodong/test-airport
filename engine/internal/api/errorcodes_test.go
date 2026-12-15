@@ -202,6 +202,29 @@ func TestAutoCheckFailureIsVisibleWithAdvice(t *testing.T) {
 		t.Fatalf("开启关联体检应 200，实际 %d：%s", patched.Code, patched.Body.String())
 	}
 
+	// 空闲时刷新：写入节点，并在释放串行通道后发起联动检查（阻塞执行器占住队列）。
+	first := doRequestWithBody(server, http.MethodPost, "/api/v1/subscriptions/"+sub.Subscription.ID+"/refresh", `{}`)
+	if first.Code != http.StatusOK {
+		t.Fatalf("空闲时刷新应 200，实际 %d：%s", first.Code, first.Body.String())
+	}
+	var firstPayload struct {
+		Imported   int `json:"imported"`
+		Duplicated int `json:"duplicated"`
+		AutoCheck  *struct {
+			Started bool   `json:"started"`
+			RunID   string `json:"runId"`
+		} `json:"autoCheck"`
+	}
+	if err := json.Unmarshal(first.Body.Bytes(), &firstPayload); err != nil {
+		t.Fatalf("解析刷新响应失败: %v", err)
+	}
+	if firstPayload.Imported+firstPayload.Duplicated < 2 {
+		t.Fatalf("这次刷新应写入 2 个节点（新增或同指纹更新），实际 %+v", firstPayload)
+	}
+	if firstPayload.AutoCheck == nil || !firstPayload.AutoCheck.Started || firstPayload.AutoCheck.RunID == "" {
+		t.Fatalf("释放串行通道后联动检查应立即入队：%s", first.Body.String())
+	}
+
 	// 把队列灌满：单任务在跑 + 20 个排队，再往后就拒绝。
 	queueFull := false
 	for attempt := 0; attempt < 30; attempt++ {
@@ -215,37 +238,26 @@ func TestAutoCheckFailureIsVisibleWithAdvice(t *testing.T) {
 		t.Fatal("队列没有被灌满：无法验证队列满的可见性")
 	}
 
-	refreshed := doRequestWithBody(server, http.MethodPost, "/api/v1/subscriptions/"+sub.Subscription.ID+"/refresh", `{}`)
-	if refreshed.Code != http.StatusOK {
-		t.Fatalf("自动检查失败不应连累刷新，实际 %d：%s", refreshed.Code, refreshed.Body.String())
+	// P1-001：检查在跑/排队时刷新不得并发写节点，如实 409 CHECKS_BUSY。
+	busy := doRequestWithBody(server, http.MethodPost, "/api/v1/subscriptions/"+sub.Subscription.ID+"/refresh", `{}`)
+	if busy.Code != http.StatusConflict || !strings.Contains(busy.Body.String(), "CHECKS_BUSY") {
+		t.Fatalf("队列忙时刷新应 409 CHECKS_BUSY，实际 %d：%s", busy.Code, busy.Body.String())
 	}
-	var payload struct {
-		Imported   int `json:"imported"`
-		Duplicated int `json:"duplicated"`
-		AutoCheck  *struct {
-			Started bool   `json:"started"`
-			Code    string `json:"code"`
-			Message string `json:"message"`
-			Advice  string `json:"advice"`
-		} `json:"autoCheck"`
+
+	// 联动检查本身撞上队列满时，结果必须结构化可见（原因 + 动作建议）。
+	updated, err := st.GetSubscription(context.Background(), sub.Subscription.ID)
+	if err != nil {
+		t.Fatalf("读取订阅失败: %v", err)
 	}
-	if err := json.Unmarshal(refreshed.Body.Bytes(), &payload); err != nil {
-		t.Fatalf("解析刷新响应失败: %v", err)
+	result := server.maybeAutoCheck(context.Background(), updated)
+	if result.Started {
+		t.Fatalf("队列已满时不应声称自动检查已发起：%+v", result)
 	}
-	if payload.Imported+payload.Duplicated < 2 {
-		t.Fatalf("这次刷新应写入 2 个节点（新增或同指纹更新），实际 %+v", payload)
+	if result.Code != "queue_full" {
+		t.Fatalf("自动检查失败原因应为 queue_full，实际 %q", result.Code)
 	}
-	if payload.AutoCheck == nil {
-		t.Fatalf("刷新响应必须带 autoCheck 结果：%s", refreshed.Body.String())
-	}
-	if payload.AutoCheck.Started {
-		t.Fatalf("队列已满时不应声称自动检查已发起：%+v", payload.AutoCheck)
-	}
-	if payload.AutoCheck.Code != "queue_full" {
-		t.Fatalf("自动检查失败原因应为 queue_full，实际 %q", payload.AutoCheck.Code)
-	}
-	if payload.AutoCheck.Message == "" || payload.AutoCheck.Advice == "" {
-		t.Fatalf("自动检查失败必须带原因与动作建议：%+v", payload.AutoCheck)
+	if result.Message == "" || result.Advice == "" {
+		t.Fatalf("自动检查失败必须带原因与动作建议：%+v", result)
 	}
 }
 

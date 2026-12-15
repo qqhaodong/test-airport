@@ -167,6 +167,9 @@ func TestSubscriptionRefreshTriggersAutoCheckOnlyWhenEnabledAndSuccessful(t *tes
 	if job.Scope.Kind != check.ScopeSubscription || job.Scope.SubscriptionID != autoSub.ID {
 		t.Fatalf("关联体检范围应为该订阅，实际 %+v", job.Scope)
 	}
+	// 订阅刷新与检查现在共用同一串行通道。下一条手动刷新必须等关联体检
+	// 真正结束后再发起，避免把预期的 CHECKS_BUSY 当成刷新失败。
+	waitRunStatus(t, server, job.ID, check.StatusDone)
 
 	// 2) autoCheck=false：刷新成功也不起任务。
 	manual := doRequestWithBody(server, http.MethodPost, "/api/v1/subscriptions/"+manualSub.ID+"/refresh", `{}`)

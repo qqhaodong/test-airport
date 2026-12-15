@@ -4,6 +4,11 @@
  * 不适合被测试 import）。
  */
 
+import { execFileSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
+import { lstatSync, readFileSync, readdirSync, realpathSync } from 'node:fs'
+import path from 'node:path'
+
 /** 合法的 --arch 取值。 */
 export const ARCH_CHOICES = ['arm64', 'amd64', 'both']
 
@@ -346,6 +351,48 @@ export function setPlistString(plist, key, value) {
   return replaceValue(plist, requireTopLevelString(readTopLevelEntries(plist), key), value)
 }
 
+export function readPlistString(plist, key) {
+  const entry = requireTopLevelString(readTopLevelEntries(plist), key)
+  return decodeXmlText(plist.slice(entry.innerStart, entry.innerEnd))
+}
+
+function requireMacosVersion(value) {
+  if (typeof value !== 'string' || !/^\d+\.\d+(?:\.\d+)?$/.test(value)) {
+    throw new Error('缺少有效的 macOS 最低版本')
+  }
+  return value
+}
+
+export function macosVersionAtLeast(value, minimum) {
+  const actual = requireMacosVersion(value).split('.').map(Number)
+  const required = requireMacosVersion(minimum).split('.').map(Number)
+  for (let i = 0; i < 3; i += 1) {
+    const difference = (actual[i] ?? 0) - (required[i] ?? 0)
+    if (difference !== 0) return difference > 0
+  }
+  return true
+}
+
+/** 读取 vtool 针对单一架构输出的 macOS LC_BUILD_VERSION。 */
+export function readMacosDeploymentTarget(output) {
+  const matches = [...output.matchAll(/^[ \t]*platform[ \t]+MACOS[ \t]*\r?\n[ \t]*minos[ \t]+([\d.]+)[ \t]*\r?$/gm)]
+  if (matches.length !== 1) throw new Error('无法从 Mach-O 唯一确定 macOS 部署下限')
+  return requireMacosVersion(matches[0][1])
+}
+
+/** App 声明的系统下限至少与 Electron 主程序和 Framework 的要求一致。 */
+export function resolveElectronDeployment(plist, mainBuild, frameworkBuild) {
+  const minimumMacos = requireMacosVersion(readPlistString(plist, 'LSMinimumSystemVersion'))
+  const minimumByBinary = {
+    main: readMacosDeploymentTarget(mainBuild),
+    framework: readMacosDeploymentTarget(frameworkBuild),
+  }
+  if (Object.values(minimumByBinary).some((value) => !macosVersionAtLeast(minimumMacos, value))) {
+    throw new Error(`Electron Info.plist 的最低版本 ${minimumMacos} 低于 Mach-O 实际部署下限`)
+  }
+  return { minimumMacos, minimumByBinary }
+}
+
 /** 改写的应用字段（顶层 dict）。 */
 const APP_PLIST_FIELDS = [
   ['CFBundleName', 'name'],
@@ -412,9 +459,11 @@ export function rewriteElectronPlist(plist, { name, identifier, executable, vers
  * amd64：Info.plist 整个由模板生成，两个版本字段与 arm64 读同一个来源。
  *
  * @param {string} version
+ * @param {string} minimumMacos 从当前 Electron 读取的参考下限
  * @returns {string}
  */
-export function renderAmd64Plist(version) {
+export function renderAmd64Plist(version, minimumMacos) {
+  requireMacosVersion(minimumMacos)
   return `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
@@ -436,31 +485,130 @@ export function renderAmd64Plist(version) {
 	<key>CFBundleIconFile</key>
 	<string>icon.icns</string>
 	<key>LSMinimumSystemVersion</key>
-	<string>11.0</string>
+	<string>${minimumMacos}</string>
 </dict>
 </plist>
 `
 }
 
-/**
- * qa-manifest 的内容。`version` 与两架构 Info.plist 来自同一次 resolveAppVersion。
- *
- * @param {{ version: string, arch: string, runtime: unknown, keyFiles: { path: string, sha256: string }[], topLevelFiles: string[], builtAt: string }} input
- * @returns {object}
- */
-export function buildQaManifest({ version, arch, runtime, keyFiles, topLevelFiles, builtAt }) {
+function sha256(input) {
+  return createHash('sha256').update(input).digest('hex')
+}
+
+function qaFilePath(root, relative) {
+  if (relative.split('/').some((part) => part === '' || part === '.' || part === '..')) {
+    throw new Error(`无效的 QA 相对路径：${relative}`)
+  }
+  return path.join(root, relative)
+}
+
+/** 只在指定树内枚举实际产物，连同动态分块和点目录一起排序取证。 */
+export function listQaArtifactFiles(root, prefix) {
+  const canonicalRoot = realpathSync(root)
+  const directory = qaFilePath(canonicalRoot, prefix)
+  if (!lstatSync(directory).isDirectory() || realpathSync(directory) !== directory) {
+    throw new Error(`QA 资源目录必须是包内的实际目录：${prefix}`)
+  }
+  const files = []
+  function visit(relative) {
+    const absolute = path.join(canonicalRoot, relative)
+    for (const name of readdirSync(absolute).sort()) {
+      const entry = `${relative}/${name}`
+      const stat = lstatSync(path.join(canonicalRoot, entry))
+      if (stat.isDirectory()) visit(entry)
+      else if (stat.isFile()) files.push(entry)
+      else throw new Error(`QA 资源必须是普通文件或目录：${entry}`)
+    }
+  }
+  visit(prefix)
+  return files.sort()
+}
+
+/** 产物路径相对于传入的根目录，框架等内部符号链接必须仍指向根目录内。 */
+export function hashQaArtifactFiles(root, paths) {
+  const canonicalRoot = realpathSync(root)
+  return [...new Set(paths)].sort().map((relative) => {
+    const file = realpathSync(qaFilePath(canonicalRoot, relative))
+    if (!file.startsWith(`${canonicalRoot}${path.sep}`) || !lstatSync(file).isFile()) {
+      throw new Error(`QA 资源超出取证范围：${relative}`)
+    }
+    const bytes = readFileSync(file)
+    return { path: relative, bytes: bytes.length, sha256: sha256(bytes) }
+  })
+}
+
+// 只覆盖项目的构建/测试输入。Git 未忽略的新增源码会参与指纹，报告和本地数据不参与。
+const QA_SOURCE_PATHS = [
+  'package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml', 'tsconfig.base.json',
+  'tsconfig.scripts.json', 'eslint.config.mjs', 'vitest.config.ts',
+  'design/design-system.snapshot.json',
+  'desktop/assets/icon.svg', 'desktop/package.json', 'desktop/tsconfig.json', 'desktop/src',
+  'frontend/index.html', 'frontend/package.json', 'frontend/tsconfig.json',
+  'frontend/vite.config.ts', 'frontend/public', 'frontend/src', 'packages',
+  'engine/go.mod', 'engine/go.sum', 'engine/cmd', 'engine/internal',
+  'docs/evidence/m2/mihomo-v1.19.14-lock-verification.json', 'scripts', 'tests',
+]
+const GENERATED_QA_SOURCES = new Set(['frontend/public/icon.svg', 'packages/ui/src/styles/tokens.css'])
+const QA_SOURCE_EXTENSION = /\.(?:go|js|ts|mjs|cjs|jsx|tsx|json|css|scss|html|svg|png|jpe?g|webp|ico|woff2?|yaml|yml|mod|sum|py)$/i
+const QA_SOURCE_EXCLUDED = /(?:^|\/)(?:\.[^/]+|node_modules|dist|build|release|coverage|user[-_]?data|(?:smoke-)?user-data|credentials?|secrets?|private[-_]?keys?)(?:[./]|$)/i
+
+export function fingerprintQaSources(root, candidatePaths) {
+  const canonicalRoot = realpathSync(root)
+  const files = [...new Set(candidatePaths)].sort()
+    .filter((relative) => QA_SOURCE_PATHS.some((scope) => relative === scope || relative.startsWith(`${scope}/`)))
+    .filter((relative) => !QA_SOURCE_EXCLUDED.test(relative) && QA_SOURCE_EXTENSION.test(relative) && !GENERATED_QA_SOURCES.has(relative))
+    .map((relative) => {
+      const file = qaFilePath(canonicalRoot, relative)
+      const stat = lstatSync(file, { throwIfNoEntry: false })
+      if (!stat) return { path: relative, missing: true }
+      if (!stat.isFile() || realpathSync(file) !== file) {
+        throw new Error(`QA 源码路径必须是工作区内的实际文件：${relative}`)
+      }
+      return { path: relative, sha256: sha256(readFileSync(file)) }
+    })
+  return { format: 'qa-source-v1', sha256: sha256(JSON.stringify(files)), files }
+}
+
+export function captureQaSourceEvidence(root) {
+  const git = (...args) => execFileSync('git', args, { cwd: root, encoding: 'utf8' })
+  const [head, tree] = git('rev-parse', 'HEAD', 'HEAD^{tree}').trim().split('\n')
+  const candidates = git('ls-files', '-z', '--cached', '--others', '--exclude-standard', '--', ...QA_SOURCE_PATHS).split('\0')
+  return { head, tree, ...fingerprintQaSources(root, candidates) }
+}
+
+/** 读取现有 sidecar 本身的 Go 构建信息，只保留版本、目标和 VCS 字段。 */
+export function readSidecarBuildInfo(output) {
+  const lines = output.trimEnd().split(/\r?\n/)
+  const go = lines[0]?.match(/:\s+(go\S+)$/)?.[1]
+  if (!go) throw new Error('无法从 sidecar 读取 Go 构建版本')
+  const settings = Object.fromEntries(lines.flatMap((line) => {
+    const match = line.match(/^\s+build\s+(GOOS|GOARCH|CGO_ENABLED|vcs\.revision|vcs\.time|vcs\.modified)=(\S+)$/)
+    return match ? [[match[1], match[2]]] : []
+  }))
+  if (!settings.GOOS || !settings.GOARCH) throw new Error('sidecar 缺少可核对的构建目标')
+  return { go, settings }
+}
+
+/** qa-manifest 的路径基准和证据边界由 schemaVersion 明确。 */
+export function buildQaManifest({ version, arch, runtime, sidecar, toolchain, source, keyFiles, frontendFiles, runtimeFiles, topLevelFiles, builtAt }) {
   return {
+    schemaVersion: 2,
     task: 'Task 10 (macos-packaging-mapping) 本地 QA 安装产物',
     version,
     arch: `darwin-${arch === 'amd64' ? 'amd64' : 'arm64'}`,
     builtAt,
     signing: 'unsigned: 本地 QA 产物不做 codesign / notarize，不用于分发',
     runtime,
+    sidecar,
+    toolchain,
+    source,
     composition: {
       app: ['Contents/Resources/app/package.json', 'Contents/Resources/app/dist'],
       frontend: 'Contents/Resources/frontend (frontend/dist)',
     },
     keyFiles,
+    frontendFiles,
+    runtimeFiles,
     topLevelFiles,
   }
 }

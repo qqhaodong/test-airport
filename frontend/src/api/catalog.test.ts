@@ -6,6 +6,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import {
   CATALOG_NODES_ALL_KEY,
   CATALOG_NODES_KEY,
+  listAllNodes,
   useAllNodes,
   useImportSubscription,
   useNodes,
@@ -108,5 +109,81 @@ describe('catalog 节点缓存失效', () => {
     })
     // 全量口径仍与引擎一致（total=5，不是只拿到一页）。
     expect(allNodes.result.current.data?.total).toBe(IMPORTED_NODES.length)
+  })
+})
+
+describe('listAllNodes 分页取全', () => {
+  it('新引擎 snapshot:true 返回同一次事务的全部匹配节点时只请求一次', async () => {
+    const items = Array.from({ length: 500 }, (_, i) =>
+      makeNode({ id: `snap-${i}`, name: `快照-${i}` }),
+    )
+    const urls: string[] = []
+    mockApi(
+      [
+        {
+          method: 'GET',
+          path: '/api/v1/nodes',
+          respond: (request) => {
+            urls.push(request.url.href)
+            return json({ items, total: 9999, matched: 500, snapshot: true })
+          },
+        },
+      ],
+      m2Meta(),
+    )
+    const result = await listAllNodes({ query: 'proxy', protocol: 'ss' })
+    expect(result.items).toHaveLength(500)
+    expect(result.items[0]?.id).toBe('snap-0')
+    expect(result.total).toBe(9999)
+    expect(urls).toHaveLength(1)
+    expect(urls[0]).toContain('snapshot=1')
+    expect(urls[0]).toContain('query=proxy')
+    expect(urls[0]).toContain('protocol=ss')
+  })
+
+  it('超过 10000 节点也能全部取回：500/页直到短页，不设页数上限', async () => {
+    const TOTAL = 10001
+    const all = Array.from({ length: TOTAL }, (_, i) =>
+      makeNode({ id: `bulk-${i}`, name: `节点-${i}` }),
+    )
+    let call = 0
+    mockApi(
+      [
+        {
+          method: 'GET',
+          path: '/api/v1/nodes',
+          respond: () => {
+            const items = all.slice(call * 500, call * 500 + 500)
+            call += 1
+            // total 是全库计数，matched 只是当前页计数。
+            return json({ items, total: TOTAL, matched: items.length })
+          },
+        },
+      ],
+      m2Meta(),
+    )
+    const result = await listAllNodes({})
+    expect(result.items).toHaveLength(TOTAL)
+    expect(result.items[0]?.id).toBe('bulk-0')
+    expect(result.items[TOTAL - 1]?.id).toBe(`bulk-${TOTAL - 1}`)
+    expect(result.total).toBe(TOTAL)
+    expect(call).toBe(21)
+  })
+
+  it('服务端重复返回同一批节点时抛出可重试异常，而不是死循环', async () => {
+    const pageItems = Array.from({ length: 500 }, (_, i) =>
+      makeNode({ id: `dup-${i}`, name: `重复-${i}` }),
+    )
+    mockApi(
+      [
+        {
+          method: 'GET',
+          path: '/api/v1/nodes',
+          respond: () => json({ items: pageItems, total: 9999, matched: 500 }),
+        },
+      ],
+      m2Meta(),
+    )
+    await expect(listAllNodes({})).rejects.toThrow('节点列表返回了重复数据，请重试')
   })
 })

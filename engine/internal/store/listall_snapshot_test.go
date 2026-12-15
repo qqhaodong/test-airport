@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"sync/atomic"
 	"testing"
+	"time"
 )
 
 // 设置调度与备份专项 attempt2/rework1（监督方独立复现 P1）：
@@ -131,5 +132,94 @@ func TestListAllNodesSnapshotConsistentUnderMidPaginationWrites(t *testing.T) {
 	// 页间钩子必须真的触发过（至少翻过一次页），否则本测试没有覆盖到目标路径。
 	if !fired.Load() {
 		t.Fatal("分页钩子未触发：测试数据未跨页，回归失效")
+	}
+}
+
+func TestBackupSnapshotConsistentDuringRestore(t *testing.T) {
+	ctx := context.Background()
+	dbPath := filepath.Join(t.TempDir(), "ipcheck.db")
+	st, err := Open(ctx, dbPath)
+	if err != nil {
+		t.Fatalf("打开数据库失败: %v", err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+
+	writer, err := Open(ctx, dbPath)
+	if err != nil {
+		t.Fatalf("打开并发写连接失败: %v", err)
+	}
+	t.Cleanup(func() { _ = writer.Close() })
+
+	oldPlan := RestorePlan{
+		SettingsKey: "snapshot-test",
+		SettingsDoc: "old",
+		Schedules: []Schedule{{
+			Name:       "old",
+			Cron:       "0 9 * * *",
+			CheckItems: []string{ItemAI},
+			NextRunAt:  time.Now().Add(time.Hour),
+		}},
+	}
+	if _, err := writer.ApplyRestore(ctx, oldPlan); err != nil {
+		t.Fatalf("初始 ApplyRestore 失败: %v", err)
+	}
+
+	reader, err := Open(ctx, dbPath)
+	if err != nil {
+		t.Fatalf("打开备份快照连接失败: %v", err)
+	}
+	t.Cleanup(func() { _ = reader.Close() })
+
+	err = reader.WithBackupSnapshot(ctx, func(view BackupReader) error {
+		doc, err := view.GetSetting(ctx, "snapshot-test")
+		if err != nil {
+			return fmt.Errorf("快照内 GetSetting 失败: %w", err)
+		}
+		if doc != "old" {
+			return fmt.Errorf("快照应读到 old，实际 %q", doc)
+		}
+
+		newPlan := RestorePlan{
+			SettingsKey: "snapshot-test",
+			SettingsDoc: "new",
+			Schedules:   []Schedule{{Name: "new", Cron: "0 10 * * *", CheckItems: []string{ItemAI}}},
+		}
+		if _, err := writer.ApplyRestore(ctx, newPlan); err != nil {
+			return fmt.Errorf("快照期间 ApplyRestore 失败: %w", err)
+		}
+
+		doc2, err := view.GetSetting(ctx, "snapshot-test")
+		if err != nil {
+			return fmt.Errorf("快照内复读 GetSetting 失败: %w", err)
+		}
+		if doc2 != "old" {
+			return fmt.Errorf("并发恢复后快照仍应读到 old，实际 %q", doc2)
+		}
+		schedules, err := view.ListSchedules(ctx)
+		if err != nil {
+			return fmt.Errorf("快照内 ListSchedules 失败: %w", err)
+		}
+		if len(schedules) != 1 || schedules[0].Name != "old" {
+			return fmt.Errorf("并发恢复后快照应只见 old 计划，实际 %+v", schedules)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("WithBackupSnapshot 回调失败: %v", err)
+	}
+
+	doc, err := reader.GetSetting(ctx, "snapshot-test")
+	if err != nil {
+		t.Fatalf("恢复后 GetSetting 失败: %v", err)
+	}
+	if doc != "new" {
+		t.Fatalf("回调结束后应读到 new，实际 %q", doc)
+	}
+	schedules, err := reader.ListSchedules(ctx)
+	if err != nil {
+		t.Fatalf("恢复后 ListSchedules 失败: %v", err)
+	}
+	if len(schedules) != 1 || schedules[0].Name != "new" {
+		t.Fatalf("回调结束后应只见 new 计划，实际 %+v", schedules)
 	}
 }

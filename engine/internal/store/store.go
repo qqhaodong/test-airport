@@ -610,6 +610,10 @@ func scanSubscription(row rowScanner) (Subscription, error) {
 
 // ListSubscriptions 按创建时间倒序列出订阅。
 func (s *Store) ListSubscriptions(ctx context.Context) ([]Subscription, error) {
+	return BackupReader{db: s.db}.ListSubscriptions(ctx)
+}
+
+func (s BackupReader) ListSubscriptions(ctx context.Context) ([]Subscription, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT `+subscriptionColumns+` FROM subscriptions ORDER BY created_at DESC`)
 	if err != nil {
 		return nil, err
@@ -1018,6 +1022,37 @@ func (s *Store) MarkRefreshFailed(ctx context.Context, id, message string) error
 	return err
 }
 
+func (s *Store) RefreshSubscriptionNodes(ctx context.Context, subscriptionID string, records []NodeRecord) (ReplaceNodesResult, Subscription, error) {
+	if len(records) == 0 {
+		return ReplaceNodesResult{}, Subscription{}, errors.New("store: 刷新节点为空")
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return ReplaceNodesResult{}, Subscription{}, err
+	}
+	defer tx.Rollback()
+	result, err := replaceNodesTx(ctx, tx, subscriptionID, records)
+	if err != nil {
+		return ReplaceNodesResult{}, Subscription{}, err
+	}
+	now := nowText()
+	if _, err := tx.ExecContext(ctx, `UPDATE subscriptions
+		SET last_refreshed_at = ?, last_error = '', updated_at = ? WHERE id = ?`, now, now, subscriptionID); err != nil {
+		return ReplaceNodesResult{}, Subscription{}, fmt.Errorf("store: 记录刷新成功失败: %w", err)
+	}
+	updated, err := scanSubscription(tx.QueryRowContext(ctx, `SELECT `+subscriptionColumns+` FROM subscriptions WHERE id = ?`, subscriptionID))
+	if errors.Is(err, sql.ErrNoRows) {
+		return ReplaceNodesResult{}, Subscription{}, ErrNotFound
+	}
+	if err != nil {
+		return ReplaceNodesResult{}, Subscription{}, fmt.Errorf("store: 读回订阅失败: %w", err)
+	}
+	if err := tx.Commit(); err != nil {
+		return ReplaceNodesResult{}, Subscription{}, fmt.Errorf("store: 提交刷新事务失败: %w", err)
+	}
+	return result, updated, nil
+}
+
 // CountNodes 统计全部节点数。
 func (s *Store) CountNodes(ctx context.Context) (int, error) {
 	var count int
@@ -1093,6 +1128,27 @@ type queryer interface {
 	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
 }
 
+// BackupReader 是备份一致性快照里的只读读取器：db 是一个只读事务。
+type BackupReader struct {
+	db interface {
+		queryer
+		QueryRowContext(context.Context, string, ...any) *sql.Row
+	}
+}
+
+// WithBackupSnapshot 在单个只读事务里执行 read，保证跨表读取看到同一时点的数据。
+func (s *Store) WithBackupSnapshot(ctx context.Context, read func(BackupReader) error) error {
+	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if err := read(BackupReader{db: tx}); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
 // listNodesPage 按 filter 查询匹配节点，做全局稳定排序（解析后的时间 → 名称 →
 // rowid）后按 offset/limit 切片。runner 传 *sql.DB 是独立查询（UI 分页口径）；
 // 传 *sql.Tx 则运行在调用方的一致性快照里（ListAllNodes 的全量读取）。
@@ -1105,6 +1161,26 @@ func listNodesPage(ctx context.Context, runner queryer, filter NodeFilter) ([]No
 	if offset < 0 {
 		offset = 0
 	}
+	out, err := querySortedNodes(ctx, runner, filter, nil)
+	if err != nil {
+		return nil, err
+	}
+	if offset > 0 {
+		if offset >= len(out) {
+			out = out[:0]
+		} else {
+			out = out[offset:]
+		}
+	}
+	if len(out) > limit {
+		out = out[:limit]
+	}
+	return out, nil
+}
+
+// querySortedNodes 查询匹配节点并做全局稳定排序（解析后的时间 → 名称 →
+// rowid）。onBatch 在读到第 500 条时触发一次，供一致性快照测试注入并发写。
+func querySortedNodes(ctx context.Context, runner queryer, filter NodeFilter, onBatch func()) ([]Node, error) {
 	query := `SELECT n.id, n.subscription_id, n.name, n.protocol, n.host, n.port, n.transport, n.tls,
 		n.credential <> '', n.created_at, n.updated_at, n.rowid,
 		n.runtime_config_version, n.runtime_config_state, n.config_changed_at
@@ -1129,14 +1205,13 @@ func listNodesPage(ctx context.Context, runner queryer, filter NodeFilter) ([]No
 	// 因此**精确排序只能在 Go 侧做**（解析后的时间 → 名称 → rowid），而分页切片
 	// 必须发生在全局排序**之后**——任何「先 LIMIT(limit+offset) 再排序」的窗口
 	// 都会把边界行截掉且无法恢复（P2 返工点：同刻反插时 Offset=0 漏 a-node、
-	// Offset=1 重复 b-node）。节点数据在本地库中规模有限（每订阅导入上限 500），
-	// 全量读取匹配行后排序切片的开销可忽略。
+	// Offset=1 重复 b-node）。全量读取匹配行后排序切片的开销可忽略。
 	rows, err := runner.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	out := make([]Node, 0, limit)
+	out := make([]Node, 0, 500)
 	for rows.Next() {
 		var node Node
 		var tls, hasCred int
@@ -1156,6 +1231,9 @@ func listNodesPage(ctx context.Context, runner queryer, filter NodeFilter) ([]No
 		node.CreatedAt, node.UpdatedAt = parseTime(created), parseTime(updated)
 		applyConfigSummary(&node, configVersion, configState, configChanged)
 		out = append(out, node)
+		if len(out) == 500 && onBatch != nil {
+			onBatch()
+		}
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -1171,22 +1249,33 @@ func listNodesPage(ctx context.Context, runner queryer, filter NodeFilter) ([]No
 		}
 		return out[i].rowID < out[j].rowID
 	})
-	if offset > 0 {
-		if offset >= len(out) {
-			out = out[:0]
-		} else {
-			out = out[offset:]
-		}
-	}
-	if len(out) > limit {
-		out = out[:limit]
-	}
 	return out, nil
 }
 
 // ListNodes 按筛选条件列出节点（UI 分页口径：单次独立查询）。
 func (s *Store) ListNodes(ctx context.Context, filter NodeFilter) ([]Node, error) {
 	return listNodesPage(ctx, s.db, filter)
+}
+
+// ListNodesSnapshot 在同一事务内返回全部匹配节点与匹配总数。
+func (s *Store) ListNodesSnapshot(ctx context.Context, filter NodeFilter) ([]Node, int, error) {
+	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return nil, 0, err
+	}
+	defer tx.Rollback()
+	nodes, err := querySortedNodes(ctx, tx, filter, nil)
+	if err != nil {
+		return nil, 0, err
+	}
+	var total int
+	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM nodes`).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, 0, err
+	}
+	return nodes, total, nil
 }
 
 // GetNode 读取单个节点。
@@ -1230,69 +1319,19 @@ func boolToInt(value bool) int {
 var listAllNodesPageGap func()
 
 // ListAllNodes 返回**全部**节点（不分页钳制），供备份与调度等全量消费场景使用。
-//
-// 独立复现（设置调度与备份专项）：ListNodes 的 limit>500 会被钳到 200——备份与
-// 「全部节点」调度传 100000 实际只拿到 200 条，201 个节点的备份/定时任务缺第 201
-// 个。UI 分页口径保持不变；这里按最大页（500）循环翻页复用同一套稳定排序
-// （解析后的时间 → 名称 → rowid），页与页之间顺序一致。
-//
-// 一致性（attempt2 / rework1，监督方独立复现 P1）：翻页若各查各的，两页之间
-// 发生删除/插入时 offset 会整体错位——结果包含幽灵行、遗漏快照时刻已存在的
-// 节点（备份与全节点调度都受影响）。现在整个翻页跑在**单个读事务**里：
-// WAL 快照保证看到的是同一时刻的库，页间并发写不影响本次结果集。
+// 单条 SQLite SELECT 即为一致性快照，页间并发写不影响本次结果集。
 func (s *Store) ListAllNodes(ctx context.Context) ([]Node, error) {
-	const pageSize = 500
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return nil, fmt.Errorf("store: 开启全量读取事务失败: %w", err)
-	}
-	defer func() { _ = tx.Rollback() }()
-	out := make([]Node, 0, pageSize)
-	for offset := 0; ; offset += pageSize {
-		page, err := listNodesPage(ctx, tx, NodeFilter{Limit: pageSize, Offset: offset})
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, page...)
-		if len(page) < pageSize {
-			break
-		}
-		if listAllNodesPageGap != nil {
-			listAllNodesPageGap()
-		}
-	}
-	return out, tx.Commit()
+	return querySortedNodes(ctx, s.db, NodeFilter{}, listAllNodesPageGap)
+}
+
+func (s BackupReader) ListAllNodes(ctx context.Context) ([]Node, error) {
+	return querySortedNodes(ctx, s.db, NodeFilter{}, nil)
 }
 
 // ListAllNodesForSubscription 返回某个订阅下的**全部**节点（不分页钳制）。
-//
-// 独立复现（事件86 v2 审查）：订阅关联体检用 ListNodes(Limit:500) 读取节点，
-// 超过 500 个节点的订阅刷新后只检查前 500 个，却以整个订阅作为任务范围。
-// 这里与 ListAllNodes 一样在单个读事务里按 500 一页循环翻页，保证「整份订阅」
-// 全量且快照一致；UI 分页口径（ListNodes）保持不变。
+// 单条 SQLite SELECT 即为一致性快照。
 func (s *Store) ListAllNodesForSubscription(ctx context.Context, subscriptionID string) ([]Node, error) {
-	const pageSize = 500
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return nil, fmt.Errorf("store: 开启订阅全量读取事务失败: %w", err)
-	}
-	defer func() { _ = tx.Rollback() }()
-	out := make([]Node, 0, pageSize)
-	for offset := 0; ; offset += pageSize {
-		page, err := listNodesPage(ctx, tx, NodeFilter{
-			SubscriptionID: subscriptionID,
-			Limit:          pageSize,
-			Offset:         offset,
-		})
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, page...)
-		if len(page) < pageSize {
-			break
-		}
-	}
-	return out, tx.Commit()
+	return querySortedNodes(ctx, s.db, NodeFilter{SubscriptionID: subscriptionID}, nil)
 }
 
 // NodeSecret 读取节点凭据，**仅供内核配置生成内部使用**。

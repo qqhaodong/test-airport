@@ -220,6 +220,7 @@ func New(opts Options) (*Server, error) {
 			r.Post("/", s.handleCreateRun)
 			r.Get("/{id}", s.handleGetRun)
 			r.Post("/{id}/cancel", s.handleCancelRun)
+			r.Post("/{id}/retry", s.handleRetryRun)
 			r.Get("/{id}/events", s.handleRunEvents)
 		})
 

@@ -144,23 +144,28 @@ func TestDownloadRedirectToPrivateRejected(t *testing.T) {
 // 旧解析器在 EOF 后立即失败（不挂起），新解析器独立工作。
 func TestProxyBridgeEngineRestartEndsOldResolver(t *testing.T) {
 	oldRequests := newMemPipe()
-	oldResponses := &blockingThenClosePipe{}
+	oldResponses := &blockingThenClosePipe{release: make(chan struct{})}
 	oldResolver := NewPipeProxyResolver(oldResponses, oldRequests)
 	oldResolver.Start()
-
-	restartSignal := make(chan struct{})
-	oldResponses.onRead = func() { close(restartSignal) }
 
 	done := make(chan error, 1)
 	go func() {
 		_, err := oldResolver.ResolveProxy(context.Background(), mustBridgeURL(t, "https://sub.example/feed"))
 		done <- err
 	}()
-	<-restartSignal
+	frame, err := oldRequests.ReadFrame()
+	if err != nil {
+		t.Fatalf("旧解析器未发出请求帧: %v", err)
+	}
+	var request proxyResolveRequest
+	if json.Unmarshal(frame, &request) != nil || request.ID == "" {
+		t.Fatalf("旧解析器的请求帧无效: %q", frame)
+	}
+	close(oldResponses.release)
 	select {
 	case err := <-done:
-		if err == nil {
-			t.Fatal("引擎重启（EOF）后旧解析器在途请求应立即失败")
+		if err == nil || !strings.Contains(err.Error(), "已关闭") || strings.Contains(err.Error(), "超时") {
+			t.Fatalf("引擎重启（EOF）后旧解析器在途请求应因通道关闭立即失败，实际 %v", err)
 		}
 	case <-time.After(3 * time.Second):
 		t.Fatal("旧解析器未随 EOF 结束")
@@ -188,14 +193,12 @@ func TestProxyBridgeEngineRestartEndsOldResolver(t *testing.T) {
 	}
 }
 
-// blockingThenClosePipe 在第一次读取时回调并返回 EOF（模拟所属进程退出）。
+// blockingThenClosePipe 阻塞到 release 关闭后返回 EOF（模拟所属进程退出）。
 type blockingThenClosePipe struct {
-	onRead func()
+	release chan struct{}
 }
 
 func (p *blockingThenClosePipe) ReadFrame() ([]byte, error) {
-	if p.onRead != nil {
-		p.onRead()
-	}
+	<-p.release
 	return nil, errors.New("EOF")
 }

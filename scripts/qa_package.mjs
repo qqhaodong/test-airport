@@ -28,12 +28,11 @@
  * build/qa 下。打包测试/集成阶段用临时根目录运行，保证不触碰正式
  * build/qa 产物与汇总证据；不设置时行为与之前完全一致。
  *
- * 未签名限制：产物不做 codesign / notarize，首次启动可能被 Gatekeeper 拦截
- * （右键打开或 `xattr -cr` 绕过）；这只影响分发，不影响本机 QA。
+ * 产物仅用于本地 QA。对外分发的签名、公证及 Gatekeeper 验收见 docs/RELEASE-ACCEPTANCE.md。
  *
  * 用法：node scripts/qa_package.mjs [--arch arm64|amd64|both] [--skip-smoke]
  */
-import { spawn, spawnSync } from 'node:child_process'
+import { execFileSync, spawn, spawnSync } from 'node:child_process'
 import {
   chmodSync,
   cpSync,
@@ -46,16 +45,23 @@ import {
   statSync,
   writeFileSync,
 } from 'node:fs'
-import { createHash } from 'node:crypto'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import {
   assertNoticeText,
   buildQaManifest,
+  captureQaSourceEvidence,
+  hashQaArtifactFiles,
+  listQaArtifactFiles,
+  macosVersionAtLeast,
   machoArchMatches,
   parseArchArgs,
+  readMacosDeploymentTarget,
+  readPlistString,
+  readSidecarBuildInfo,
   renderAmd64Plist,
   resolveAppVersion,
+  resolveElectronDeployment,
   rewriteElectronPlist,
 } from './lib/qa_package_lib.mjs'
 
@@ -66,8 +72,10 @@ const QA_DIR = path.join(QA_ROOT, 'build', 'qa')
 const FRONTEND_DIST = path.join(ROOT, 'frontend', 'dist')
 const DESKTOP_DIST = path.join(ROOT, 'desktop', 'dist')
 const DESKTOP_PACKAGE_JSON = path.join(ROOT, 'desktop', 'package.json')
+const ELECTRON_PACKAGE_JSON = path.join(ROOT, 'desktop', 'node_modules', 'electron', 'package.json')
 const APP_ICON = path.join(ROOT, 'desktop', 'assets', 'icon.icns')
 const ELECTRON_APP = path.join(ROOT, 'desktop', 'node_modules', 'electron', 'dist', 'Electron.app')
+const FRAMEWORK_BINARY = 'Contents/Frameworks/Electron Framework.framework/Versions/Current/Electron Framework'
 
 const args = process.argv.slice(2)
 // Task 10 attempt2：--arch 空格/等号双形式显式解析，未知值/缺参直接报错
@@ -112,8 +120,9 @@ function check(name, pass, detail = '') {
 }
 function requireBuildArtifacts() {
   const missing = [
-    FRONTEND_DIST,
-    DESKTOP_DIST,
+    path.join(FRONTEND_DIST, 'index.html'),
+    path.join(DESKTOP_DIST, 'main', 'index.cjs'),
+    path.join(DESKTOP_DIST, 'preload', 'index.cjs'),
     DESKTOP_PACKAGE_JSON,
     APP_ICON,
     path.join(ROOT, 'desktop', 'assets', 'icon.png'),
@@ -161,14 +170,57 @@ function ensureEngine(arch) {
   return binary
 }
 
-/** Electron 运行时主二进制的架构校验（同样 fail-closed）。 */
-function ensureElectronArch(goArch) {
-  const bin = path.join(ELECTRON_APP, 'Contents', 'MacOS', 'Electron')
-  const actual = fileOutput(bin)
-  if (!machoArchMatches(actual, goArch)) {
-    throw new Error(
-      `Electron 运行时架构不匹配（fail-closed）：${bin} 的 file 判定为「${actual}」，期望 darwin/${goArch}`,
-    )
+function toolOutput(command, ...args) {
+  return execFileSync(command, args, { cwd: ROOT, encoding: 'utf8' }).trim()
+}
+
+function machoBuild(file, arch) {
+  return toolOutput('/usr/bin/xcrun', 'vtool', '-arch', arch, '-show-build', file)
+}
+
+/** 核对实际 Electron 版本、架构和部署下限，供两个 QA 包使用。 */
+function inspectElectron() {
+  const plist = readFileSync(path.join(ELECTRON_APP, 'Contents', 'Info.plist'), 'utf8')
+  const version = resolveAppVersion(readFileSync(ELECTRON_PACKAGE_JSON, 'utf8'), 'Electron package.json')
+  if (readPlistString(plist, 'CFBundleShortVersionString') !== version) {
+    throw new Error('Electron.app 与已安装 JavaScript 包的版本不一致')
+  }
+  const main = path.join(ELECTRON_APP, 'Contents', 'MacOS', 'Electron')
+  const mainFileType = fileOutput(main)
+  const arch = machoArchMatches(mainFileType, 'arm64') ? 'arm64' : 'x86_64'
+  const goArch = arch === 'arm64' ? 'arm64' : 'amd64'
+  if (!machoArchMatches(mainFileType, goArch)) throw new Error('无法识别 Electron 主程序的 Mach-O 架构')
+  const deployment = resolveElectronDeployment(
+    plist,
+    machoBuild(main, arch),
+    machoBuild(path.join(ELECTRON_APP, FRAMEWORK_BINARY), arch),
+  )
+  const helpers = readdirSync(path.join(ELECTRON_APP, 'Contents', 'Frameworks'))
+    .filter((name) => /^Electron Helper(?: \([^)]+\))?\.app$/.test(name))
+    .map((name) => `Contents/Frameworks/${name}/Contents/MacOS/${name.slice(0, -4)}`)
+    .sort()
+  for (const helper of helpers) {
+    const minimum = readMacosDeploymentTarget(machoBuild(path.join(ELECTRON_APP, helper), arch))
+    if (!macosVersionAtLeast(deployment.minimumMacos, minimum)) {
+      throw new Error(`Electron Info.plist 的最低版本低于 ${helper} 的要求`)
+    }
+  }
+  return { version, arch, ...deployment, helpers }
+}
+
+function captureToolchain() {
+  const go = toolOutput('go', 'version')
+  const versionOf = (relative) => JSON.parse(readFileSync(path.join(ROOT, relative, 'package.json'), 'utf8')).version
+  return {
+    platform: process.platform,
+    arch: process.arch,
+    macos: toolOutput('/usr/bin/sw_vers', '-productVersion'),
+    macosBuild: toolOutput('/usr/bin/sw_vers', '-buildVersion'),
+    node: process.version,
+    pnpm: toolOutput('pnpm', '--version'),
+    go,
+    vite: versionOf('node_modules/vite'),
+    esbuild: versionOf('desktop/node_modules/esbuild'),
   }
 }
 
@@ -177,26 +229,55 @@ function rewritePlist(plistPath, fields) {
   writeFileSync(plistPath, rewriteElectronPlist(readFileSync(plistPath, 'utf8'), fields))
 }
 
-/** 写一份组成清单：架构、关键文件 sha256（engine/app/frontend 都算）、来源与未签名/运行时限制。 */
-function writeManifest(bundlePath, arch, engineBinary, runtime, version) {
-  const sha = (file) => createHash('sha256').update(readFileSync(file)).digest('hex')
+/** 从 staging 内的实际文件生成摘要。打包时的源码指纹独立于预构建产物的来源。 */
+function writeManifest(bundlePath, arch, evidence) {
+  const { version, electron, toolchain, source } = evidence
   const resDir = path.join(bundlePath, 'Contents', 'Resources')
-  // 关键 app/frontend 文件摘要：可验证运行时资源没有被替换/截断。
-  const keyFiles = [
-    { rel: 'app/package.json', file: path.join(resDir, 'app', 'package.json') },
-    { rel: 'app/dist/main/index.cjs', file: path.join(resDir, 'app', 'dist', 'main', 'index.cjs') },
-    { rel: 'app/dist/preload/index.cjs', file: path.join(resDir, 'app', 'dist', 'preload', 'index.cjs') },
-    { rel: 'frontend/index.html', file: path.join(resDir, 'frontend', 'index.html') },
-    { rel: 'icon.icns', file: path.join(resDir, 'icon.icns') },
-    { rel: 'icon.png', file: path.join(resDir, 'icon.png') },
-    { rel: 'engine/ipcheck-engine', file: path.join(resDir, 'engine', 'ipcheck-engine') },
-  ].map(({ rel, file }) => ({ path: rel, sha256: sha(file) }))
+  const sidecarPath = 'Contents/Resources/engine/ipcheck-engine'
+  const sidecarBinary = path.join(bundlePath, sidecarPath)
+  const sidecar = readSidecarBuildInfo(toolOutput('go', 'version', '-m', sidecarBinary))
+  if (sidecar.settings.GOOS !== 'darwin' || sidecar.settings.GOARCH !== arch) {
+    throw new Error(`sidecar 的 Go 构建目标与 darwin/${arch} 不一致`)
+  }
+  const sidecarMinimum = readMacosDeploymentTarget(machoBuild(sidecarBinary, arch === 'arm64' ? 'arm64' : 'x86_64'))
+  if (!macosVersionAtLeast(electron.minimumMacos, sidecarMinimum)) {
+    throw new Error('sidecar 的 macOS 要求高于 QA 包声明的最低版本')
+  }
+  const embedded = arch === 'arm64'
+  const keyFiles = hashQaArtifactFiles(bundlePath, [
+    'Contents/Info.plist',
+    'Contents/Resources/app/package.json',
+    'Contents/Resources/app/dist/main/index.cjs',
+    'Contents/Resources/app/dist/preload/index.cjs',
+    'Contents/Resources/icon.icns',
+    'Contents/Resources/icon.png',
+    sidecarPath,
+    ...(!embedded ? ['Contents/Resources/RUNTIME-NOTICE.txt'] : []),
+  ])
+  const runtimeFiles = hashQaArtifactFiles(bundlePath, [
+    'Contents/MacOS/IPCheck',
+    ...(embedded ? [FRAMEWORK_BINARY, ...electron.helpers] : []),
+  ])
+  const frontendFiles = hashQaArtifactFiles(bundlePath, listQaArtifactFiles(bundlePath, 'Contents/Resources/frontend'))
   const manifest = buildQaManifest({
     version,
     arch,
-    runtime,
+    runtime: {
+      embedded,
+      version: electron.version,
+      evidenceArch: electron.arch,
+      minimumMacos: electron.minimumMacos,
+      minimumByBinary: electron.minimumByBinary,
+      deploymentBasis: embedded ? 'embedded-electron' : 'local-electron-reference',
+      note: embedded ? '随包 Electron 已核对部署下限' : '借用本地 Electron 的最低版本作参考，x64 运行时仍需实测',
+    },
+    sidecar: { ...sidecar, path: sidecarPath, minimumMacos: sidecarMinimum },
+    toolchain,
+    source: { capturePhase: 'packaging', ...source },
     keyFiles,
-    topLevelFiles: readdirSync(resDir).map((f) => path.relative(bundlePath, path.join(resDir, f))),
+    frontendFiles,
+    runtimeFiles,
+    topLevelFiles: readdirSync(resDir).sort().map((f) => path.relative(bundlePath, path.join(resDir, f))),
     builtAt: new Date().toISOString(),
   })
   writeFileSync(
@@ -205,7 +286,7 @@ function writeManifest(bundlePath, arch, engineBinary, runtime, version) {
   )
 }
 
-const LAUNCHER = `#!/bin/bash
+const launcherScript = (electronVersion) => `#!/bin/bash
 # IPCheck QA 启动器（仅 x64 bundle 使用；未签名）。
 # arm64 bundle 的 Contents/MacOS/IPCheck 是改名后的 Electron 主二进制本身
 # （isPackaged=true，自动加载 Contents/Resources/app），不经过本启动器。
@@ -221,6 +302,15 @@ BUNDLED="$CONTENTS/Frameworks/Electron.app/Contents/MacOS/Electron"
 export IPCHECK_QA_RESOURCES="$CONTENTS/Resources"
 APP_DIR="$IPCHECK_QA_RESOURCES/app"
 export IPCHECK_ENGINE_PATH="$IPCHECK_QA_RESOURCES/engine/ipcheck-engine"
+HAS_JS_FLAGS=0
+for arg in "$@"; do
+  case "$arg" in
+    --js-flags|--js-flags=*) HAS_JS_FLAGS=1; break ;;
+  esac
+done
+if [ "$HAS_JS_FLAGS" -eq 0 ] && [ "$(/usr/sbin/sysctl -n hw.optional.arm64 2>/dev/null || true)" = "1" ]; then
+  set -- "$@" --js-flags=--no-sparkplug
+fi
 if [ -x "$BUNDLED" ]; then
   exec "$BUNDLED" "$APP_DIR" "$@"
 fi
@@ -228,7 +318,7 @@ if [ -n "\${IPCHECK_QA_ELECTRON:-}" ] && [ -x "$IPCHECK_QA_ELECTRON" ]; then
   exec "$IPCHECK_QA_ELECTRON" "$APP_DIR" "$@"
 fi
 echo "[IPCheck QA] 未找到 Electron 运行时。" >&2
-echo "[IPCheck QA] x64 bundle 不内嵌运行时：请把 darwin-x64 Electron 45.2.2 放到" >&2
+echo "[IPCheck QA] x64 bundle 不内嵌运行时：请把 darwin-x64 Electron ${electronVersion} 放到" >&2
 echo "[IPCheck QA] Contents/Frameworks/Electron.app，或设置 IPCHECK_QA_ELECTRON（见 RUNTIME-NOTICE.txt）。" >&2
 exit 3
 `
@@ -251,9 +341,9 @@ function failAt(stage) {
  * 主进程随即按 packaged 资源定位（Resources/frontend、Resources/engine），
  * 与 smoke 的 IPCHECK_ENGINE_PATH 覆盖兼容。
  */
-function packageArm64(appVersion) {
+function packageArm64(evidence) {
   const finalPath = path.join(QA_DIR, 'IPCheck-qa-darwin-arm64.app')
-  ensureElectronArch('arm64')
+  if (evidence.electron.arch !== 'arm64') throw new Error('arm64 QA 包要求本地 arm64 Electron.app')
   const staging = path.join(QA_DIR, `.staging-arm64-${process.pid}`)
   rmSync(staging, { recursive: true, force: true })
   try {
@@ -265,7 +355,7 @@ function packageArm64(appVersion) {
       name: 'IPCheck',
       identifier: 'dev.ipcheck.qa',
       executable: 'IPCheck',
-      version: appVersion,
+      version: evidence.version,
     })
     const srcBin = path.join(staging, 'Contents', 'MacOS', 'Electron')
     const dstBin = path.join(staging, 'Contents', 'MacOS', 'IPCheck')
@@ -286,10 +376,7 @@ function packageArm64(appVersion) {
     const armEngine = path.join(res, 'engine', 'ipcheck-engine')
     cpSync(engine, armEngine, { force: true })
     chmodSync(armEngine, 0o755)
-    writeManifest(staging, 'arm64', armEngine, {
-      embedded: 'node_modules/electron darwin-arm64 运行时副本（electron 45.2.2，file(1) 架构已校验）',
-      note: '运行时来自仓库既有依赖缓存，未联网下载新运行时',
-    }, appVersion)
+    writeManifest(staging, 'arm64', evidence)
 
     // 原子替换：staging 完整构建成功后才动最终产物；rename 不能覆盖非空目录，
     // 先把旧产物移到备份名，rename 成功后删除备份；rename 失败则还回旧产物。
@@ -316,7 +403,8 @@ function packageArm64(appVersion) {
  * amd64：同构 bundle，不嵌运行时（离线限制），启动器回退 + RUNTIME-NOTICE。
  * 同样 staging 构建 + 原子替换 + 失败清理。
  */
-function packageAmd64(appVersion) {
+function packageAmd64(evidence) {
+  const { version: electronVersion, minimumMacos } = evidence.electron
   const finalPath = path.join(QA_DIR, 'IPCheck-qa-darwin-amd64.app')
   const staging = path.join(QA_DIR, `.staging-amd64-${process.pid}`)
   rmSync(staging, { recursive: true, force: true })
@@ -327,9 +415,9 @@ function packageAmd64(appVersion) {
     mkdirSync(path.join(contents, 'Resources', 'frontend'), { recursive: true })
     mkdirSync(path.join(contents, 'Resources', 'engine'), { recursive: true })
 
-    writeFileSync(path.join(contents, 'Info.plist'), renderAmd64Plist(appVersion))
+    writeFileSync(path.join(contents, 'Info.plist'), renderAmd64Plist(evidence.version, minimumMacos))
     const launcher = path.join(contents, 'MacOS', 'IPCheck')
-    writeFileSync(launcher, LAUNCHER)
+    writeFileSync(launcher, launcherScript(electronVersion))
     chmodSync(launcher, 0o755)
     failAt('resources')
 
@@ -351,22 +439,21 @@ function packageAmd64(appVersion) {
       path.join(contents, 'Resources', 'RUNTIME-NOTICE.txt'),
       `x64 QA bundle 运行时限制（如实记录，Task 10）
 ================================================
-1. 本 bundle 未内嵌 darwin-x64 Electron 运行时：仓库可离线获得的运行时只有
-   darwin-arm64（electron 45.2.2 缓存）；为打包引入网络下载超出本轮边界。
+1. 本 bundle 未内嵌 darwin-x64 Electron 运行时。Info.plist 采用本机
+   Electron ${electronVersion} 的 macOS ${minimumMacos} 部署下限作为参考，x64 仍需实机验证。
 2. 在 Intel Mac 或具备 x64 Electron 运行时的机器上启动：
-   - 把 darwin-x64 Electron 45.2.2 的 Electron.app 放到
+   - 把 darwin-x64 Electron ${electronVersion} 的 Electron.app 放到
      Contents/Frameworks/Electron.app，或
    - 设置 IPCHECK_QA_ELECTRON 指向其可执行文件后运行 Contents/MacOS/IPCheck。
-3. 引擎二进制 Contents/Resources/engine/ipcheck-engine 为真实 Mach-O x86_64
-   （本机 go 交叉编译，CGO_ENABLED=0），已用 file(1) 校验架构。
+   在 Apple Silicon（arm64）主机上经 Rosetta 运行 x64 QA 包时，启动器会自动为
+   Electron 传入 --js-flags=--no-sparkplug（调用者已自带 --js-flags 则不重复加）。
+3. 引擎二进制 Contents/Resources/engine/ipcheck-engine 为 Mach-O x86_64，
+   架构已用 file(1) 校验，Go 构建信息见 qa-manifest.json。
 4. 本 bundle 未签名、未公证：Gatekeeper 可能拦截首次启动；不用于分发，
    仅用于本机 QA。
 `,
     )
-    writeManifest(staging, 'amd64', x64Engine, {
-      embedded: 'none: 本机无 darwin-x64 运行时且不联网下载（见 RUNTIME-NOTICE.txt）',
-      note: '启动器回退顺序：bundle 内运行时 → IPCHECK_QA_ELECTRON → 退出码 3',
-    }, appVersion)
+    writeManifest(staging, 'amd64', evidence)
 
     const backup = `${finalPath}.old-${process.pid}`
     rmSync(backup, { recursive: true, force: true })
@@ -526,11 +613,14 @@ function smokeAmd64(bundle) {
 
 async function main() {
   requireBuildArtifacts()
-  // appVersion 已在生成图标之前解析并打印（见文件上方）。
+  const electron = inspectElectron()
+  const evidence = { version: appVersion, electron, toolchain: captureToolchain(), source: captureQaSourceEvidence(ROOT) }
+  console.log(`[qa] Electron ${electron.version}（${electron.arch}），macOS 部署下限 ${electron.minimumMacos}`)
+  console.log(`[qa] 打包时源码指纹（${evidence.source.format}）：${evidence.source.sha256}`)
   mkdirSync(QA_DIR, { recursive: true })
   const bundles = {}
   for (const arch of archs) {
-    bundles[arch] = arch === 'arm64' ? packageArm64(appVersion) : packageAmd64(appVersion)
+    bundles[arch] = arch === 'arm64' ? packageArm64(evidence) : packageAmd64(evidence)
     check(`${arch} 打包完成：${path.relative(ROOT, bundles[arch])}`, existsSync(bundles[arch]))
   }
   if (!skipSmoke) {

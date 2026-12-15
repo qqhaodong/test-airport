@@ -30,6 +30,7 @@ export function SubscriptionFailureNotice({
     <div
       className="app-import-failure"
       role="alert"
+      tabIndex={-1}
       data-testid={testId}
       data-failure-code={failure.code || 'unknown'}
       data-failure-severity={failure.severity}

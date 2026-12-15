@@ -157,6 +157,10 @@ func (s *Store) CreateSchedule(ctx context.Context, item Schedule) (Schedule, er
 // 文本，因此不在 SQL 里排序，读出并解析后按真实时间排。落库格式与 CAS 的
 // 比较方式都不变，既有数据库里的行不需要迁移。
 func (s *Store) ListSchedules(ctx context.Context) ([]Schedule, error) {
+	return BackupReader{db: s.db}.ListSchedules(ctx)
+}
+
+func (s BackupReader) ListSchedules(ctx context.Context) ([]Schedule, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT `+scheduleColumns+` FROM schedules`)
 	if err != nil {
 		return nil, fmt.Errorf("store: 读取定时任务失败: %w", err)

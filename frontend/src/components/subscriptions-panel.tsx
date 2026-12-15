@@ -22,7 +22,7 @@ import {
 } from '../api/catalog'
 import { errorMessage } from '../api/client'
 import { formatDateTime, formatNumber } from '../lib/format'
-import { describeSourceAccounting } from './import-accounting'
+import { describeAutoCheckFailure, describeSourceAccounting } from './import-accounting'
 import { ImportSubscriptionDialog } from './import-subscription-dialog'
 import { SubscriptionEditDialog } from './subscription-edit-dialog'
 import { describeCron } from './schedule-panel'
@@ -79,6 +79,11 @@ export function SubscriptionsPanel() {
     setNotice(null)
     refreshMutation.mutate(item.id, {
       onSuccess: (result) => {
+        const failure = describeAutoCheckFailure(result.autoCheck)
+        if (failure) {
+          setNotice(failure)
+          return
+        }
         setNotice(
           `已刷新「${result.subscription.name}」：${describeSourceAccounting(result)}` +
             (result.issues.length > 0 ? `，${result.issues.length} 行有解析问题` : '') +
@@ -288,12 +293,14 @@ export function SubscriptionsPanel() {
         open={importOpen}
         onClose={() => setImportOpen(false)}
         onImported={() => setNotice(null)}
+        scopeClassName="app-page--t15-text"
       />
       <SubscriptionEditDialog
         open={Boolean(editItem)}
         item={editItem}
         onClose={() => setEditItem(null)}
         onSaved={(text) => setNotice(text)}
+        scopeClassName="app-page--t15-text"
       />
     </Card>
   )

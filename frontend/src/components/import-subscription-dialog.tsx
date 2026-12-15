@@ -5,7 +5,6 @@ import {
   InlineNote,
   SegmentedControl,
   IconAlert,
-  IconClose,
 } from '@ipcheck/ui'
 import { MAX_SUBSCRIPTION_BYTES } from '@ipcheck/contracts'
 import type {
@@ -26,7 +25,10 @@ import {
 import { useImportSubscription, useUpdateSubscription } from '../api/catalog'
 import { SUBSCRIPTION_CRON_OPTIONS } from '../lib/node-result'
 import { describeSourceAccounting } from './import-accounting'
+import { validateRemoteUrl } from './validate-remote-url'
 import { SubscriptionFailureNotice } from './subscription-failure-notice'
+import { DialogShell } from './dialog-shell'
+import { useDialogFocus } from './use-dialog-focus'
 
 /**
  * 检测脱敏占位符：路径被整体替换为 /***，或任意参数值在 URL 解码后恰好为 ***。
@@ -142,23 +144,7 @@ const KIND_TIPS: Record<SubscriptionKind, string> = {
     '读取本地 .txt / .conf / .yaml / .yml 订阅文件（链接列表、base64 或 Clash / mihomo YAML），内容不会离开本机，只提交给本地引擎解析。',
 }
 
-/** 前端先挡一层明显错误，真正的校验仍以引擎返回为准。 */
-export function validateRemoteUrl(raw: string): string | null {
-  const trimmed = raw.trim()
-  if (!trimmed) return '订阅地址不能为空'
-  let parsed: URL
-  try {
-    parsed = new URL(trimmed)
-  } catch {
-    return '订阅地址不是合法 URL'
-  }
-  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
-    return '订阅地址只支持 http/https'
-  }
-  if (!parsed.hostname) return '订阅地址缺少主机'
-  if (parsed.username || parsed.password) return '订阅地址不能包含内嵌凭据'
-  return null
-}
+export { validateRemoteUrl }
 
 /**
  * 图22：粘贴内容既不含 proxies 段、也没有链接前缀、也不像 base64 时，提交前就地提示。
@@ -187,6 +173,7 @@ export interface ImportSubscriptionDialogProps {
   onImported?: (result: ImportSubscriptionResponse) => void
   /** 编辑模式（表11）：传入订阅后展示地址 / 启用 / 频率 / 自动检查等编辑字段。 */
   editing?: Subscription | null
+  scopeClassName?: string
 }
 
 export function ImportSubscriptionDialog({
@@ -194,19 +181,30 @@ export function ImportSubscriptionDialog({
   onClose,
   onImported,
   editing = null,
+  scopeClassName,
 }: ImportSubscriptionDialogProps) {
   // 关闭时直接卸载：状态随挂载重置，比在 effect 里逐项 setState 更可靠，
   // 也不会出现「打开第一帧还残留上一次结果」的闪烁。
   if (!open) return null
   if (editing) {
-    return <ImportEditContent key={editing.id} item={editing} onClose={onClose} />
+    return <ImportEditContent key={editing.id} item={editing} onClose={onClose} scopeClassName={scopeClassName} />
   }
-  return <ImportDialogContent onClose={onClose} onImported={onImported} />
+  return <ImportDialogContent onClose={onClose} onImported={onImported} scopeClassName={scopeClassName} />
 }
 
 /** 编辑模式（表11 仅编辑字段：订阅地址 / 启用订阅；名称 / 频率 / 自动检查共用）。 */
-function ImportEditContent({ item, onClose }: { item: Subscription; onClose: () => void }) {
+function ImportEditContent({
+  item,
+  onClose,
+  scopeClassName,
+}: {
+  item: Subscription
+  onClose: () => void
+  scopeClassName?: string
+}) {
   const update = useUpdateSubscription()
+  // 遮罩、关闭按钮、Esc 与取消 / 保存成功共用 dialog.close：保存进行中一律不关闭，关闭后回焦触发器。
+  const dialog = useDialogFocus(onClose, { busy: update.isPending })
   const [name, setName] = useState(item.name)
   // 问题 01 修复：地址替换采用明确的交互模式
   const [replaceUrl, setReplaceUrl] = useState(false) // 是否选择替换地址
@@ -257,43 +255,24 @@ function ImportEditContent({ item, onClose }: { item: Subscription; onClose: () 
     update.mutate(
       { id: item.id, patch },
       {
-        onSuccess: () => onClose(),
+        onSuccess: () => dialog.close(),
         onError: (mutationError) => setError(errorMessage(mutationError)),
       },
     )
   }
 
   return (
-    <div className="app-dialog" role="presentation">
-      <div className="app-dialog__backdrop" onClick={() => !update.isPending && onClose()} />
-      <div
-        className="app-dialog__panel"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="import-dialog-title"
-        data-testid="import-dialog"
-      >
-        <header className="app-dialog__head">
-          <div>
-            <h2 className="app-dialog__title" id="import-dialog-title">
-              编辑订阅
-            </h2>
-            <p className="app-dialog__subtitle">
-              保存后同步到 5.1.7（2）订阅更新调度；停用后保留节点但不再自动拉取。
-            </p>
-          </div>
-          <button
-            type="button"
-            className="app-icon-button"
-            onClick={onClose}
-            aria-label="关闭编辑对话框"
-            disabled={update.isPending}
-          >
-            <IconClose size={14} />
-          </button>
-        </header>
-        <div className="app-dialog__body">
-          <form className="app-form-grid" onSubmit={submit} data-testid="import-edit-form">
+    <DialogShell
+      title="编辑订阅"
+      subtitle="保存后同步到 5.1.7（2）订阅更新调度；停用后保留节点但不再自动拉取。"
+      closeLabel="关闭编辑对话框"
+      edit
+      testId="import-dialog"
+      scopeClassName={scopeClassName}
+      dialog={dialog}
+    >
+      <div className="app-dialog__body">
+        <form className="app-form-grid" onSubmit={submit} data-testid="import-edit-form">
             <label className="app-field app-field--span">
               <span className="app-field__label">订阅名称</span>
               <input
@@ -408,7 +387,7 @@ function ImportEditContent({ item, onClose }: { item: Subscription; onClose: () 
               </div>
             )}
             <div className="app-row app-field--span">
-              <Button type="button" onClick={onClose} disabled={update.isPending}>
+              <Button type="button" onClick={dialog.close} disabled={update.isPending}>
                 取消
               </Button>
               <Button type="submit" variant="primary" loading={update.isPending}>
@@ -416,21 +395,21 @@ function ImportEditContent({ item, onClose }: { item: Subscription; onClose: () 
               </Button>
             </div>
           </form>
-        </div>
       </div>
-    </div>
+    </DialogShell>
   )
 }
 
 function ImportDialogContent({
   onClose,
   onImported,
+  scopeClassName,
 }: Omit<ImportSubscriptionDialogProps, 'open' | 'editing'>) {
   const [kind, setKind] = useState<SubscriptionKind>('url')
   const [url, setUrl] = useState('')
-  const [content, setContent] = useState('')
+  const [pasteDraft, setPasteDraft] = useState('')
+  const [fileSource, setFileSource] = useState<{ name: string; content: string } | null>(null)
   const [name, setName] = useState('')
-  const [fileName, setFileName] = useState('')
   const [cron, setCron] = useState('0 2 * * *')
   const [autoCheck, setAutoCheck] = useState(true)
   // 阶段 A：网络模式与请求配置（url 导入用；默认 system + clash）。
@@ -438,6 +417,7 @@ function ImportDialogContent({
   const [requestProfile, setRequestProfile] = useState<SubscriptionRequestProfile>('clash')
   const [customUA, setCustomUA] = useState('')
   const [localError, setLocalError] = useState<string | null>(null)
+  const [noticeSeq, setNoticeSeq] = useState(0)
   const [failure, setFailure] = useState<SubscriptionFailure | null>(null)
   const [result, setResult] = useState<ImportSubscriptionResponse | null>(null)
   const [scheduleNote, setScheduleNote] = useState<string | null>(null)
@@ -446,48 +426,80 @@ function ImportDialogContent({
   const updateMutation = useUpdateSubscription()
   const urlInputRef = useRef<HTMLInputElement>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
-
-  useEffect(() => {
-    urlInputRef.current?.focus()
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        event.stopPropagation()
-        if (!importMutation.isPending) onClose()
-      }
-    }
-    window.addEventListener('keydown', onKeyDown)
-    return () => window.removeEventListener('keydown', onKeyDown)
-  }, [importMutation.isPending, onClose])
+  const bodyRef = useRef<HTMLDivElement>(null)
+  const resultTitleRef = useRef<HTMLParagraphElement>(null)
+  // 每次选文件与切换导入方式都递增：更早的异步读取结果一律丢弃。
+  const readSeq = useRef(0)
 
   const pending = importMutation.isPending
   const busy = pending || updateMutation.isPending
+  // 遮罩、关闭按钮、Esc 与取消 / 完成共用 dialog.close：导入与后置调度写入期间一律不关闭，关闭后回焦触发器。
+  const dialog = useDialogFocus(onClose, { busy, initialFocus: urlInputRef })
+
+  // 粘贴草稿与已读取的文件快照互不相通：当前方式只能提交自己的内容。
+  const content = kind === 'paste' ? pasteDraft : (fileSource?.content ?? '')
+  const fileName = fileSource?.name ?? ''
+
+  // 同一条提示再次出现时序号也会变化，滚动随之重新触发。
+  function reportLocalError(message: string) {
+    setLocalError(message)
+    setNoticeSeq((seq) => seq + 1)
+  }
 
   async function onPickFile(event: ChangeEvent<HTMLInputElement>) {
     const file = event.target.files?.[0]
+    // 清掉已选值：重选同一个文件（同名重试）仍会触发下一次 change。
+    event.target.value = ''
     if (!file) return
+    const read = ++readSeq.current
+    // 新读取开始即作废旧快照：失败、超限或空内容时没有可提交的文件内容。
+    setFileSource(null)
+    setLocalError(null)
+    setFailure(null)
     if (file.size > MAX_SUBSCRIPTION_BYTES) {
-      setLocalError(`文件超过 4 MiB 上限（当前 ${(file.size / 1024 / 1024).toFixed(1)} MiB）`)
-      setContent('')
-      setFileName('')
+      reportLocalError(`文件超过 4 MiB 上限（当前 ${(file.size / 1024 / 1024).toFixed(1)} MiB）`)
       return
     }
     try {
       const text = await file.text()
-      setContent(text)
-      setFileName(file.name)
+      if (read !== readSeq.current) return
+      if (!text.trim()) {
+        reportLocalError('文件内容为空，请选择其他订阅文件')
+        return
+      }
+      setFileSource({ name: file.name, content: text })
       // 表11：本地 YAML 导入时订阅名称自动带文件名（用户已填则不覆盖）。
       setName((prev) => (prev.trim() ? prev : file.name.replace(/\.[^.]+$/, '')))
-      setLocalError(null)
     } catch {
-      setLocalError('读取文件失败，请确认文件是可读的纯文本')
+      if (read !== readSeq.current) return
+      reportLocalError('读取文件失败，请确认文件是可读的纯文本')
     }
   }
 
   function switchKind(next: SubscriptionKind) {
+    if (busy) return
+    readSeq.current++
     setKind(next)
     setLocalError(null)
     setFailure(null)
   }
+
+  // 校验与导入失败的提示出现在滚动区底部：出现时滚入可视区；jsdom 没有实现 scrollIntoView。
+  useEffect(() => {
+    if (!localError && !failure) return
+    const node = bodyRef.current?.querySelector<HTMLElement>('[role="alert"]')
+    if (!node || node.closest('[inert]')) return
+    if (typeof node.scrollIntoView === 'function') node.scrollIntoView({ block: 'start' })
+    if (!failure) return
+    const active = document.activeElement
+    if (!active || active === document.body || active.matches(':disabled') || !active.isConnected) node.focus({ preventScroll: true })
+  }, [localError, noticeSeq, failure])
+
+  // 导入成功后结果视图替换表单：焦点随切换落到标题，不停在已卸载的控件上。
+  useEffect(() => {
+    if (!result || resultTitleRef.current?.closest('[inert]')) return
+    resultTitleRef.current?.focus({ preventScroll: true })
+  }, [result])
 
   /** 失败卡片上的出路：重试重新提交；其余三项切到对应的导入方式。 */
   function handleFailureAction(action: SubscriptionFailureActionKind) {
@@ -503,22 +515,22 @@ function ImportDialogContent({
     setFailure(null)
     // 表11：订阅名称必填，为空提交提示「请填写订阅名称」。
     if (!name.trim()) {
-      setLocalError('请填写订阅名称')
+      reportLocalError('请填写订阅名称')
       return
     }
     if (kind === 'url') {
       const invalid = validateRemoteUrl(url)
       if (invalid) {
-        setLocalError(invalid)
+        reportLocalError(invalid)
         return
       }
     }
     if (kind !== 'url' && content.trim() === '') {
-      setLocalError(kind === 'file' ? '请先选择一个订阅文件' : '请先粘贴订阅内容')
+      reportLocalError(kind === 'file' ? '请先选择一个订阅文件' : '请先粘贴订阅内容')
       return
     }
     if (kind === 'paste' && pasteMissingProxies(content)) {
-      setLocalError('粘贴内容里没有节点链接、YAML 或 base64 订阅')
+      reportLocalError('粘贴内容里没有节点链接、YAML 或 base64 订阅')
       return
     }
     const body: ImportSubscriptionRequest = {
@@ -565,38 +577,18 @@ function ImportDialogContent({
   const sourceEntries = result ? Object.entries(result.sourceKinds ?? {}) : []
 
   return (
-    <div className="app-dialog" role="presentation">
-      <div className="app-dialog__backdrop" onClick={() => !busy && onClose()} />
-      <div
-        className="app-dialog__panel"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="import-dialog-title"
-        data-testid="import-dialog"
-      >
-        <header className="app-dialog__head">
-          <div>
-            <h2 className="app-dialog__title" id="import-dialog-title">
-              导入订阅
-            </h2>
-            <p className="app-dialog__subtitle">
-              解析成功后会按协议与指纹去重后写入本机 SQLite；不向任何第三方上传内容。
-            </p>
-          </div>
-          <button
-            type="button"
-            className="app-icon-button"
-            onClick={onClose}
-            aria-label="关闭导入对话框"
-            disabled={busy}
-          >
-            <IconClose size={14} />
-          </button>
-        </header>
+    <DialogShell
+      title="导入订阅"
+      subtitle="解析成功后会按协议与指纹去重后写入本机 SQLite；不向任何第三方上传内容。"
+      closeLabel="关闭导入对话框"
+      testId="import-dialog"
+      scopeClassName={scopeClassName}
+      dialog={dialog}
+    >
 
         {result ? (
           <div className="app-dialog__body" data-testid="import-result">
-            <p className="app-dialog__result-title">
+            <p ref={resultTitleRef} tabIndex={-1} className="app-dialog__result-title">
               已导入「{result.subscription.name}」：{describeSourceAccounting(result)}
             </p>
             {scheduleNote && <InlineNote tone="neutral">{scheduleNote}</InlineNote>}
@@ -649,10 +641,10 @@ function ImportDialogContent({
             )}
           </div>
         ) : (
-          <div className="app-dialog__body">
+          <div className="app-dialog__body" ref={bodyRef}>
             <SegmentedControl
               ariaLabel="导入方式"
-              options={KIND_OPTIONS.map((option) => ({ value: option.value, label: option.label }))}
+              options={KIND_OPTIONS.map((option) => ({ ...option, disabled: busy }))}
               value={kind}
               onChange={(value) => switchKind(value as SubscriptionKind)}
             />
@@ -696,9 +688,9 @@ function ImportDialogContent({
                   className="app-textarea"
                   rows={8}
                   placeholder={'proxies:\n  - name: "香港-01"\n    type: ss\n    server: example.com\n    port: 8388\n    ...'}
-                  value={content}
+                  value={pasteDraft}
                   disabled={pending}
-                  onChange={(event) => setContent(event.target.value)}
+                  onChange={(event) => setPasteDraft(event.target.value)}
                   aria-label="订阅内容"
                 />
               </label>
@@ -718,7 +710,11 @@ function ImportDialogContent({
                   type="file"
                   accept=".txt,.conf,.yaml,.yml,text/plain"
                   className="sr-only"
+                  // 与首检引导的文件输入同一口径：负 tabIndex 让它退出原生 Tab 序列（Tab / Shift+Tab 都不停在
+                  // 这个看不见的控件上），只由上面的「选择文件」按钮以脚本打开选择器。
+                  tabIndex={-1}
                   aria-label="选择订阅文件"
+                  disabled={pending}
                   onChange={onPickFile}
                 />
               </div>
@@ -790,22 +786,26 @@ function ImportDialogContent({
 
         <footer className="app-dialog__foot">
           {result ? (
-            <Button variant="primary" onClick={onClose}>
+            <Button variant="primary" onClick={dialog.close} disabled={busy}>
               完成
             </Button>
           ) : (
             <>
-              <Button onClick={onClose} disabled={pending}>
+              <Button onClick={dialog.close} disabled={pending}>
                 取消
               </Button>
-              <Button variant="primary" onClick={submit} loading={pending}>
+              <Button
+                variant="primary"
+                onClick={submit}
+                loading={pending}
+                disabled={kind === 'file' && !fileSource}
+              >
                 开始导入
               </Button>
             </>
           )}
         </footer>
-      </div>
-    </div>
+    </DialogShell>
   )
 }
 

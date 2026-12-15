@@ -20,7 +20,6 @@ const storageKey = "settings.app"
 // 恢复流程复用；键名本身不是秘密，但仍只有 settings 包决定它。
 const DocumentKey = storageKey
 
-
 // documentVersion 是设置文档的版本；不认识就拒绝，不猜。
 const documentVersion = 1
 
@@ -35,6 +34,13 @@ func Load(ctx context.Context, st *store.Store) (Settings, time.Time, error) {
 	if st == nil {
 		return Default(), time.Time{}, errors.New("settings: 缺少存储")
 	}
+	return LoadFrom(ctx, st)
+}
+
+// LoadFrom 从任意可读设置的存储里读出已保存的设置。
+func LoadFrom(ctx context.Context, st interface {
+	GetSetting(context.Context, string) (string, error)
+}) (Settings, time.Time, error) {
 	raw, err := st.GetSetting(ctx, storageKey)
 	if errors.Is(err, store.ErrSettingNotFound) {
 		return Default(), time.Time{}, nil

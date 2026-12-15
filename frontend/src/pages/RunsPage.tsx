@@ -73,6 +73,9 @@ const SPEED_VOLUME_OPTIONS = [10, 25, 50]
  */
 const HISTORY_PAGE_SIZE = 10
 
+/** 待检查节点列表每页条数：10k 节点一次全渲染会拖慢翻页。 */
+const NODE_PAGE_SIZE = 250
+
 /** 判定 → 徽标。`unknown` 必须显示成「无法判定」，不能借用「正常」的绿色。 */
 const STATUS_BADGE: Record<CheckStatus, { badge: BadgeStatus; label: string }> = {
   ok: { badge: 'ok', label: '正常' },
@@ -234,6 +237,15 @@ export function RunsPage() {
   const historyRuns = useMemo(
     () => runs.slice((safeHistoryPage - 1) * HISTORY_PAGE_SIZE, safeHistoryPage * HISTORY_PAGE_SIZE),
     [runs, safeHistoryPage],
+  )
+  // 待检查节点分页：节点全量仍来自目录，勾选跨页保留，只 slice 渲染。
+  const [nodePage, setNodePage] = useState(1)
+  const nodeTotalPages = Math.max(1, Math.ceil(nodes.length / NODE_PAGE_SIZE))
+  const safeNodePage = Math.min(Math.max(1, nodePage), nodeTotalPages)
+  const selectedNodeIdSet = useMemo(() => new Set(selectedNodeIds), [selectedNodeIds])
+  const pageNodes = useMemo(
+    () => nodes.slice((safeNodePage - 1) * NODE_PAGE_SIZE, safeNodePage * NODE_PAGE_SIZE),
+    [nodes, safeNodePage],
   )
   const subscriptions = useMemo(() => subscriptionsQuery.data?.items ?? [], [subscriptionsQuery.data])
   // 表14 流量告警的分母：范围决定检查节点数（手动=勾选数；订阅=该订阅节点数；
@@ -821,13 +833,18 @@ export function RunsPage() {
             description="先在「节点管理」导入订阅，检查只针对你自己的节点。"
           />
         ) : (
-          <ul className="app-check-list" aria-label="选择待检查节点">
-            {nodes.map((node) => (
+          <>
+          <ul
+            className="app-check-list"
+            aria-label="选择待检查节点"
+            key={safeNodePage}
+          >
+            {pageNodes.map((node) => (
               <li key={node.id}>
-                <label className={cx('app-check-item', selectedNodeIds.includes(node.id) && 'is-selected')}>
+                <label className={cx('app-check-item', selectedNodeIdSet.has(node.id) && 'is-selected')}>
                   <input
                     type="checkbox"
-                    checked={selectedNodeIds.includes(node.id)}
+                    checked={selectedNodeIdSet.has(node.id)}
                     // 运行中仍可勾选：下一次检查要跑哪些节点，用户现在就要能定
                     // （PRD 5.1.1（1）②：只在能力未就绪、提交中、非手动范围时禁用）。
                     disabled={!checksReady || starting || scopeKind !== 'manual'}
@@ -842,6 +859,35 @@ export function RunsPage() {
               </li>
             ))}
           </ul>
+          {nodeTotalPages > 1 && (
+            <div className="app-detail-pagination" data-testid="node-list-pagination">
+              <span className="app-muted">
+                共 {formatNumber(nodes.length)} 个节点 · 第 {formatNumber(safeNodePage)} /{' '}
+                {formatNumber(nodeTotalPages)} 页
+              </span>
+              <div className="app-row">
+                <button
+                  type="button"
+                  className="app-icon-button"
+                  aria-label="待检查节点上一页"
+                  disabled={safeNodePage <= 1}
+                  onClick={() => setNodePage(safeNodePage - 1)}
+                >
+                  ‹
+                </button>
+                <button
+                  type="button"
+                  className="app-icon-button"
+                  aria-label="待检查节点下一页"
+                  disabled={safeNodePage >= nodeTotalPages}
+                  onClick={() => setNodePage(safeNodePage + 1)}
+                >
+                  ›
+                </button>
+              </div>
+            </div>
+          )}
+          </>
         )}
       </Card>
 

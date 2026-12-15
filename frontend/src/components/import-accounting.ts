@@ -1,4 +1,9 @@
-import type { ImportSourceAccounting } from '@ipcheck/contracts'
+import type { AutoCheckOutcome, ImportSourceAccounting } from '@ipcheck/contracts'
+
+export function describeAutoCheckFailure(auto?: AutoCheckOutcome): string | null {
+  if (!auto || auto.started || auto.code === 'auto_check_disabled') return null
+  return `联动检查未发起：${auto.message ?? '原因未说明'}` + (auto.advice ? `（下一步：${auto.advice}）` : '')
+}
 
 /**
  * 导入/刷新结果的源条目账目一句话描述（设计 §6）。

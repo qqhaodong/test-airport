@@ -247,6 +247,26 @@ func (e *progressExecutor) Run(ctx context.Context, node check.NodeRef, _ check.
 // running 任务的逐节点结果必须通过 UpdateCheckRunProgress 落库：进程在第二个节点
 // 卡住时，库里应已能读到 completed=1 与第一条节点结果，而不是只剩 running 空壳。
 func TestRunningProgressPersistsPerNode(t *testing.T) {
+	nodes := []check.NodeRef{
+		{ID: "n0", Name: "节点0", Protocol: "ss"},
+		{ID: "n1", Name: "节点1", Protocol: "ss"},
+		{ID: "n2", Name: "节点2", Protocol: "ss"},
+	}
+	t.Run("固定节点", func(t *testing.T) {
+		testRunningProgressPersistsPerNode(t, check.Spec{Nodes: nodes}, nodes)
+	})
+	t.Run("刷新后节点数变化", func(t *testing.T) {
+		testRunningProgressPersistsPerNode(t, check.Spec{
+			Nodes: nodes[:1],
+			ResolveAtStart: func(context.Context, check.Spec) ([]check.NodeRef, error) {
+				return nodes, nil
+			},
+		}, nodes)
+	})
+}
+
+func testRunningProgressPersistsPerNode(t *testing.T, spec check.Spec, nodes []check.NodeRef) {
+	t.Helper()
 	ctx := context.Background()
 	dbPath := filepath.Join(t.TempDir(), "ipcheck.db")
 	st, err := store.Open(ctx, dbPath)
@@ -259,15 +279,31 @@ func TestRunningProgressPersistsPerNode(t *testing.T) {
 	runner := check.NewRunner(executor)
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 	attachRunPersistence(runner, st, logger)
+	t.Cleanup(func() {
+		shutdownCtx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		defer cancel()
+		if err := runner.Shutdown(shutdownCtx); err != nil {
+			t.Errorf("关闭队列失败: %v", err)
+		}
+	})
 
-	nodes := []check.NodeRef{
-		{ID: "n0", Name: "节点0", Protocol: "ss"},
-		{ID: "n1", Name: "节点1", Protocol: "ss"},
-		{ID: "n2", Name: "节点2", Protocol: "ss"},
+	var release func()
+	if spec.ResolveAtStart != nil {
+		_, release, err = runner.AcquireExclusive(ctx, "subscription-refresh")
+		if err != nil {
+			t.Fatalf("占用串行通道失败: %v", err)
+		}
+		t.Cleanup(release)
 	}
-	job, err := runner.Start(nodes, check.Options{})
+	job, err := runner.StartSpec(spec)
 	if err != nil {
 		t.Fatalf("任务应成功受理: %v", err)
+	}
+	if release != nil {
+		if job.Status != check.StatusQueued || job.Total != len(spec.Nodes) {
+			t.Fatalf("应先按受理清单排队，实际 status=%s total=%d", job.Status, job.Total)
+		}
+		release()
 	}
 
 	select {
@@ -285,8 +321,9 @@ func TestRunningProgressPersistsPerNode(t *testing.T) {
 		t.Fatalf("中途记录状态应为 running，实际 %s", midRecord.Status)
 	}
 	mid := readPersistedJob(t, st, job.ID)
-	if mid.Status != check.StatusRunning || mid.Completed != 1 || len(mid.Results) != 1 || mid.Results[0].NodeID != "n0" {
-		t.Fatalf("中途应已持久化 completed=1/结果 n0，实际 %+v", mid)
+	if mid.Status != check.StatusRunning || mid.Total != len(nodes) ||
+		mid.Completed != 1 || len(mid.Results) != 1 || mid.Results[0].NodeID != nodes[0].ID {
+		t.Fatalf("中途应已持久化实际节点数 %d 和第一条结果，实际 %+v", len(nodes), mid)
 	}
 
 	// 放行后验证最终快照完整落库。强杀和重启对账由独立进程测试覆盖。
@@ -294,10 +331,5 @@ func TestRunningProgressPersistsPerNode(t *testing.T) {
 	done := waitPersisted(t, st, job.ID, func(job check.Job) bool { return job.Status == check.StatusDone })
 	if done.Completed != len(nodes) || len(done.Results) != len(nodes) {
 		t.Fatalf("终态应保留全部结果，实际 completed=%d results=%d", done.Completed, len(done.Results))
-	}
-	shutdownCtx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-	defer cancel()
-	if err := runner.Shutdown(shutdownCtx); err != nil {
-		t.Fatalf("关闭队列失败: %v", err)
 	}
 }

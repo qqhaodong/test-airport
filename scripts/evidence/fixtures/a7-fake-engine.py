@@ -253,6 +253,13 @@ class Handler(BaseHTTPRequestHandler):
         p = urlparse(self.path).path
         length = int(self.headers.get('Content-Length') or 0)
         body = self.rfile.read(length) if length else b'{}'
+        if p == '/internal/shutdown':
+            token = os.environ.get('IPCHECK_TOKEN')
+            if not token or self.headers.get('Authorization') != f'Bearer {token}':
+                return self._json({'error': {'code': 'UNAUTHORIZED'}}, 401)
+            self._json({'ok': True}, 202)
+            threading.Thread(target=self.server.shutdown, daemon=True).start()
+            return
         if p == '/api/v1/subscriptions':
             # 修正账目语义：sourceCount = imported + duplicated + skipped
             # 场景：3 条样本来源，全部成功导入，0 重复，0 跳过

@@ -1,5 +1,6 @@
 import { spawnSync } from 'node:child_process'
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { createHash } from 'node:crypto'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -8,11 +9,16 @@ import { afterEach, describe, expect, it } from 'vitest'
 import {
   assertNoticeText,
   buildQaManifest,
+  fingerprintQaSources,
+  hashQaArtifactFiles,
+  listQaArtifactFiles,
   machoArchMatches,
   parseArchArgs,
+  readSidecarBuildInfo,
   readTopLevelEntries,
   renderAmd64Plist,
   resolveAppVersion,
+  resolveElectronDeployment,
   rewriteElectronPlist,
   setPlistString,
 } from './qa_package_lib.mjs'
@@ -316,18 +322,46 @@ describe('rewriteElectronPlist：arm64 应用顶层 Info.plist', () => {
 
 describe('renderAmd64Plist：Intel 的模板读同一个来源', () => {
   it('两个顶层版本字段都是传入的版本，结果可解析', () => {
-    const plist = parsePlist(renderAmd64Plist('2.3.4'))
+    const plist = parsePlist(renderAmd64Plist('2.3.4', '13.0'))
     expect(plist.CFBundleShortVersionString).toEqual({ type: 'string', text: '2.3.4' })
     expect(plist.CFBundleVersion).toEqual({ type: 'string', text: '2.3.4' })
   })
 
-  it('保留 dev.ipcheck.qa、IPCheck 启动入口、APPL 与最低系统版本', () => {
-    const plist = parsePlist(renderAmd64Plist('2.3.4'))
+  it('保留 dev.ipcheck.qa、IPCheck 启动入口、APPL 并使用传入的系统版本', () => {
+    const plist = parsePlist(renderAmd64Plist('2.3.4', '13.1'))
     expect(plist.CFBundleIdentifier).toEqual({ type: 'string', text: 'dev.ipcheck.qa' })
     expect(plist.CFBundleExecutable).toEqual({ type: 'string', text: 'IPCheck' })
     expect(plist.CFBundlePackageType).toEqual({ type: 'string', text: 'APPL' })
-    expect(plist.LSMinimumSystemVersion).toEqual({ type: 'string', text: '11.0' })
+    expect(plist.LSMinimumSystemVersion).toEqual({ type: 'string', text: '13.1' })
     expect(plist.CFBundleIconFile).toEqual({ type: 'string', text: 'icon.icns' })
+  })
+
+  it('没有部署证据时不回退到固定最低版本', () => {
+    expect(() => renderAmd64Plist('2.3.4')).toThrow(/macOS 最低版本/)
+  })
+})
+
+describe('Electron 部署下限', () => {
+  const buildOutput = (minimum, platform = 'MACOS') => `Load command 11
+      cmd LC_BUILD_VERSION
+  cmdsize 32
+ platform ${platform}
+    minos ${minimum}
+      sdk 26.5
+`
+
+  it('先读取 Electron 的 Mach-O 和 plist，再生成相同下限的 x64 模板', () => {
+    const plist = setPlistString(ELECTRON_TOP_LEVEL_PLIST, 'LSMinimumSystemVersion', '13.10')
+    const deployment = resolveElectronDeployment(plist, buildOutput('13.9'), buildOutput('13.10.0'))
+    expect(deployment).toEqual({ minimumMacos: '13.10', minimumByBinary: { main: '13.9', framework: '13.10.0' } })
+    expect(parsePlist(renderAmd64Plist('2.3.4', deployment.minimumMacos)).LSMinimumSystemVersion.text).toBe('13.10')
+  })
+
+  it('拒绝被错误下调的 plist、非 macOS Mach-O 与多个不明确的部署记录', () => {
+    const plist = setPlistString(ELECTRON_TOP_LEVEL_PLIST, 'LSMinimumSystemVersion', '11.0')
+    expect(() => resolveElectronDeployment(plist, buildOutput('13.0'), buildOutput('13.0'))).toThrow(/低于 Mach-O/)
+    expect(() => resolveElectronDeployment(plist, buildOutput('13.0', 'IOS'), buildOutput('13.0'))).toThrow(/唯一确定/)
+    expect(() => resolveElectronDeployment(plist, buildOutput('13.0') + buildOutput('14.0'), buildOutput('13.0'))).toThrow(/唯一确定/)
   })
 })
 
@@ -337,7 +371,7 @@ describe('两架构顶层字段与 qa-manifest 来自同一次解析', () => {
   it('version=2.3.4：arm64 / amd64 顶层版本字段与清单的 version 全部是这个值', () => {
     const version = resolveAppVersion('{"name":"@ipcheck/desktop","version":"2.3.4","private":true}')
     const arm = parsePlist(rewriteElectronPlist(ELECTRON_TOP_LEVEL_PLIST, { ...APP_FIELDS, version }))
-    const amd = parsePlist(renderAmd64Plist(version))
+    const amd = parsePlist(renderAmd64Plist(version, '13.0'))
     const fields = [arm.CFBundleShortVersionString, arm.CFBundleVersion, amd.CFBundleShortVersionString, amd.CFBundleVersion]
     expect(fields).toEqual([{ type: 'string', text: '2.3.4' }, { type: 'string', text: '2.3.4' }, { type: 'string', text: '2.3.4' }, { type: 'string', text: '2.3.4' }])
     const written = JSON.stringify(
@@ -356,23 +390,106 @@ describe('两架构顶层字段与 qa-manifest 来自同一次解析', () => {
 
   it('两架构在共有的应用字段上取值一致', () => {
     const arm = parsePlist(rewriteElectronPlist(ELECTRON_TOP_LEVEL_PLIST, { ...APP_FIELDS, version: '2.3.4' }))
-    const amd = parsePlist(renderAmd64Plist('2.3.4'))
+    const amd = parsePlist(renderAmd64Plist('2.3.4', '13.0'))
     for (const key of SHARED_KEYS) {
       expect(amd[key], key).toEqual(arm[key])
     }
   })
 
-  it('清单结构不变：任务名、未签名声明、组成说明、关键文件与顶层文件列表', () => {
-    const keyFiles = [{ path: 'engine/ipcheck-engine', sha256: 'ab'.repeat(32) }]
-    const manifest = buildQaManifest({ version: '0.1.0', arch: 'arm64', runtime: { embedded: 'runtime-copy' }, keyFiles, topLevelFiles: ['app', 'frontend', 'engine'], builtAt: '2026-12-05T00:00:00.000Z' })
-    expect(Object.keys(manifest)).toEqual(['task', 'version', 'arch', 'builtAt', 'signing', 'runtime', 'composition', 'keyFiles', 'topLevelFiles'])
+  it('清单保留未签名限制，并序列化产物、工具链和修订信息', () => {
+    const keyFiles = [{ path: 'Contents/Resources/engine/ipcheck-engine', sha256: 'ab'.repeat(32) }]
+    const evidence = {
+      runtime: { embedded: true, minimumMacos: '13.0' },
+      sidecar: { go: 'go1.26.2', settings: { GOOS: 'darwin', GOARCH: 'arm64' } },
+      toolchain: { node: 'v22.22.3' },
+      source: { capturePhase: 'packaging', sha256: 'cd'.repeat(32) },
+      keyFiles,
+      frontendFiles: [{ path: 'Contents/Resources/frontend/assets/Nodes-page.js' }],
+      runtimeFiles: [{ path: 'Contents/MacOS/IPCheck' }],
+      topLevelFiles: ['app', 'frontend', 'engine'],
+    }
+    const manifest = JSON.parse(JSON.stringify(buildQaManifest({
+      version: '0.1.0', arch: 'arm64', ...evidence, builtAt: '2026-12-05T00:00:00.000Z',
+    })))
+    expect(manifest.schemaVersion).toBe(2)
     expect(manifest.task).toBe('Task 10 (macos-packaging-mapping) 本地 QA 安装产物')
     expect(manifest.signing).toContain('不用于分发')
     expect(manifest.composition.app).toEqual(['Contents/Resources/app/package.json', 'Contents/Resources/app/dist'])
-    expect(manifest.runtime).toEqual({ embedded: 'runtime-copy' })
-    expect(manifest.keyFiles).toBe(keyFiles)
-    expect(manifest.topLevelFiles).toEqual(['app', 'frontend', 'engine'])
+    expect(manifest).toMatchObject(evidence)
     expect(manifest.arch).toBe('darwin-arm64')
+  })
+})
+
+describe('QA 产物与工作区指纹', () => {
+  const fixtures = []
+  function fixture() {
+    const root = mkdtempSync(path.join(tmpdir(), 'ipcheck-qa-fingerprint-'))
+    fixtures.push(root)
+    return root
+  }
+
+  function write(root, relative, bytes) {
+    const file = path.join(root, relative)
+    mkdirSync(path.dirname(file), { recursive: true })
+    writeFileSync(file, bytes)
+  }
+
+  afterEach(() => {
+    for (const dir of fixtures.splice(0)) rmSync(dir, { recursive: true, force: true })
+  })
+
+  it('覆盖动态分块、样式、入口、静态资源和点目录，并校验实际文件字节', () => {
+    const root = fixture()
+    const files = {
+      'frontend/index.html': '<main>qa</main>',
+      'frontend/assets/Routes-123.js': 'export const route = 2',
+      'frontend/assets/index.css': 'body { color: navy }',
+      'frontend/icon.svg': '<svg></svg>',
+      'frontend/.vite/manifest.json': '{}',
+    }
+    for (const [relative, bytes] of Object.entries(files)) write(root, relative, bytes)
+    expect(hashQaArtifactFiles(root, listQaArtifactFiles(root, 'frontend'))).toEqual(
+      Object.entries(files).sort(([a], [b]) => a < b ? -1 : 1).map(([relative, bytes]) => ({
+        path: relative,
+        bytes: Buffer.byteLength(bytes),
+        sha256: createHash('sha256').update(bytes).digest('hex'),
+      })),
+    )
+    // 嵌入 Framework 常用包内 symlink，但同样指向另一根目录的链接不允许被读取。
+    symlinkSync(path.join(root, 'frontend', 'index.html'), path.join(root, 'inside'))
+    expect(hashQaArtifactFiles(root, ['inside'])[0].bytes).toBe(Buffer.byteLength(files['frontend/index.html']))
+    symlinkSync(path.join(fixture(), 'outside'), path.join(root, 'frontend', 'outside'))
+    expect(() => listQaArtifactFiles(root, 'frontend')).toThrow(/普通文件或目录/)
+  })
+
+  it('源码指纹覆盖当前可见的新增源码和缺失文件，隐私目录及证书文件不参与', () => {
+    const root = fixture()
+    const main = 'frontend/src/app/App.tsx'
+    const added = 'engine/internal/check/exclusive.go'
+    const removed = 'engine/internal/check/absent.go'
+    const sameHead = [main, removed]
+    write(root, main, 'export function App() {}')
+    write(root, 'engine/internal/check/user-data/session.json', 'fixture')
+    write(root, 'scripts/private-key.pem', 'fixture')
+    const before = fingerprintQaSources(root, sameHead)
+    const onlyExcludedChanges = fingerprintQaSources(root, [
+      ...sameHead, 'engine/internal/check/user-data/session.json', 'scripts/private-key.pem', 'reports/local.json',
+    ])
+    expect(onlyExcludedChanges).toEqual(before)
+    expect(before.files).toContainEqual({ path: removed, missing: true })
+    write(root, added, 'package check')
+    const withNewFile = fingerprintQaSources(root, [added, ...sameHead])
+    expect(withNewFile.sha256).not.toBe(before.sha256)
+    expect(withNewFile.sha256).toBe(createHash('sha256').update(JSON.stringify(withNewFile.files)).digest('hex'))
+    write(root, main, 'export function App() { return null }')
+    expect(fingerprintQaSources(root, [...sameHead, added]).sha256).not.toBe(withNewFile.sha256)
+  })
+
+  it('只记录 sidecar 实际 Go 版本与编译目标，排除本机路径与其他编译字段', () => {
+    const info = readSidecarBuildInfo('/some/local/path/ipcheck-engine: go1.26.2\n' +
+      '\tbuild\tGOOS=darwin\n\tbuild\tGOARCH=amd64\n\tbuild\tvcs.modified=true\n\tbuild\t-ldflags=some-other-field\n')
+    expect(info).toEqual({ go: 'go1.26.2', settings: { GOOS: 'darwin', GOARCH: 'amd64', 'vcs.modified': 'true' } })
+    expect(() => readSidecarBuildInfo('/some/other/binary: go1.26.2')).toThrow(/构建目标/)
   })
 })
 

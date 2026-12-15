@@ -476,49 +476,93 @@ type refreshError struct {
 	code    string
 	message string
 	details map[string]any
+	cause   error
 }
 
 func (e *refreshError) Error() string { return e.message }
 
+// Unwrap 让调用方（调度器）能按 errors.Is 识别「队列忙」等底层原因。
+func (e *refreshError) Unwrap() error { return e.cause }
+
 // refreshSubscription 是手动刷新与调度器共用的执行体：拉取、解析、写节点。
 // 返回的 map 就是 /refresh 的响应体；调度器只关心 error。
+//
+// 刷新会整体替换节点快照与运行配置，必须与检查任务串行（P1-001）：
+// 拉取到写库整段占用检查队列的串行通道；有检查在跑或排队时直接返回
+// 409 CHECKS_BUSY（cause=check.ErrBusy），由调度器把这次刷新留到下一个 tick。
+// 「更新后自动检查」在释放通道之前优先入队，保证它紧跟这次刷新执行。
 func (s *Server) refreshSubscription(ctx context.Context, id string) (map[string]any, error) {
+	opCtx := ctx
+	release := func() {}
+	if s.runs != nil {
+		acquired, releaseFn, err := s.runs.AcquireExclusive(ctx, "subscription-refresh")
+		switch {
+		case errors.Is(err, check.ErrRunnerClosed):
+			return nil, &refreshError{status: http.StatusServiceUnavailable, code: "ENGINE_NOT_READY",
+				message: "本地服务正在退出，本次订阅更新未执行", cause: err}
+		case err != nil:
+			return nil, &refreshError{status: http.StatusConflict, code: "CHECKS_BUSY",
+				message: "检查任务正在运行或排队，订阅更新需等它结束后再执行", cause: err}
+		}
+		opCtx, release = acquired, releaseFn
+	}
+	defer release()
+	payload, updated, err := s.refreshSubscriptionLocked(opCtx, id)
+	if err != nil {
+		return nil, err
+	}
+	// 表30「关联体检」：刷新成功后按订阅范围发起 AI + 纯净度检查。
+	// 失败只影响这次自动体检，不影响刷新结果本身（刷新已经写库成功），
+	// 但结果必须回给界面——静默吞掉等于让用户以为体检也在跑。这里在释放
+	// 独占通道前入队，保证并发到达的手动检查不会插到这次联动检查前面。
+	payload["autoCheck"] = s.maybeAutoCheckExclusive(opCtx, updated)
+	return payload, nil
+}
+
+func (s *Server) recordRefreshFailure(ctx context.Context, id, message string) {
+	if err := s.store.MarkRefreshFailed(ctx, id, message); err != nil {
+		s.logger.Warn("保存订阅刷新失败状态失败", "subscription_id", id)
+	}
+}
+
+// refreshSubscriptionLocked 是持有串行通道时执行的拉取 + 写库部分。
+func (s *Server) refreshSubscriptionLocked(ctx context.Context, id string) (map[string]any, store.Subscription, error) {
 	item, err := s.store.GetSubscription(ctx, id)
 	if errors.Is(err, store.ErrNotFound) {
-		return nil, &refreshError{status: http.StatusNotFound, code: "NOT_FOUND", message: "订阅不存在"}
+		return nil, store.Subscription{}, &refreshError{status: http.StatusNotFound, code: "NOT_FOUND", message: "订阅不存在"}
 	}
 	if err != nil {
-		return nil, &refreshError{status: http.StatusInternalServerError, code: "STORE_ERROR", message: "读取订阅失败"}
+		return nil, store.Subscription{}, &refreshError{status: http.StatusInternalServerError, code: "STORE_ERROR", message: "读取订阅失败"}
 	}
 	if item.URL == "" {
-		return nil, &refreshError{status: http.StatusConflict, code: "NO_SOURCE", message: "该订阅来自粘贴或文件，没有可刷新的地址"}
+		return nil, store.Subscription{}, &refreshError{status: http.StatusConflict, code: "NO_SOURCE", message: "该订阅来自粘贴或文件，没有可刷新的地址"}
 	}
 	parsed, err := s.validateImportURL(item.URL)
 	if err != nil {
-		return nil, &refreshError{status: http.StatusBadRequest, code: "INVALID_URL", message: err.Error()}
+		return nil, store.Subscription{}, &refreshError{status: http.StatusBadRequest, code: "INVALID_URL", message: err.Error()}
 	}
 	// 阶段 A：刷新与导入使用同一份已保存请求配置（读不到时回落默认）。
 	profile, err := s.loadSubscriptionProfile(ctx, id)
 	if err != nil {
-		return nil, &refreshError{status: http.StatusInternalServerError, code: "STORE_ERROR", message: "读取订阅请求配置失败"}
+		return nil, store.Subscription{}, &refreshError{status: http.StatusInternalServerError, code: "STORE_ERROR", message: "读取订阅请求配置失败"}
 	}
 	body, diag, err := s.fetchSubscription(ctx, parsed, profile)
 	if err != nil {
 		// 落库的 last_error 与响应同源：统一用脱敏后的稳定文案，
 		// 不让 err.Error() 里的完整 URL / 查询串进入数据库与界面。
-		_ = s.store.MarkRefreshFailed(ctx, id, describeSubscriptionFetchFailure(err).Message)
-		return nil, downloadRefreshFailure(err)
+		s.recordRefreshFailure(ctx, id, describeSubscriptionFetchFailure(err).Message)
+		return nil, store.Subscription{}, downloadRefreshFailure(err)
 	}
 	// 设计 §6：真正 HTML/登录页返回 SUB_CONTENT_UNSUPPORTED，不把页面原文写进错误。
 	if looksLikeHTMLPage(body) {
-		_ = s.store.MarkRefreshFailed(ctx, id, "订阅源返回了 HTML 页面而非订阅内容")
-		return nil, &refreshError{status: http.StatusUnprocessableEntity, code: "SUB_CONTENT_UNSUPPORTED",
+		s.recordRefreshFailure(ctx, id, "订阅源返回了 HTML 页面而非订阅内容")
+		return nil, store.Subscription{}, &refreshError{status: http.StatusUnprocessableEntity, code: "SUB_CONTENT_UNSUPPORTED",
 			message: "订阅源返回了登录页或 HTML 页面，不是可解析的订阅内容"}
 	}
 	nodes, issues, stats, err := subscription.ParsePayloadWithStats(body)
 	if err != nil {
-		_ = s.store.MarkRefreshFailed(ctx, id, err.Error())
-		return nil, &refreshError{status: http.StatusUnprocessableEntity, code: "PARSE_FAILED", message: err.Error()}
+		s.recordRefreshFailure(ctx, id, err.Error())
+		return nil, store.Subscription{}, &refreshError{status: http.StatusUnprocessableEntity, code: "PARSE_FAILED", message: err.Error()}
 	}
 	if issues == nil {
 		issues = []subscription.Issue{}
@@ -534,8 +578,8 @@ func (s *Server) refreshSubscription(ctx context.Context, id string) (map[string
 		if len(issues) > 0 {
 			detail = fmt.Sprintf("%s（%d 条解析问题）", message, len(issues))
 		}
-		_ = s.store.MarkRefreshFailed(ctx, id, detail)
-		return nil, &refreshError{
+		s.recordRefreshFailure(ctx, id, detail)
+		return nil, store.Subscription{}, &refreshError{
 			status:  http.StatusUnprocessableEntity,
 			code:    "NO_NODES",
 			message: message,
@@ -554,16 +598,10 @@ func (s *Server) refreshSubscription(ctx context.Context, id string) (map[string
 	accounting := accountingWithComparison(nodes, stats, existing, compareErr)
 	// 按快照做差集：新增写进去、同指纹更新、快照里没有的删掉（同一个事务）。
 	// removed 必须如实回给界面：上游下线节点是用户要看见的事实，不能静默。
-	result, err := s.store.ReplaceNodesDetailed(ctx, id, records)
+	result, updated, err := s.store.RefreshSubscriptionNodes(ctx, id, records)
 	if err != nil {
-		return nil, &refreshError{status: http.StatusInternalServerError, code: "STORE_ERROR", message: "写入节点失败"}
+		return nil, store.Subscription{}, &refreshError{status: http.StatusInternalServerError, code: "STORE_ERROR", message: "写入节点失败"}
 	}
-	_ = s.store.MarkRefreshed(ctx, id)
-	updated, _ := s.store.GetSubscription(ctx, id)
-	// 表30「关联体检」：刷新成功后按订阅范围发起 AI + 纯净度检查。
-	// 失败只影响这次自动体检，不影响刷新结果本身（刷新已经写库成功），
-	// 但结果必须回给界面——静默吞掉等于让用户以为体检也在跑。
-	autoCheck := s.maybeAutoCheck(ctx, updated)
 	return map[string]any{
 		"subscription":       sanitizeSubscription(updated),
 		"imported":           accounting.Imported,
@@ -577,9 +615,8 @@ func (s *Server) refreshSubscription(ctx context.Context, id string) (map[string
 		"parsedKinds":        accounting.ParsedKinds,
 		"accountingDegraded": accounting.ComparisonDegraded,
 		"issues":             issues,
-		"autoCheck":          autoCheck,
 		"diagnostics":        diagnosticsMap(diag),
-	}, nil
+	}, updated, nil
 }
 
 // autoCheckResult 是「更新后自动检查」这次附带动作的真实结果。
@@ -602,6 +639,18 @@ type autoCheckResult struct {
 // 订阅会被静默截断。这里走 ListAllNodesForSubscription（单事务分页全量读取），
 // 且 NodeRefs 按批查询，保证 500+ 节点全部进入这次 AI + 纯净度检查。
 func (s *Server) maybeAutoCheck(ctx context.Context, sub store.Subscription) autoCheckResult {
+	return s.queueAutoCheck(ctx, sub, func(spec check.Spec) (check.Job, error) {
+		return s.runs.StartSpec(spec)
+	})
+}
+
+func (s *Server) maybeAutoCheckExclusive(ctx context.Context, sub store.Subscription) autoCheckResult {
+	return s.queueAutoCheck(ctx, sub, func(spec check.Spec) (check.Job, error) {
+		return s.runs.StartSpecPriority(spec)
+	})
+}
+
+func (s *Server) queueAutoCheck(ctx context.Context, sub store.Subscription, start func(check.Spec) (check.Job, error)) autoCheckResult {
 	if !sub.AutoCheck {
 		return autoCheckResult{Code: "auto_check_disabled", Message: "该订阅未开启「更新后自动检查」"}
 	}
@@ -641,16 +690,17 @@ func (s *Server) maybeAutoCheck(ctx context.Context, sub store.Subscription) aut
 			Advice:  "稍后在「检查任务」页手动发起一次检查",
 		}
 	}
-	job, startErr := s.runs.StartSpec(check.Spec{
+	job, startErr := start(check.Spec{
 		Nodes: refs,
 		Options: check.Options{
 			AI:     true,
 			Purity: true,
 		},
-		Scope:         check.Scope{Kind: check.ScopeSubscription, SubscriptionID: sub.ID},
-		CheckItems:    []string{check.ItemAI, check.ItemPurity},
-		SpeedVolumeMB: check.SpeedVolumeDefaultMB,
-		QueuedBy:      "subscription-auto-check",
+		Scope:          check.Scope{Kind: check.ScopeSubscription, SubscriptionID: sub.ID},
+		CheckItems:     []string{check.ItemAI, check.ItemPurity},
+		SpeedVolumeMB:  check.SpeedVolumeDefaultMB,
+		QueuedBy:       "subscription-auto-check",
+		ResolveAtStart: s.resolveSpecNodesAtStart,
 	})
 	if startErr != nil {
 		code, message, advice := autoCheckFailure(startErr)
@@ -686,6 +736,8 @@ func (s *Server) RefreshSubscription(ctx context.Context, id string) error {
 	if err := s.readonlyGuard(); err != nil {
 		return err
 	}
+	// 队列忙时返回的 refreshError 经 Unwrap 暴露 check.ErrBusy：
+	// 调度器据此保留到期状态，下一个 tick 再试，而不是当作失败推进下次时间。
 	_, err := s.refreshSubscription(ctx, id)
 	return err
 }
@@ -714,12 +766,30 @@ func (s *Server) handleListNodes(w http.ResponseWriter, r *http.Request) {
 		Limit:          atoiDefault(query.Get("limit"), 200),
 		Offset:         atoiDefault(query.Get("offset"), 0),
 	}
+	if query.Get("snapshot") == "1" {
+		nodes, total, err := s.store.ListNodesSnapshot(r.Context(), filter)
+		if err != nil {
+			s.writeError(w, http.StatusInternalServerError, "STORE_ERROR", "读取节点失败", nil)
+			return
+		}
+		s.writeJSON(w, http.StatusOK, map[string]any{
+			"items":    nodes,
+			"total":    total,
+			"matched":  len(nodes),
+			"snapshot": true,
+		})
+		return
+	}
 	nodes, err := s.store.ListNodes(r.Context(), filter)
 	if err != nil {
 		s.writeError(w, http.StatusInternalServerError, "STORE_ERROR", "读取节点失败", nil)
 		return
 	}
-	total, _ := s.store.CountNodes(r.Context())
+	total, err := s.store.CountNodes(r.Context())
+	if err != nil {
+		s.writeError(w, http.StatusInternalServerError, "STORE_ERROR", "读取节点失败", nil)
+		return
+	}
 	s.writeJSON(w, http.StatusOK, map[string]any{
 		"items":   nodes,
 		"total":   total,

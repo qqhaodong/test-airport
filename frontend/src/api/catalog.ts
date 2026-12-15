@@ -111,20 +111,31 @@ export function listNodes(query: NodeQuery = {}, signal?: AbortSignal): Promise<
 
 /**
  * 分页取回全部节点（Qoder v2：OverviewPage/RunsPage 不得静默只取 200 条）。
- * 引擎 matched 是过滤后的总数：按 200/页循环直到取满或返回空页；
- * 上限 50 页（10000 节点）防御异常服务端。
+ * 引擎 total 是全库计数、matched 仅是当前页计数，都不能用来判结束；
+ * 按 500/页循环直到短页停止，用 Set 检测重复 ID 防御异常服务端死循环。
  */
 export async function listAllNodes(
   query: NodeQuery = {},
   signal?: AbortSignal,
 ): Promise<{ items: ProxyNode[]; total: number }> {
-  const pageSize = 200
+  const pageSize = 500
   const items: ProxyNode[] = []
+  const seenIds = new Set<string>()
   let total = 0
-  for (let page = 0; page < 50; page += 1) {
-    const response = await listNodes({ ...query, limit: pageSize, offset: page * pageSize }, signal)
+  type NodePageResponse = ProxyNodeListResponse & { snapshot?: boolean }
+  for (let page = 0; ; page += 1) {
+    const response: NodePageResponse = page === 0
+      ? await apiRequest<NodePageResponse>(`/api/v1/nodes${buildNodeSearch({ ...query, limit: pageSize, offset: 0 })}&snapshot=1`, { signal })
+      : await listNodes({ ...query, limit: pageSize, offset: page * pageSize }, signal)
     total = response.total || response.matched || total
-    items.push(...response.items)
+    for (const item of response.items) {
+      if (seenIds.has(item.id)) {
+        throw new Error('节点列表返回了重复数据，请重试')
+      }
+      seenIds.add(item.id)
+      items.push(item)
+    }
+    if (response.snapshot === true) break
     if (response.items.length < pageSize) break
   }
   return { items, total: total || items.length }

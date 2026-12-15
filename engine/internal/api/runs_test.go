@@ -3,10 +3,13 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -281,4 +284,91 @@ func TestMetaAdvertisesChecksOnlyWithRunner(t *testing.T) {
 		t.Fatalf("运行计数应为 1，实际 %d", live.Counts.Runs)
 	}
 	close(executor.release)
+}
+
+func TestRetryRunNotFound(t *testing.T) {
+	server, _ := newRunsServer(t)
+	recorder := postJSON(server, "/api/v1/runs/nope/retry", "{}", testToken)
+	if recorder.Code != http.StatusNotFound || decodeError(t, recorder).Error.Code != "RUN_NOT_FOUND" {
+		t.Fatalf("不存在的任务应返回 404 RUN_NOT_FOUND，实际 %d %s", recorder.Code, recorder.Body)
+	}
+}
+
+func TestRetryRunNotFailed(t *testing.T) {
+	server, executor := newRunsServer(t)
+	close(executor.release)
+	id := startManualRun(t, server, []string{"n1"})
+	waitRunStatus(t, server, id, check.StatusDone)
+	recorder := postJSON(server, "/api/v1/runs/"+id+"/retry", "{}", testToken)
+	if recorder.Code != http.StatusConflict || decodeError(t, recorder).Error.Code != "NOT_RETRYABLE" {
+		t.Fatalf("已完成的任务应拒绝补写，实际 %d %s", recorder.Code, recorder.Body)
+	}
+}
+
+func TestRetryRunSuccess(t *testing.T) {
+	server, executor := newRunsServer(t)
+	close(executor.release)
+	var recovered atomic.Bool
+	writing := make(chan check.Job, 1)
+	release := make(chan struct{})
+	unblock := sync.OnceFunc(func() { close(release) })
+	defer unblock()
+	server.runs.SetOnFinished(func(job check.Job) error {
+		if !recovered.Load() {
+			return errors.New("存储不可用")
+		}
+		writing <- job
+		<-release
+		return nil
+	})
+
+	id := startManualRun(t, server, []string{"n1"})
+	path := "/api/v1/runs/" + id
+	pending := waitRunStatus(t, server, id, check.StatusFailed)
+	if !pending.PersistencePending || pending.Completed != 1 || len(pending.Results) != 1 {
+		t.Fatalf("双重写入失败后应保留结果并标记为待补写，实际 %+v", pending)
+	}
+	failed := postJSON(server, path+"/retry", "{}", testToken)
+	if failed.Code != http.StatusInternalServerError || decodeError(t, failed).Error.Code != "PERSISTENCE_UNCONFIRMED" {
+		t.Fatalf("存储未恢复时补写应失败，实际 %d %s", failed.Code, failed.Body)
+	}
+	if current := waitRunStatus(t, server, id, check.StatusFailed); !current.PersistencePending || current.Error != pending.Error {
+		t.Fatalf("补写失败后原任务被修改，实际 %+v", current)
+	}
+
+	recovered.Store(true)
+	response := make(chan *httptest.ResponseRecorder, 1)
+	go func() { response <- postJSON(server, path+"/retry", "{}", testToken) }()
+	var saved check.Job
+	select {
+	case saved = <-writing:
+	case <-time.After(3 * time.Second):
+		t.Fatal("补写没有进入持久化钩子")
+	}
+	if saved.PersistencePending || saved.Status != check.StatusFailed || saved.ID != id ||
+		!reflect.DeepEqual(saved.Results, pending.Results) || !saved.FinishedAt.Equal(pending.FinishedAt) {
+		t.Fatalf("补写应沿用原任务、结果与结束时间，实际 %+v", saved)
+	}
+	duplicate := postJSON(server, path+"/retry", "{}", testToken)
+	if duplicate.Code != http.StatusConflict || decodeError(t, duplicate).Error.Code != "RETRY_IN_PROGRESS" {
+		t.Fatalf("并发补写应返回冲突，实际 %d %s", duplicate.Code, duplicate.Body)
+	}
+	unblock()
+	result := <-response
+	var confirmed check.Job
+	if result.Code != http.StatusOK || json.Unmarshal(result.Body.Bytes(), &confirmed) != nil ||
+		confirmed.ID != id || confirmed.PersistencePending || confirmed.Error != saved.Error {
+		t.Fatalf("补写成功后应返回已保存的任务，实际 %d %s", result.Code, result.Body)
+	}
+	if current := waitRunStatus(t, server, id, check.StatusFailed); !reflect.DeepEqual(current, confirmed) {
+		t.Fatalf("查询结果与补写响应不一致，实际 %+v", current)
+	}
+	events := doRequest(server, http.MethodGet, path+"/events", "127.0.0.1:8787", testToken)
+	if !strings.Contains(events.Body.String(), "event: finished") || strings.Contains(events.Body.String(), `"persistencePending":true`) {
+		t.Fatalf("重连应返回补写后的终态，实际 %s", events.Body)
+	}
+	again := postJSON(server, path+"/retry", "{}", testToken)
+	if again.Code != http.StatusConflict || decodeError(t, again).Error.Code != "NOT_RETRYABLE" {
+		t.Fatalf("已补写的任务应拒绝重复提交，实际 %d %s", again.Code, again.Body)
+	}
 }

@@ -1,7 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import type { Subscription } from '@ipcheck/contracts'
+import { MAX_SUBSCRIPTION_BYTES } from '@ipcheck/contracts'
 import { ImportSubscriptionDialog } from './import-subscription-dialog'
 import { ApiRequestError } from '../api/client'
 import type {
@@ -22,6 +23,8 @@ const mockUpdate = vi.fn()
 let injectedImportError: unknown = null
 /** 合成成功响应注入：非 null 时 mutate 返回它，用来验证结果视图（默认走 syntheticImportResponse）。 */
 let injectedImportResponse: ImportSubscriptionResponse | null = null
+/** 写入进行中注入：为 true 时导入 mutation 报告 isPending，用来验证写入期间禁止切换导入方式。 */
+let injectedImportPending = false
 
 /** 合成、无敏感信息的完整导入响应：严格符合 ImportSubscriptionResponse 契约。 */
 function syntheticImportResponse(): ImportSubscriptionResponse {
@@ -79,7 +82,7 @@ vi.mock('../api/catalog', () => ({
       }
       options?.onSuccess?.(injectedImportResponse ?? syntheticImportResponse())
     },
-    isPending: false,
+    isPending: injectedImportPending,
   }),
   useUpdateSubscription: () => ({
     mutate: (
@@ -96,12 +99,14 @@ vi.mock('../api/catalog', () => ({
 
 function renderDialog(props: Partial<Parameters<typeof ImportSubscriptionDialog>[0]> = {}) {
   const onClose = vi.fn()
-  render(
-    <QueryClientProvider client={new QueryClient()}>
+  const client = new QueryClient()
+  const tree = () => (
+    <QueryClientProvider client={client}>
       <ImportSubscriptionDialog open onClose={onClose} {...props} />
-    </QueryClientProvider>,
+    </QueryClientProvider>
   )
-  return onClose
+  const view = render(tree())
+  return { onClose, rerender: () => view.rerender(tree()) }
 }
 
 const editingSubscription: Subscription = {
@@ -122,6 +127,7 @@ beforeEach(() => {
   mockUpdate.mockClear()
   injectedImportError = null
   injectedImportResponse = null
+  injectedImportPending = false
 })
 
 describe('阶段 A：导入对话框的网络模式与请求配置', () => {
@@ -412,5 +418,241 @@ describe('P1：订阅失败的结构化提示与就地出路', () => {
     expect(failure.textContent).not.toContain('synthetic-secret-9f2c')
     expect(failure.textContent).not.toContain('/private/path')
     expect(failure.textContent).not.toContain('10.0.0.1')
+  })
+})
+
+/**
+ * P2-004 返工：粘贴草稿与已读取的文件快照互不相通，文件方式只能提交自己读取成功的文件；
+ * 并发读取与切换方式时丢弃过时的异步结果；失败提示出现时滚入可视区。
+ */
+describe('P2-004：粘贴与文件内容不串用', () => {
+  const PASTE_BODY = 'ss://YWVzLWI1Ni1nY206cGFzcw@c.paste.example:8388#粘贴节点'
+  const FILE_BODY = 'ss://YWVzLWI1Ni1nY206cGFzcw@c.file.example:8388#文件节点'
+  const oversize = { name: 'big.txt', size: MAX_SUBSCRIPTION_BYTES + 1 } as unknown as File
+  const empty = new File(['  \n '], 'empty.txt', { type: 'text/plain' })
+
+  function pickFile(file: File) {
+    fireEvent.change(screen.getByLabelText('选择订阅文件'), { target: { files: [file] } })
+  }
+
+  function submit() {
+    fireEvent.click(screen.getByRole('button', { name: '开始导入' }))
+  }
+
+  function nameValue() {
+    return (screen.getByLabelText('订阅名称') as HTMLInputElement).value
+  }
+
+  function deferredFile(name: string) {
+    let resolveText: (text: string) => void = () => undefined
+    const file = {
+      name,
+      size: FILE_BODY.length,
+      text: () => new Promise<string>((resolve) => (resolveText = resolve)),
+    } as unknown as File
+    return { file, resolveText: (text: string) => act(async () => resolveText(text)) }
+  }
+
+  it('粘贴后切到本地文件且未选文件：不能提交旧粘贴内容，也不发请求', async () => {
+    renderDialog()
+    fireEvent.click(screen.getByRole('radio', { name: '粘贴内容' }))
+    fireEvent.change(screen.getByLabelText('订阅内容'), { target: { value: PASTE_BODY } })
+    fireEvent.change(screen.getByLabelText('订阅名称'), { target: { value: '合成订阅' } })
+    fireEvent.click(screen.getByRole('radio', { name: '本地文件' }))
+
+    expect(screen.getByText('尚未选择文件')).toBeTruthy()
+    expect((screen.getByRole('button', { name: '开始导入' }) as HTMLButtonElement).disabled).toBe(true)
+
+    submit()
+
+    expect(mockImport).not.toHaveBeenCalled()
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  it('读取文件后切到粘贴内容：不能提交文件内容；两种方式各提交各自的内容，文件名自动带入保留', async () => {
+    renderDialog()
+    fireEvent.click(screen.getByRole('radio', { name: '本地文件' }))
+    pickFile(new File([FILE_BODY], 'nodes.txt', { type: 'text/plain' }))
+    expect(await screen.findByText('nodes.txt')).toBeTruthy()
+    expect(nameValue()).toBe('nodes')
+
+    fireEvent.click(screen.getByRole('radio', { name: '粘贴内容' }))
+    submit()
+    expect(await screen.findByText('请先粘贴订阅内容')).toBeTruthy()
+    expect(mockImport).not.toHaveBeenCalled()
+
+    fireEvent.change(screen.getByLabelText('订阅内容'), { target: { value: PASTE_BODY } })
+    submit()
+    await waitFor(() => expect(mockImport).toHaveBeenCalledTimes(1))
+    expect(mockImport.mock.calls[0]![0]).toMatchObject({
+      kind: 'paste',
+      content: PASTE_BODY,
+      name: 'nodes',
+    })
+  })
+
+  it('粘贴与文件来回切换后，文件方式仍只提交自己读取的文件', async () => {
+    renderDialog()
+    fireEvent.click(screen.getByRole('radio', { name: '粘贴内容' }))
+    fireEvent.change(screen.getByLabelText('订阅内容'), { target: { value: PASTE_BODY } })
+    fireEvent.change(screen.getByLabelText('订阅名称'), { target: { value: '手填名称' } })
+    fireEvent.click(screen.getByRole('radio', { name: '本地文件' }))
+    pickFile(new File([FILE_BODY], 'nodes.txt', { type: 'text/plain' }))
+    expect(await screen.findByText('nodes.txt')).toBeTruthy()
+    fireEvent.click(screen.getByRole('radio', { name: '粘贴内容' }))
+    fireEvent.click(screen.getByRole('radio', { name: '本地文件' }))
+
+    submit()
+
+    await waitFor(() => expect(mockImport).toHaveBeenCalledTimes(1))
+    expect(mockImport.mock.calls[0]![0]).toMatchObject({
+      kind: 'file',
+      content: FILE_BODY,
+      name: '手填名称',
+    })
+  })
+
+  it('并发读取：先选的文件读取较慢，最终只认后选的文件', async () => {
+    const slow = deferredFile('slow.txt')
+    renderDialog()
+    fireEvent.click(screen.getByRole('radio', { name: '本地文件' }))
+    pickFile(slow.file)
+    pickFile(new File([FILE_BODY], 'nodes.txt', { type: 'text/plain' }))
+    expect(await screen.findByText('nodes.txt')).toBeTruthy()
+
+    await slow.resolveText('ss://slow.example:8388#慢节点')
+
+    expect(screen.getByText('nodes.txt')).toBeTruthy()
+    expect(nameValue()).toBe('nodes')
+    submit()
+    await waitFor(() => expect(mockImport).toHaveBeenCalledTimes(1))
+    expect(mockImport.mock.calls[0]![0]).toMatchObject({ kind: 'file', content: FILE_BODY })
+  })
+
+  it('读取未完成时切走导入方式：过时的读取结果不再带入文件与名称', async () => {
+    const slow = deferredFile('slow.txt')
+    renderDialog()
+    fireEvent.click(screen.getByRole('radio', { name: '本地文件' }))
+    pickFile(slow.file)
+    fireEvent.click(screen.getByRole('radio', { name: '粘贴内容' }))
+
+    await slow.resolveText(FILE_BODY)
+
+    fireEvent.click(screen.getByRole('radio', { name: '本地文件' }))
+    expect(screen.getByText('尚未选择文件')).toBeTruthy()
+    expect(nameValue()).toBe('')
+    submit()
+    expect((screen.getByRole('button', { name: '开始导入' }) as HTMLButtonElement).disabled).toBe(true)
+    expect(mockImport).not.toHaveBeenCalled()
+  })
+
+  it('读取失败后不能提交之前读取成功的文件', async () => {
+    const broken = {
+      name: 'broken.txt',
+      size: FILE_BODY.length,
+      text: () => Promise.reject(new Error('unreadable')),
+    } as unknown as File
+    renderDialog()
+    fireEvent.click(screen.getByRole('radio', { name: '本地文件' }))
+    pickFile(new File([FILE_BODY], 'nodes.txt', { type: 'text/plain' }))
+    expect(await screen.findByText('nodes.txt')).toBeTruthy()
+
+    pickFile(broken)
+
+    expect((await screen.findByRole('alert')).textContent).toContain('读取文件失败')
+    expect(screen.getByText('尚未选择文件')).toBeTruthy()
+    expect((screen.getByRole('button', { name: '开始导入' }) as HTMLButtonElement).disabled).toBe(true)
+    submit()
+    expect(mockImport).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['超过 4 MiB 上限', oversize, '文件超过 4 MiB 上限'],
+    ['内容为空', empty, '文件内容为空'],
+  ])('%s 的文件不能提交，并作废之前读取成功的文件', async (_label, bad, message) => {
+    renderDialog()
+    fireEvent.click(screen.getByRole('radio', { name: '本地文件' }))
+    pickFile(new File([FILE_BODY], 'nodes.txt', { type: 'text/plain' }))
+    expect(await screen.findByText('nodes.txt')).toBeTruthy()
+
+    pickFile(bad)
+
+    expect((await screen.findByRole('alert')).textContent).toContain(message)
+    expect(screen.getByText('尚未选择文件')).toBeTruthy()
+    expect((screen.getByRole('button', { name: '开始导入' }) as HTMLButtonElement).disabled).toBe(true)
+    submit()
+    expect(mockImport).not.toHaveBeenCalled()
+  })
+
+  it('校验错误出现时滚入可视区：按钮保持可用，校验期间不发请求', async () => {
+    const scrolled: Element[] = []
+    const proto = Element.prototype as unknown as Record<string, unknown>
+    const original = proto.scrollIntoView
+    proto.scrollIntoView = function (this: Element, options?: unknown) {
+      scrolled.push(this)
+      expect(options).toEqual({ block: 'start' })
+    }
+    try {
+      renderDialog()
+      fireEvent.click(screen.getByRole('radio', { name: '粘贴内容' }))
+
+      submit()
+
+      const alert = await screen.findByRole('alert')
+      expect(alert.textContent).toContain('请填写订阅名称')
+      await waitFor(() => expect(scrolled).toEqual([alert]))
+      expect(scrolled[0]).toBe(alert)
+      expect((screen.getByRole('button', { name: '开始导入' }) as HTMLButtonElement).disabled).toBe(false)
+      expect(mockImport).not.toHaveBeenCalled()
+    } finally {
+      proto.scrollIntoView = original
+    }
+  })
+
+  it('导入失败卡片的切换出路保留；写入进行中不能切换，结束后恢复可用', async () => {
+    injectedImportError = new ApiRequestError(
+      403,
+      'SUB_TARGET_BLOCKED',
+      '订阅目标属于本机、内网或保留网段，已按安全策略拒绝',
+    )
+    const scrolled: Element[] = []
+    const proto = Element.prototype as unknown as Record<string, unknown>
+    const original = proto.scrollIntoView
+    proto.scrollIntoView = function (this: Element) {
+      scrolled.push(this)
+    }
+    try {
+      const { rerender } = renderDialog()
+      fireEvent.click(screen.getByRole('radio', { name: '订阅链接' }))
+      fireEvent.change(screen.getByLabelText('订阅地址'), {
+        target: { value: 'https://sub.example/feed' },
+      })
+      fireEvent.change(screen.getByLabelText('订阅名称'), { target: { value: '合成订阅' } })
+
+      submit()
+
+      const failure = await screen.findByTestId('import-failure')
+      await waitFor(() => expect(scrolled).toEqual([failure]))
+      await waitFor(() => expect(screen.getByTestId('import-dialog').contains(document.activeElement)).toBe(true))
+
+      injectedImportPending = true
+      rerender()
+
+      expect((screen.getByRole('radio', { name: '粘贴内容' }) as HTMLButtonElement).disabled).toBe(true)
+      fireEvent.click(within(screen.getByTestId('import-failure')).getByRole('button', { name: '改用本地文件' }))
+      fireEvent.click(screen.getByRole('radio', { name: '粘贴内容' }))
+      expect(screen.getByTestId('import-failure')).toBeTruthy()
+      expect(screen.getByLabelText('订阅地址')).toBeTruthy()
+
+      injectedImportPending = false
+      rerender()
+
+      expect((screen.getByRole('radio', { name: '粘贴内容' }) as HTMLButtonElement).disabled).toBe(false)
+      fireEvent.click(within(screen.getByTestId('import-failure')).getByRole('button', { name: '改用本地文件' }))
+      expect(await screen.findByLabelText('选择订阅文件')).toBeTruthy()
+      expect(screen.queryByTestId('import-failure')).toBeNull()
+    } finally {
+      proto.scrollIntoView = original
+    }
   })
 })

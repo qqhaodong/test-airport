@@ -24,7 +24,7 @@ import {
 import { SubscriptionEditDialog } from './subscription-edit-dialog'
 import { CHECKS_UNAVAILABLE_HINT, CHECKS_UNAVAILABLE_NOTICE } from './checks-gate'
 import { useRefreshSubscription, useSubscriptions } from '../api/catalog'
-import { describeSourceAccounting } from './import-accounting'
+import { describeAutoCheckFailure, describeSourceAccounting } from './import-accounting'
 import { getMenuItems, handleMenuKeyboard } from '../lib/menu-keyboard'
 import { moveFocusRelative } from '../lib/focus-navigation'
 
@@ -249,12 +249,9 @@ export function SchedulePanel({ enabled, checksReady }: { enabled: boolean; chec
       onSuccess: (result) => {
         // 刷新成功 ≠ 一切正常：结构化 autoCheck 说「联动检查没起来」时，
         // 必须原样给出原因与下一步，绝不能退回「已拉取」的成功态。
-        const auto = result.autoCheck
-        if (auto && !auto.started) {
-          setMessage(
-            `联动检查未发起：${auto.message ?? '原因未说明'}` +
-              (auto.advice ? `（下一步：${auto.advice}）` : ''),
-          )
+        const failure = describeAutoCheckFailure(result.autoCheck)
+        if (failure) {
+          setMessage(failure)
           return
         }
         setMessage(
@@ -715,6 +712,7 @@ export function SchedulePanel({ enabled, checksReady }: { enabled: boolean; chec
           item={editSub}
           onClose={() => setEditSub(null)}
           onSaved={(text) => setMessage(text)}
+          scopeClassName="app-page--t15-text"
         />
       </Card>
     </div>

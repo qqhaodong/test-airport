@@ -3,6 +3,10 @@
 // 为什么必须单任务：每个任务都要独占一份内核进程与 listener 端口，并发跑两个任务
 // 会互相抢端口、抢 CPU,测速还会互相污染。这里用一把状态机硬性保证「只有一个 active」,
 // 第二个请求直接 409,而不是排队偷偷并发。
+//
+// 订阅刷新会整体替换节点快照与运行配置，同样不能与检查重叠。它不是检查任务，
+// 而是经 AcquireExclusive 占用同一条串行通道：占用期间新检查只排队不开跑；
+// 有检查在跑或在排队时占用直接返回 ErrExclusiveBusy（见 exclusive.go）。
 package check
 
 import (
@@ -50,6 +54,8 @@ var (
 	ErrRunnerClosed = errors.New("check: 引擎正在关闭,不再接受新的检查任务")
 	// ErrTerminalClaimed 表示该任务的终态已被其他入口 claim（Cancel/Shutdown/maybeStart-closed）。
 	ErrTerminalClaimed = errors.New("check: 任务终态已被其他调用 claim")
+	ErrNotRetryable    = errors.New("check: 任务没有待补写的结果")
+	ErrRetryInProgress = errors.New("check: 任务正在补写")
 )
 
 // maxRetainedJobs 是内存里保留的任务上限（含结果与事件）。
@@ -171,6 +177,8 @@ type Job struct {
 	// persistSeq：Runner.publishLocked 盖上的持久化版本号（不入 JSON 载荷）——
 	// f623 Q1 用它在落库前判断快照是否仍是最新状态，防迟到旧回调回退新状态。
 	persistSeq uint64 `json:"-"`
+	// PersistencePending 表示终态和失败记录均未落库，可在当前进程中补写。
+	PersistencePending bool `json:"persistencePending,omitempty"`
 	// slots / slotsFilled 是并发执行的结果槽位（与 Spec.Nodes 同序，不入 JSON）：
 	// 按索引归位而不是按完成顺序 append——并发下完成顺序不确定，界面、报告与
 	// 评分都必须拿到稳定顺序。Results 始终只包含已归位的结果，长度即进度。
@@ -243,6 +251,18 @@ type Spec struct {
 	ClientRequestID string
 	// QueuedBy 记录这次任务从哪来（manual / schedule）,只用于诊断与日志。
 	QueuedBy string
+	// ResolveAtStart 可选：任务真正开跑前，按受理时的范围把节点清单换成当前快照。
+	//
+	// 受理与开跑之间可能隔着一次订阅刷新：刷新持有串行通道时受理的检查只排队，刷新
+	// 成功后整体替换节点快照，受理时解析的节点 ID 到开跑时已被删除。所以任务拿到
+	// 串行通道之后、探测任何节点之前调用它——此时刷新拿不到独占期，读到的快照不会被
+	// 并发替换。调用不持有 Runner 锁（可以访问 SQLite）。
+	//   - 返回的清单与受理时同一批节点且顺序一致：照常开跑，不产生任何事件；
+	//   - 返回不同的清单：以返回的为准开跑，首个 running 快照使用新 Total；
+	//   - 返回错误或空清单：任务如实落 failed，不调用执行器，队列继续下一项。
+	//
+	// 为 nil 时沿用受理时的清单（不带该能力的调用方与测试）。
+	ResolveAtStart func(ctx context.Context, spec Spec) ([]NodeRef, error)
 }
 
 // normalize 补齐默认值并校验四件套；返回的 Spec 可以直接建 Job。
@@ -312,7 +332,12 @@ type Runner struct {
 	parent context.Context
 	// activeDone 在活动任务真正退出时关闭，供 Shutdown 等待。
 	activeDone chan struct{}
-	closed     bool
+	// exclusive 是当前占用串行通道的非检查写操作（例如订阅刷新）的标签；
+	// 非空时新检查只排队不开跑，见 AcquireExclusive。
+	exclusive       string
+	exclusiveCancel context.CancelFunc
+	exclusiveDone   chan struct{}
+	closed          bool
 	// finishingJob 标记正在准备终态的任务ID（持久化期间），Cancel必须检查此字段
 	// 避免与已提交done的快照竞争。空字符串表示无任务在终态准备中。
 	finishingJob string
@@ -321,17 +346,14 @@ type Runner struct {
 	// 在锁内竞争 claim：赢家唯一负责持久化+发布，输家返回 already-claimed 不再写入。
 	// running→终态由 finishingJob 守卫（单 active 无并发），此字段只管 queued。
 	terminalClaimed map[string]struct{}
-	// inFlightTerminal 记录正在执行终态持久化的 queued 任务（hook 未完成前不可淘汰）。
+	// inFlightTerminal 保护正在持久化的排队任务和正在补写的终态任务。
 	// claim 成功后立即标记 in-flight，完成/失败/早退后释放。evictLocked 必须保护
 	// in-flight 任务，防止 hook 执行期间任务被淘汰导致内存提交失败但无错误返回。
 	inFlightTerminal map[string]struct{}
-	// lifecycleWg 统一跟踪所有 queued 任务的活跃生命周期，Shutdown 只等这一个。
-	//
-	// Add 只在两处发生（均在锁内、closed 检查之后）：
-	//   1. StartSpec 锁内（pendingDispatch）：已受理但 maybeStart 尚未完成；
-	//   2. claimTerminal 锁内（inFlightTerminal）：Shutdown/Cancel 直接 claim 队列
-	//      中的任务；此时 Shutdown 已置 closed，StartSpec 不再 Add。
-	// Done 在相应流程的最终退出点调用（释放 dispatch 或 releaseInFlightTerminal）。
+	// lifecycleWg 跟踪排队任务和手动补写，Shutdown 等待它们退出。
+	// StartSpec 和 RetryPersist 在锁内确认队列仍开放后 Add。
+	// claimTerminal 在锁内接管排队任务，关停时在 Wait 前完成计数。
+	// dispatch 由 releaseDispatch 结束，终态写入由 releaseInFlightTerminal 结束。
 	//
 	// 这保证了 Go WaitGroup 的不变式：Add 必然发生在 Wait 之前：
 	//   - StartSpec 路径：Add 在锁内，closed=false；Shutdown Wait 在锁外，
@@ -347,6 +369,8 @@ type Runner struct {
 	// notifyFinished 落库前复核版本并按任务串行——旧快照跳过、新快照按序落库。
 	jobVersions  map[string]uint64
 	persistLocks map[string]*sync.Mutex
+	// 仅在终态和失败记录都写入失败时保留待补写的失败快照。
+	retrySnapshots map[string]Job
 	// onFinished 是任务终态钩子（结果持久化，托盘专项 attempt3/rework2）。
 	// 为什么是钩子而不是直接依赖 store：check 保持不依赖 store（装配方向
 	// store ← main ← api）,由 main.go 在启动时把「写库」挂进来。
@@ -523,6 +547,7 @@ func NewRunnerWithContext(parent context.Context, executor Executor) *Runner {
 		subs:             make(map[string]map[*subscriber]struct{}),
 		jobVersions:      make(map[string]uint64),
 		persistLocks:     make(map[string]*sync.Mutex),
+		retrySnapshots:   make(map[string]Job),
 		terminalClaimed:  make(map[string]struct{}),
 		inFlightTerminal: make(map[string]struct{}),
 		pendingDispatch:  make(map[string]struct{}),
@@ -579,6 +604,77 @@ func (r *Runner) Start(nodes []NodeRef, options Options) (Job, error) {
 	return r.StartSpec(Spec{Nodes: nodes, Options: options})
 }
 
+// StartSpecPriority 在独占写操作仍持有串行通道时，把关联检查放到已有排队检查之前。
+//
+// 订阅刷新成功后，关联的 AI + 纯净度检查必须紧跟刷新执行。普通手动检查可以
+// 在刷新期间先入队，但不能因此插到这次关联检查之前。该入口只允许在 exclusive
+// 已持有时使用，避免普通调用方绕过 FIFO 队列语义。
+func (r *Runner) StartSpecPriority(spec Spec) (Job, error) {
+	r.mu.Lock()
+	if r.exclusive == "" {
+		r.mu.Unlock()
+		return Job{}, errors.New("check: 没有可优先入队的独占操作")
+	}
+	r.mu.Unlock()
+
+	job, err := r.StartSpec(spec)
+	if err != nil {
+		return Job{}, err
+	}
+	if job.Status != StatusQueued {
+		return Job{}, errors.New("check: 独占关联检查未进入排队状态")
+	}
+	if err := r.promoteQueued(job.ID); err != nil {
+		return Job{}, err
+	}
+	return r.Get(job.ID)
+}
+
+// promoteQueued 将一个仍在排队的任务移到队首，并持久化所有受影响的排队位置。
+// 调用方必须在独占通道内使用，避免普通检查破坏 FIFO 顺序。
+func (r *Runner) promoteQueued(jobID string) error {
+	r.mu.Lock()
+	if r.exclusive == "" {
+		r.mu.Unlock()
+		return errors.New("check: 独占操作已释放，无法优先入队")
+	}
+	position := -1
+	for index, item := range r.queue {
+		if item.jobID == jobID {
+			position = index
+			break
+		}
+	}
+	if position <= 0 {
+		// -1 表示任务已被取消/淘汰，0 表示本来就在队首。
+		if position < 0 {
+			r.mu.Unlock()
+			return ErrNotFound
+		}
+		r.mu.Unlock()
+		return nil
+	}
+	item := r.queue[position]
+	r.queue = append([]queuedSpec{item}, append(r.queue[:position], r.queue[position+1:]...)...)
+	updates := make([]persistedSnapshot, 0, len(r.queue))
+	for index, queued := range r.queue {
+		job, ok := r.jobs[queued.jobID]
+		if !ok {
+			continue
+		}
+		job.QueuePosition = index + 1
+		snapshot := job.clone()
+		seq := r.publishLocked(queued.jobID, "queued", snapshot)
+		snapshot.persistSeq = seq
+		updates = append(updates, persistedSnapshot{job: snapshot, seq: seq})
+	}
+	r.mu.Unlock()
+	for _, update := range updates {
+		r.notifyState(update.job, update.seq)
+	}
+	return nil
+}
+
 // StartSpec 受理一次检查：空闲则立刻开跑，忙则排队并返回排队位置。
 //
 // 为什么不再返回 409：Word 表14 明确「已有任务运行时入队并显示排队位置」。
@@ -613,7 +709,7 @@ func (r *Runner) StartSpec(spec Spec) (Job, error) {
 		r.mu.Unlock()
 		return Job{}, fmt.Errorf("%w: %v", ErrRunnerClosed, err)
 	}
-	if r.active != "" && len(r.queue) >= maxQueuedJobs {
+	if (r.active != "" || r.exclusive != "" || len(r.queue) > 0) && len(r.queue) >= maxQueuedJobs {
 		r.mu.Unlock()
 		return Job{}, ErrQueueFull
 	}
@@ -747,7 +843,7 @@ func (r *Runner) maybeStart(spec Spec, jobID string) {
 		r.mu.Unlock()
 		return
 	}
-	if r.closed || r.active != "" {
+	if r.closed || r.active != "" || r.exclusive != "" || len(r.queue) > 0 {
 		if r.closed {
 			// 关停竞态：已经受理但还没开跑，直接如实落取消，不留在队列里。
 			// F-01 修订：关停取消也需先持久化再提交内存（先落库再宣告终态）。
@@ -811,31 +907,7 @@ func (r *Runner) maybeStart(spec Spec, jobID string) {
 
 				r.mu.Lock()
 				if j, ok := r.jobs[jobID]; ok {
-					if failPersistErr == nil {
-						// failed持久化成功：使用 failSnapshot 的值确保一致性
-						j.Status = failSnapshot.Status
-						j.Error = failSnapshot.Error
-						j.FinishedAt = failSnapshot.FinishedAt
-						j.QueuePosition = failSnapshot.QueuePosition
-						r.jobVersions[jobID]++
-						publishSeq := r.jobVersions[jobID]
-						publishSnapshot := j.clone()
-						publishSnapshot.persistSeq = publishSeq
-						r.publishEventOnlyLocked(jobID, "finished", publishSnapshot)
-					} else {
-						// canceled 与 failed 均持久化失败：内存标记 failed 并发布,
-						// 任务已出队未落库；重启后对账为 interrupted。
-						doubleFailErr := fmt.Sprintf("持久化彻底失败: canceled=%v, failed=%v", persistErr, failPersistErr)
-						j.Status = StatusFailed
-						j.Error = doubleFailErr
-						j.FinishedAt = failSnapshot.FinishedAt
-						j.QueuePosition = 0
-						r.jobVersions[jobID]++
-						publishSeq := r.jobVersions[jobID]
-						publishSnapshot := j.clone()
-						publishSnapshot.persistSeq = publishSeq
-						r.publishEventOnlyLocked(jobID, "finished", publishSnapshot)
-					}
+					r.publishFailureLocked(j, failSnapshot, failPersistErr)
 				}
 				r.releaseInFlightTerminal(jobID)
 				r.mu.Unlock()
@@ -867,13 +939,18 @@ func (r *Runner) maybeStart(spec Spec, jobID string) {
 	r.cancel = cancel
 	r.activeDone = make(chan struct{})
 	snapshot := job.clone()
-	seq := r.publishLocked(jobID, "started", snapshot)
-	snapshot.persistSeq = seq
+	var seq uint64
+	if spec.ResolveAtStart == nil {
+		seq = r.publishLocked(jobID, "started", snapshot)
+		snapshot.persistSeq = seq
+	}
 	r.mu.Unlock()
 
 	// 先落库再开跑：反过来的话，一个很快就跑完的任务会把「running」快照
 	// 写到终态记录之后，历史表里留下一条永远在跑的假记录。
-	r.notifyState(snapshot, seq)
+	if seq != 0 {
+		r.notifyState(snapshot, seq)
+	}
 	go r.run(ctx, jobID, spec)
 }
 
@@ -925,6 +1002,7 @@ func (r *Runner) evictLocked() {
 		// P1：淘汰任务的终态 claim 标记也清理（防止 map 无界增长）。
 		delete(r.terminalClaimed, id)
 		delete(r.inFlightTerminal, id)
+		delete(r.retrySnapshots, id)
 	}
 	r.order = kept
 }
@@ -932,6 +1010,20 @@ func (r *Runner) evictLocked() {
 func (r *Runner) run(ctx context.Context, jobID string, spec Spec) {
 	// 即使 finish 因任务被淘汰而提前返回，也必须释放 active 并唤醒 Shutdown。
 	defer r.releaseActive(jobID)
+	// 受理与开跑之间可能隔着一次订阅刷新：探测任何节点之前，先按受理时的范围
+	// 把清单换成当前快照。此刻任务已持有串行通道，刷新拿不到独占期。
+	spec, resolveErr := r.resolveAtStart(ctx, jobID, spec)
+	if resolveErr != nil {
+		r.finish(jobID, ctx, resolveErr)
+		return
+	}
+	if ctx.Err() != nil {
+		r.finish(jobID, ctx, nil)
+		return
+	}
+	if spec.ResolveAtStart != nil {
+		r.publishResolvedStart(jobID)
+	}
 	workers := r.nodeConcurrency()
 	if workers > len(spec.Nodes) {
 		workers = len(spec.Nodes)
@@ -943,7 +1035,7 @@ func (r *Runner) run(ctx context.Context, jobID string, spec Spec) {
 			}
 			r.record(jobID, index, r.execute(ctx, node, spec))
 		}
-		r.finish(jobID, ctx)
+		r.finish(jobID, ctx, nil)
 		return
 	}
 	// 有界 worker pool：固定 workers 个 goroutine 抢同一个索引通道,
@@ -976,7 +1068,71 @@ func (r *Runner) run(ctx context.Context, jobID string, spec Spec) {
 	// 必须等所有在飞检查真正退出：finish 会释放 active 并让 Shutdown 结束等待,
 	// 提前返回等于把还没回收的 listener / 内核进程留成孤儿。
 	wg.Wait()
-	r.finish(jobID, ctx)
+	r.finish(jobID, ctx, nil)
+}
+
+// resolveAtStart 在任务开跑前把 Spec.Nodes 换成当前快照（见 Spec.ResolveAtStart）。
+//
+// 解析在 Runner 锁外做：一次 SQLite 慢查询不能卡住取消、查询与新任务。任务此刻是
+// active，AcquireExclusive 会返回忙，所以解析期间不会有刷新替换节点快照。
+func (r *Runner) resolveAtStart(ctx context.Context, jobID string, spec Spec) (Spec, error) {
+	if spec.ResolveAtStart == nil {
+		return spec, nil
+	}
+	nodes, err := spec.ResolveAtStart(ctx, spec)
+	if err != nil {
+		return spec, err
+	}
+	if len(nodes) == 0 {
+		return spec, ErrNoNodes
+	}
+	unchanged := sameNodeOrder(nodes, spec.Nodes)
+	spec.Nodes = nodes
+	if unchanged {
+		// 同一批节点、同一顺序：受理时的 Total 与结果顺序仍然准确，不产生任何事件。
+		return spec, nil
+	}
+	r.mu.Lock()
+	job, ok := r.jobs[jobID]
+	if !ok {
+		r.mu.Unlock()
+		return spec, nil
+	}
+	// 节点数变了：Total 与结果槽位按新清单重置（此刻还没有任何结果）。最终清单会
+	// 随首个 running 快照一起持久化，保证 SQLite 检查点从开始就使用相同的 Total。
+	job.Total = len(nodes)
+	job.Results = make([]NodeResult, 0, len(nodes))
+	job.slots = make([]NodeResult, len(nodes))
+	job.slotsFilled = make([]bool, len(nodes))
+	r.mu.Unlock()
+	return spec, nil
+}
+
+func (r *Runner) publishResolvedStart(jobID string) {
+	r.mu.Lock()
+	job, ok := r.jobs[jobID]
+	if !ok || job.Status != StatusRunning {
+		r.mu.Unlock()
+		return
+	}
+	snapshot := job.clone()
+	seq := r.publishLocked(jobID, "started", snapshot)
+	snapshot.persistSeq = seq
+	r.mu.Unlock()
+	r.notifyState(snapshot, seq)
+}
+
+// sameNodeOrder 判断两份清单是否同一批节点且顺序一致（只比 ID）。
+func sameNodeOrder(left, right []NodeRef) bool {
+	if len(left) != len(right) {
+		return false
+	}
+	for index := range left {
+		if left[index].ID != right[index].ID {
+			return false
+		}
+	}
+	return true
 }
 
 // execute 按运行模式取结果：
@@ -1055,6 +1211,8 @@ func (r *Runner) Shutdown(ctx context.Context) error {
 	}
 	cancel := r.cancel
 	done := r.activeDone
+	exclusiveCancel := r.exclusiveCancel
+	exclusiveDone := r.exclusiveDone
 	// 排队中的任务不会自己开始，也不能在关停后"复活"：如实落取消并清空队列。
 	// F-01修订：关停取消也需先持久化再提交内存。
 	type queuedCancellation struct {
@@ -1092,6 +1250,9 @@ func (r *Runner) Shutdown(ctx context.Context) error {
 	if cancel != nil {
 		cancel()
 	}
+	if exclusiveCancel != nil {
+		exclusiveCancel()
+	}
 
 	// 关停取消也要落库：否则重启后仍显示「排队中」，与事实不符。
 	// 先持久化，成功后再提交内存并发布事件。
@@ -1127,31 +1288,7 @@ func (r *Runner) Shutdown(ctx context.Context) error {
 
 				r.mu.Lock()
 				if j, ok := r.jobs[item.jobID]; ok {
-					if failPersistErr == nil {
-						// failed持久化成功：使用 failSnapshot 的值确保一致性
-						j.Status = failSnapshot.Status
-						j.Error = failSnapshot.Error
-						j.FinishedAt = failSnapshot.FinishedAt
-						j.QueuePosition = failSnapshot.QueuePosition
-						r.jobVersions[item.jobID]++
-						publishSeq := r.jobVersions[item.jobID]
-						publishSnapshot := j.clone()
-						publishSnapshot.persistSeq = publishSeq
-						r.publishEventOnlyLocked(item.jobID, "finished", publishSnapshot)
-					} else {
-						// canceled 与 failed 均持久化失败：内存标记 failed 并发布,
-						// 任务已出队，不应再显示 queued；重启后对账为 interrupted。
-						doubleFailErr := fmt.Sprintf("持久化彻底失败: canceled=%v, failed=%v", persistErr, failPersistErr)
-						j.Status = StatusFailed
-						j.Error = doubleFailErr
-						j.FinishedAt = time.Now()
-						j.QueuePosition = 0
-						r.jobVersions[item.jobID]++
-						publishSeq := r.jobVersions[item.jobID]
-						publishSnapshot := j.clone()
-						publishSnapshot.persistSeq = publishSeq
-						r.publishEventOnlyLocked(item.jobID, "finished", publishSnapshot)
-					}
+					r.publishFailureLocked(j, failSnapshot, failPersistErr)
 				}
 				r.releaseInFlightTerminal(item.jobID)
 				r.mu.Unlock()
@@ -1219,6 +1356,13 @@ func (r *Runner) Shutdown(ctx context.Context) error {
 		return fmt.Errorf("check: 等待 queued 任务终态完成超时: %w", ctx.Err())
 	}
 
+	if exclusiveDone != nil {
+		select {
+		case <-exclusiveDone:
+		case <-ctx.Done():
+			return fmt.Errorf("check: 等待独占写操作退出超时: %w", ctx.Err())
+		}
+	}
 	if done == nil {
 		return nil
 	}
@@ -1344,7 +1488,10 @@ func (r *Runner) recordExits(taskCtx context.Context, job Job) {
 	}
 }
 
-func (r *Runner) finish(jobID string, ctx context.Context) {
+// finish 收尾一次任务。startErr 非空表示任务在探测任何节点之前就无法开跑
+// （开跑前解析节点失败，见 resolveAtStart）：如实落 failed 并带上原因，
+// 不写成「没有任何节点完成检查」。
+func (r *Runner) finish(jobID string, ctx context.Context, startErr error) {
 	// F-01 修订：持久化契约——只有成功持久化后才对外宣称完成。
 	// 新流程：准备终态 → 持久化（带重试） → 发布事件（仅在持久化成功后）。
 
@@ -1368,6 +1515,9 @@ func (r *Runner) finish(jobID string, ctx context.Context) {
 	case errors.Is(ctx.Err(), context.Canceled):
 		terminalStatus = StatusCanceled
 		terminalError = ""
+	case startErr != nil:
+		terminalStatus = StatusFailed
+		terminalError = startErr.Error()
 	case job.Completed == 0:
 		terminalStatus = StatusFailed
 		terminalError = "没有任何节点完成检查"
@@ -1421,32 +1571,7 @@ func (r *Runner) finish(jobID string, ctx context.Context) {
 		r.finishingJob = "" // 所有持久化完成，现在才清除标志
 		job, ok = r.jobs[jobID]
 		if ok {
-			if failPersistErr == nil {
-				// failed终态持久化成功：使用 failSnapshot 的值确保一致性
-				job.Status = failSnapshot.Status
-				job.Error = failSnapshot.Error
-				job.FinishedAt = failSnapshot.FinishedAt
-				r.jobVersions[jobID]++
-				publishSeq := r.jobVersions[jobID]
-				publishSnapshot := job.clone()
-				publishSnapshot.persistSeq = publishSeq
-				r.publishEventOnlyLocked(jobID, "finished", publishSnapshot)
-			} else {
-				// failed终态也无法持久化（存储彻底不可用）：
-				// 内存标记为 failed 并发布 finished，让调用方/API 明确感知到
-				// 任务已结束但结果未落库——不能继续显示 running，
-				// 否则 Get/Cancel/API 都会误认任务仍在进行。
-				// DB 中无终态记录；重启后会被对账为 interrupted。
-				doubleFailErr := fmt.Sprintf("持久化彻底失败: 终态=%v, failed=%v", persistErr, failPersistErr)
-				job.Status = StatusFailed
-				job.Error = doubleFailErr
-				job.FinishedAt = failFinishedAt
-				r.jobVersions[jobID]++
-				publishSeq := r.jobVersions[jobID]
-				publishSnapshot := job.clone()
-				publishSnapshot.persistSeq = publishSeq
-				r.publishEventOnlyLocked(jobID, "finished", publishSnapshot)
-			}
+			r.publishFailureLocked(job, failSnapshot, failPersistErr)
 		}
 		r.mu.Unlock()
 
@@ -1569,7 +1694,7 @@ type persistedSnapshot struct {
 // startNext 取出队首任务开跑，并把剩余任务的排队位置往前挪。
 func (r *Runner) startNext() {
 	r.mu.Lock()
-	if r.closed || r.active != "" || len(r.queue) == 0 {
+	if r.closed || r.active != "" || r.exclusive != "" || len(r.queue) == 0 {
 		r.mu.Unlock()
 		return
 	}
@@ -1594,8 +1719,11 @@ func (r *Runner) startNext() {
 	r.cancel = cancel
 	r.activeDone = make(chan struct{})
 	snapshot := job.clone()
-	startSeq := r.publishLocked(job.ID, "started", snapshot)
-	snapshot.persistSeq = startSeq
+	var startSeq uint64
+	if next.spec.ResolveAtStart == nil {
+		startSeq = r.publishLocked(job.ID, "started", snapshot)
+		snapshot.persistSeq = startSeq
+	}
 	// 剩余任务的排队位置整体前移一位，界面上的「排第几」不能停在旧数字上。
 	advanced := make([]persistedSnapshot, 0, len(r.queue))
 	for index, item := range r.queue {
@@ -1616,7 +1744,9 @@ func (r *Runner) startNext() {
 
 	// 开跑与前移都在锁外落库（写库慢，不能拖住队列）；顺序上先写开跑,
 	// 再写前移后的位置，避免「先写 position、后写 running」把记录写回去。
-	r.notifyState(snapshot, startSeq)
+	if startSeq != 0 {
+		r.notifyState(snapshot, startSeq)
+	}
 	for _, item := range advanced {
 		r.notifyState(item.job, item.seq)
 	}
@@ -1697,32 +1827,7 @@ func (r *Runner) Cancel(id string) error {
 
 			r.mu.Lock()
 			if j, ok := r.jobs[id]; ok {
-				if failPersistErr == nil {
-					// failed持久化成功：使用 failSnapshot 的值确保一致性
-					j.Status = failSnapshot.Status
-					j.Error = failSnapshot.Error
-					j.FinishedAt = failSnapshot.FinishedAt
-					j.QueuePosition = failSnapshot.QueuePosition
-					r.jobVersions[id]++
-					publishSeq := r.jobVersions[id]
-					publishSnapshot := j.clone()
-					publishSnapshot.persistSeq = publishSeq
-					r.publishEventOnlyLocked(id, "finished", publishSnapshot)
-				} else {
-					// canceled 与 failed 均持久化失败（存储彻底不可用）：
-					// 任务已从队列移除、不会再跑。内存标记 failed 并发布 finished,
-					// 不残留 queued 假象；重启后对账为 interrupted。
-					doubleFailErr := fmt.Sprintf("持久化彻底失败: canceled=%v, failed=%v", persistErr, failPersistErr)
-					j.Status = StatusFailed
-					j.Error = doubleFailErr
-					j.FinishedAt = time.Now()
-					j.QueuePosition = 0
-					r.jobVersions[id]++
-					publishSeq := r.jobVersions[id]
-					publishSnapshot := j.clone()
-					publishSnapshot.persistSeq = publishSeq
-					r.publishEventOnlyLocked(id, "finished", publishSnapshot)
-				}
+				r.publishFailureLocked(j, failSnapshot, failPersistErr)
 			}
 			r.releaseInFlightTerminal(id)
 			r.mu.Unlock()
@@ -1798,6 +1903,60 @@ func (r *Runner) List() []Job {
 		}
 	}
 	return items
+}
+
+// publishFailureLocked 记录终态写入失败的结果。补写沿用首次失败快照，
+// 只有内存中的任务和事件需要向调用方显示补写标记及第二次失败的原因。
+func (r *Runner) publishFailureLocked(job *Job, failed Job, writeErr error) {
+	*job = failed
+	if writeErr != nil {
+		job.PersistencePending = true
+		job.Error = fmt.Sprintf("持久化彻底失败: %s, failed=%v", failed.Error, writeErr)
+	}
+	seq := r.publishLocked(job.ID, "finished", job.clone())
+	if writeErr != nil {
+		failed.persistSeq = seq
+		r.retrySnapshots[job.ID] = failed
+	}
+}
+
+// RetryPersist 只补写保留的失败快照，复用终态版本检查和每任务落库锁。
+func (r *Runner) RetryPersist(id string) (Job, error) {
+	r.mu.Lock()
+	job, ok := r.jobs[id]
+	if !ok {
+		r.mu.Unlock()
+		return Job{}, ErrNotFound
+	}
+	saved, pending := r.retrySnapshots[id]
+	if !pending {
+		r.mu.Unlock()
+		return Job{}, ErrNotRetryable
+	}
+	if r.closed || r.parent.Err() != nil {
+		r.mu.Unlock()
+		return Job{}, ErrRunnerClosed
+	}
+	if _, writing := r.inFlightTerminal[id]; writing {
+		r.mu.Unlock()
+		return Job{}, ErrRetryInProgress
+	}
+	r.inFlightTerminal[id] = struct{}{}
+	r.lifecycleWg.Add(1)
+	r.mu.Unlock()
+
+	err := r.notifyFinished(id, saved.clone(), saved.persistSeq)
+
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	defer r.releaseInFlightTerminal(id)
+	if err != nil {
+		return job.clone(), err
+	}
+	*job = saved
+	delete(r.retrySnapshots, id)
+	r.publishLocked(id, "finished", job.clone())
+	return job.clone(), nil
 }
 
 // subscriber 是一条事件流的投递端。
@@ -1885,6 +2044,10 @@ func (r *Runner) Subscribe(id string, from int) (<-chan Event, func(), error) {
 	}
 	sub := newSubscriber(64)
 	for _, event := range r.events[id] {
+		// SSE 在首个 finished 事件后关闭，重连时跳过已补写的旧失败状态。
+		if event.Job.PersistencePending && !r.jobs[id].PersistencePending {
+			continue
+		}
 		if event.ID > from {
 			sub.offer(event)
 		}

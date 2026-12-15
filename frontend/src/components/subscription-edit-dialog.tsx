@@ -11,6 +11,8 @@ import { useUpdateSubscription } from '../api/catalog'
 import { errorMessage } from '../api/client'
 import { describeCron } from './schedule-panel'
 import { NetworkRequestProfileFields } from './import-subscription-dialog'
+import { DialogShell } from './dialog-shell'
+import { useDialogFocus } from './use-dialog-focus'
 
 /**
  * 检测脱敏占位符：路径被整体替换为 /***，或任意参数值在 URL 解码后恰好为 ***。
@@ -65,28 +67,40 @@ export function SubscriptionEditDialog({
   item,
   onClose,
   onSaved,
+  scopeClassName,
 }: {
   open: boolean
   item: Subscription | null
   onClose: () => void
   onSaved?: (message: string) => void
+  scopeClassName?: string
 }) {
   if (!open || !item) return null
   // key 绑定订阅 id：换一条订阅就重挂载，表单状态天然重置，
   // 不需要在 effect 里 setState（那会触发级联渲染，也被 lint 禁止）。
-  return <SubscriptionEditDialogContent key={item.id} item={item} onClose={onClose} onSaved={onSaved} />
+  return <SubscriptionEditDialogContent
+    key={item.id}
+    item={item}
+    onClose={onClose}
+    onSaved={onSaved}
+    scopeClassName={scopeClassName}
+  />
 }
 
 function SubscriptionEditDialogContent({
   item,
   onClose,
   onSaved,
+  scopeClassName,
 }: {
   item: Subscription
   onClose: () => void
   onSaved?: (message: string) => void
+  scopeClassName?: string
 }) {
   const update = useUpdateSubscription()
+  // 遮罩、关闭按钮、Esc 与下面的取消 / 保存成功共用 dialog.close：保存进行中一律不关闭，关闭后回焦触发器。
+  const dialog = useDialogFocus(onClose, { busy: update.isPending })
   const initialCron = item.updateCron ?? ''
   const startsCustom = !isPresetCron(initialCron)
   const [name, setName] = useState(item.name)
@@ -157,7 +171,7 @@ function SubscriptionEditDialogContent({
       {
         onSuccess: () => {
           onSaved?.(`已保存「${name.trim()}」，${SUBSCRIPTION_SYNC_NOTE}`)
-          onClose()
+          dialog.close()
         },
         onError: (mutationError) => setError(errorMessage(mutationError)),
       },
@@ -165,14 +179,16 @@ function SubscriptionEditDialogContent({
   }
 
   return (
-    <div className="app-dialog" role="presentation">
-      <div className="app-dialog__backdrop" onClick={onClose} />
-      <div className="app-dialog__panel app-dialog__panel--edit" role="dialog" aria-modal="true" aria-label="编辑订阅">
-        <header className="app-dialog__head">
-          <h2 className="app-dialog__title">编辑订阅</h2>
-        </header>
-        <form className="app-dialog__form" onSubmit={submit}>
-          <div className="app-dialog__body app-edit-form">
+    <DialogShell
+      title="编辑订阅"
+      closeLabel="关闭编辑对话框"
+      edit
+      testId="subscription-edit-dialog"
+      scopeClassName={scopeClassName}
+      dialog={dialog}
+    >
+      <form className="app-dialog__form" onSubmit={submit}>
+        <div className="app-dialog__body app-edit-form">
             <label className="app-field">
               <span className="app-field__label">名称</span>
               <input
@@ -302,10 +318,10 @@ function SubscriptionEditDialogContent({
               </label>
             </div>
 
-            {error && <p className="app-note-inline app-note-inline--danger">{error}</p>}
+            {error && <p className="app-note-inline app-note-inline--danger" role="alert">{error}</p>}
           </div>
           <div className="app-dialog__foot">
-            <Button variant="ghost" type="button" onClick={onClose}>
+            <Button variant="ghost" type="button" onClick={dialog.close} disabled={update.isPending}>
               取消
             </Button>
             <Button type="submit" variant="primary" loading={update.isPending}>
@@ -313,7 +329,6 @@ function SubscriptionEditDialogContent({
             </Button>
           </div>
         </form>
-      </div>
-    </div>
+    </DialogShell>
   )
 }

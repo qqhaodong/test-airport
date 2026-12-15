@@ -620,6 +620,18 @@ describe('导入：三种方式、草稿保留与单来源批量提交', () => {
     fireEvent.click(within(guide()).getByRole('tab', { name: '订阅链接' }))
 
     expect(urlInput(1).value).toBe('https://draft.example.com/sub')
+    fireEvent.keyDown(tabs[0]!, { key: 'ArrowRight' })
+    expect(document.activeElement).toBe(tabs[1])
+    expect(tabs[1]?.getAttribute('aria-selected')).toBe('true')
+    fireEvent.keyDown(tabs[1]!, { key: 'Home' })
+    expect(document.activeElement).toBe(tabs[0])
+    expect(tabs[0]?.getAttribute('aria-selected')).toBe('true')
+    fireEvent.keyDown(tabs[0]!, { key: 'End' })
+    expect(document.activeElement).toBe(tabs[2])
+    expect(tabs[2]?.getAttribute('aria-selected')).toBe('true')
+    fireEvent.keyDown(tabs[2]!, { key: 'ArrowLeft' })
+    expect(document.activeElement).toBe(tabs[1])
+    expect(tabs[1]?.getAttribute('aria-selected')).toBe('true')
     expect((within(guide()).getByLabelText('订阅内容') as HTMLTextAreaElement).value).toBe(
       'ss://draft-content',
     )

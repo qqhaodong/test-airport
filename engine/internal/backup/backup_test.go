@@ -124,11 +124,12 @@ func TestValidateRejectsUnsafeBackups(t *testing.T) {
 		{"设置为零值", func(p *Payload) { p.Settings = settings.Settings{} }, "设置为空"},
 		// Task 9：lanAccess 已是合法设置（真实生效的开关），备份恢复不再拒绝它，
 		// 由 settings.Validate 统一口径。
-		{"Cron 不是五段", func(p *Payload) { p.Schedules[0].Cron = "每 6 小时" }, "5 个字段"},
-		{"Cron 越界", func(p *Payload) { p.Schedules[0].Cron = "0 25 * * *" }, "小时字段"},
-		{"任务没有检查项", func(p *Payload) { p.Schedules[0].CheckItems = nil }, "没有选择检查项"},
-		{"任务没有名称", func(p *Payload) { p.Schedules[0].Name = "  " }, "缺少名称"},
-		{"检查范围不认识", func(p *Payload) { p.Schedules[0].Scope = "some" }, "不认识"},
+		{"Cron 不是五段", func(p *Payload) { p.Schedules[0].Cron = "每 6 小时" }, "不合法"},
+		{"Cron 越界", func(p *Payload) { p.Schedules[0].Cron = "0 25 * * *" }, "不合法"},
+		{"任务没有检查项", func(p *Payload) { p.Schedules[0].CheckItems = nil }, "不合法"},
+		{"任务没有名称", func(p *Payload) { p.Schedules[0].Name = "  " }, "不合法"},
+		{"检查项不认识", func(p *Payload) { p.Schedules[0].CheckItems = []string{"bogus"} }, "不认识"},
+		{"检查范围不认识", func(p *Payload) { p.Schedules[0].Scope = "some" }, "不合法"},
 		{"任务数量超过上限", func(p *Payload) {
 			p.Schedules = make([]ScheduleMeta, 101)
 			for index := range p.Schedules {
@@ -151,6 +152,69 @@ func TestValidateRejectsUnsafeBackups(t *testing.T) {
 				t.Fatalf("错误信息应提到 %q，实际: %v", testCase.want, err)
 			}
 		})
+	}
+}
+
+// 恢复与接口创建/修改任务共用同一套校验：备份里带进来的任务也必须合法，
+// 空 scope 归一化为全部节点，空白检查项被过滤，重复项被去重。
+func TestNormalizeScheduleMatchesInterfaceRules(t *testing.T) {
+	normalized, err := NormalizeSchedule(ScheduleMeta{
+		Name: "  每日巡检  ", Enabled: true, Cron: "  0 9 * * *  ",
+		CheckItems: []string{" ai ", "", "ai", store.ItemPurity}, Scope: "",
+	})
+	if err != nil {
+		t.Fatalf("合法任务应通过规范化: %v", err)
+	}
+	if normalized.Name != "每日巡检" || normalized.Cron != "0 9 * * *" {
+		t.Fatalf("名称与 Cron 应被 trim: %+v", normalized)
+	}
+	if normalized.Scope != store.ScopeAllNodes {
+		t.Fatalf("空 scope 应默认 all-nodes，实际 %q", normalized.Scope)
+	}
+	if len(normalized.CheckItems) != 2 || normalized.CheckItems[0] != store.ItemAI || normalized.CheckItems[1] != store.ItemPurity {
+		t.Fatalf("空白过滤、去重后检查项不符: %+v", normalized.CheckItems)
+	}
+	if len([]rune(normalized.Name)) > 60 {
+		t.Fatalf("名称超长应被拒绝: %q", normalized.Name)
+	}
+
+	invalid := []ScheduleMeta{
+		{Name: "", Cron: "0 9 * * *", CheckItems: []string{store.ItemAI}},
+		{Name: strings.Repeat("字", 61), Cron: "0 9 * * *", CheckItems: []string{store.ItemAI}},
+		{Name: "任务", Cron: "每 6 小时", CheckItems: []string{store.ItemAI}},
+		{Name: "任务", Cron: "0 25 * * *", CheckItems: []string{store.ItemAI}},
+		{Name: "任务", Cron: "0 9 * * *", CheckItems: nil},
+		{Name: "任务", Cron: "0 9 * * *", CheckItems: []string{"bogus"}},
+		{Name: "任务", Cron: "0 9 * * *", CheckItems: []string{store.ItemAI}, Scope: "some"},
+	}
+	for index, item := range invalid {
+		if _, err := NormalizeSchedule(item); err == nil {
+			t.Fatalf("第 %d 个非法任务应被拒绝: %+v", index+1, item)
+		}
+	}
+}
+
+// 非法任务不得进入恢复：Apply 在事务前规范化，任一不合法整体拒绝。
+func TestApplyRejectsInvalidSchedulesBeforeTransaction(t *testing.T) {
+	st := openBackupStore(t)
+	ctx := context.Background()
+	payload := Payload{
+		Version:  Version,
+		Settings: settings.Default(),
+		Schedules: []ScheduleMeta{
+			{Name: "好任务", Enabled: true, Cron: "0 9 * * *", CheckItems: []string{store.ItemAI}},
+			{Name: "坏任务", Enabled: true, Cron: "每 6 小时", CheckItems: []string{store.ItemAI}},
+		},
+	}
+	if _, err := Apply(ctx, st, payload, testNext); err == nil {
+		t.Fatal("非法任务应被整体拒绝")
+	}
+	items, err := st.ListSchedules(ctx)
+	if err != nil {
+		t.Fatalf("读取任务失败: %v", err)
+	}
+	if len(items) != 0 {
+		t.Fatalf("拒绝时不得写入任何任务，实际 %d 个", len(items))
 	}
 }
 

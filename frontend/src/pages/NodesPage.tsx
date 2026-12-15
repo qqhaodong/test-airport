@@ -27,7 +27,7 @@ import { formatDateTime, formatNumber } from '../lib/format'
 import { createNodeCheckSession, isAcceptedNodeCheck } from '../lib/node-check-session'
 import type { NodeCheckScope } from '../lib/node-check-session'
 import { generateRequestId } from '../lib/request-id'
-import { describeSourceAccounting } from '../components/import-accounting'
+import { describeAutoCheckFailure, describeSourceAccounting } from '../components/import-accounting'
 import { describeCron } from '../components/schedule-panel'
 import { CHECKS_UNAVAILABLE_HINT, CHECKS_UNAVAILABLE_NOTICE } from '../components/checks-gate'
 import { ImportSubscriptionDialog } from '../components/import-subscription-dialog'
@@ -66,6 +66,10 @@ const AI_BADGE_LABELS: Record<(typeof AI_SERVICE_KEYS)[number], string> = {
 const CHECK_ITEMS_FOR_NODE_ACTIONS = ['ai', 'purity']
 
 const REGION_LOCAL = '__local__'
+
+const NODES_PAGE_SIZE = 250
+
+type PageGroup = { id: string; nodes: ProxyNode[]; count: number }
 
 const recheckSession = createNodeCheckSession()
 const CHECK_FEEDBACK = {
@@ -138,6 +142,8 @@ export function NodesPage() {
   const [sort, setSort] = useState<{ key: SortKey; dir: 'asc' | 'desc' } | null>(null)
   // 表7 订阅分组折叠；表10 右键菜单；复制成功的轻提示。
   const [collapsedGroups, setCollapsedGroups] = useState<string[]>([])
+  const [page, setPage] = useState(1)
+  const [focusPager, setFocusPager] = useState(false)
   const [contextMenu, setContextMenu] = useState<{ nodeId: string; x: number; y: number } | null>(null)
   const [contextMenuRow, setContextMenuRow] = useState<HTMLElement | null>(null)
   const [toast, setToast] = useState<string | null>(null)
@@ -296,11 +302,56 @@ export function NodesPage() {
     return Array.from(map.entries())
   }, [nodes])
 
+  const visibleCount = groups.reduce(
+    (sum, [id, list]) => sum + (collapsedGroups.includes(id) ? 0 : list.length),
+    0,
+  )
+  const totalPages = Math.max(1, Math.ceil(visibleCount / NODES_PAGE_SIZE))
+  const safePage = Math.min(Math.max(1, page), totalPages)
+  const pageStart = (safePage - 1) * NODES_PAGE_SIZE
+  const pageEnd = pageStart + NODES_PAGE_SIZE
+  const pageGroups = useMemo<PageGroup[]>(() => {
+    const out: PageGroup[] = []
+    let offset = 0
+    for (const [id, list] of groups) {
+      if (collapsedGroups.includes(id)) {
+        out.push({ id, nodes: [], count: list.length })
+        continue
+      }
+      const groupStart = offset
+      offset += list.length
+      const from = Math.max(pageStart, groupStart)
+      const to = Math.min(pageEnd, offset)
+      if (from < to) out.push({ id, nodes: list.slice(from - groupStart, to - groupStart), count: list.length })
+    }
+    return out
+  }, [groups, collapsedGroups, pageStart, pageEnd])
+  const topPagerRef = useRef<HTMLElement>(null)
+  const listTopRef = useRef<HTMLElement>(null)
+  const prevPageRef = useRef(safePage)
+
+  useLayoutEffect(() => {
+    if (prevPageRef.current === safePage) return
+    prevPageRef.current = safePage
+    listTopRef.current?.scrollIntoView?.({ block: 'start' })
+  }, [safePage])
+
+  useLayoutEffect(() => {
+    if (!focusPager || totalPages <= 1) return
+    const label = safePage >= totalPages ? '上一页' : '下一页'
+    const button = topPagerRef.current?.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)
+    if (button) {
+      button.focus({ preventScroll: true })
+      setFocusPager(false)
+    }
+  }, [focusPager, safePage, totalPages])
+
   /**
    * 「清空搜索」只撤关键词（PRD 5.1.2 搜不到态）：协议、订阅、地区、AI 状态与
    * URL 预设全部保留，否则用户刚设好的筛选会被一次点击顺手抹掉。
    */
   const clearSearch = () => {
+    setPage(1)
     setSearch('')
     setDebouncedSearch('')
   }
@@ -310,6 +361,7 @@ export function NodesPage() {
    * 它由筛空态的按钮触发，那个状态本身就没有搜索词；这里不越权清掉输入框。
    */
   const clearFilters = () => {
+    setPage(1)
     setProtocol('')
     setSubscriptionId('')
     setRegion('')
@@ -374,14 +426,9 @@ export function NodesPage() {
     setRefreshNotice(null)
     refreshSubscription.mutate(subscription.id, {
       onSuccess: (result) => {
-        const auto = result.autoCheck
-        if (auto && !auto.started) {
-          setRefreshNotice({
-            tone: 'danger',
-            text:
-              `联动检查未发起：${auto.message ?? '原因未说明'}` +
-              (auto.advice ? `（下一步：${auto.advice}）` : ''),
-          })
+        const failure = describeAutoCheckFailure(result.autoCheck)
+        if (failure) {
+          setRefreshNotice({ tone: 'danger', text: failure })
           return
         }
         setRefreshNotice({
@@ -550,11 +597,12 @@ export function NodesPage() {
       <button
         type="button"
         className="app-table__sort"
-        onClick={() =>
+        onClick={() => {
+          setPage(1)
           setSort((prev) =>
             prev?.key === key ? { key, dir: prev.dir === 'asc' ? 'desc' : 'asc' } : { key, dir: 'asc' },
           )
-        }
+        }}
       >
         {label}
         <span className="app-table__sort-arrow" aria-hidden="true">
@@ -651,7 +699,10 @@ export function NodesPage() {
             placeholder="搜索节点、IP 或域名"
             value={search}
             disabled={!subscriptionsEnabled}
-            onChange={(event) => setSearch(event.target.value)}
+            onChange={(event) => {
+              setPage(1)
+              setSearch(event.target.value)
+            }}
             aria-label="搜索节点"
           />
         </label>
@@ -660,7 +711,10 @@ export function NodesPage() {
           aria-label="订阅筛选"
           value={subscriptionId}
           disabled={!subscriptionsEnabled || subscriptions.length === 0}
-          onChange={(event) => setSubscriptionId(event.target.value)}
+          onChange={(event) => {
+            setPage(1)
+            setSubscriptionId(event.target.value)
+          }}
         >
           <option value="">全部订阅</option>
           {subscriptions.map((item) => (
@@ -674,7 +728,10 @@ export function NodesPage() {
           aria-label="协议筛选"
           value={protocol}
           disabled={!subscriptionsEnabled}
-          onChange={(event) => setProtocol(event.target.value)}
+          onChange={(event) => {
+            setPage(1)
+            setProtocol(event.target.value)
+          }}
         >
           <option value="">全部协议</option>
           {PROTOCOL_OPTIONS.map(([value, label]) => (
@@ -687,7 +744,10 @@ export function NodesPage() {
           className="app-select"
           aria-label="地区筛选"
           value={region}
-          onChange={(event) => setRegion(event.target.value)}
+          onChange={(event) => {
+            setPage(1)
+            setRegion(event.target.value)
+          }}
         >
           <option value="">全部地区</option>
           {regions.map((code) => (
@@ -704,6 +764,7 @@ export function NodesPage() {
           value={aiFilter}
           disabled={!subscriptionsEnabled}
           onChange={(event) => {
+            setPage(1)
             setAiFilter(event.target.value)
             if (searchParams.get('ai') !== null) setSearchParams({}, { replace: true })
           }}
@@ -741,7 +802,11 @@ export function NodesPage() {
         </div>
       )}
 
-      <section className="app-nodes-section" aria-label="节点列表">
+      <section
+        ref={listTopRef}
+        className="app-nodes-section"
+        aria-label="节点列表"
+      >
         {batchError && <Banner tone="warning" title="检查未确认" description={batchError} />}
         {groupError && <Banner tone="warning" title="本组检查未确认" description={groupError} />}
         {/* 配置修订失效提示（最新体检结果视图）：过期 ≠ 故障——历史结论照旧展示，
@@ -877,56 +942,59 @@ export function NodesPage() {
                 正在更新…
               </div>
             )}
-            {groups.map(([groupId, groupNodes]) => {
+            {pageGroups.map(({ id: groupId, nodes: groupNodes, count: groupCount }) => {
               const subscription = subscriptions.find((item) => item.id === groupId)
               const collapsed = collapsedGroups.includes(groupId)
+              const groupOnPage = groupNodes.length > 0
+              const showHead = groupOnPage || collapsed
               return (
                 <div key={groupId} className="app-table__group-block" data-testid={`node-group-${groupId}`}>
-                  <div className="app-table__group-head" role="row">
-                    <button
-                      type="button"
-                      className="app-table__group-toggle"
-                      aria-expanded={!collapsed}
-                      aria-label={`${collapsed ? '展开' : '折叠'}订阅分组 ${subscription?.name ?? groupId}`}
-                      title={
-                        subscription
-                          ? `${subscription.name}\n更新频率：${describeCron(subscription.updateCron ?? '')}`
-                          : undefined
-                      }
-                      onClick={() => toggleGroup(groupId)}
-                    >
-                      <span className="app-table__group-dot" aria-hidden="true" />
-                      <span className="app-table__group-name">{subscription?.name ?? groupId}</span>
-                      <span className="app-tag app-table__group-count">{formatNumber(groupNodes.length)} 个节点</span>
-                      <span className="app-muted app-table__group-time">
-                        {subscription?.lastRefreshedAt ? `更新于 ${formatDateTime(subscription.lastRefreshedAt)}` : '尚未拉取'}
-                      </span>
-                    </button>
-                    <div className="app-row">
-                      <Button
-                        size="sm"
-                        disabled={!subscription || refreshSubscription.isPending}
-                        onClick={() => subscription && pullSubscription(subscription)}
-                        title="拉取最新订阅并刷新该组节点"
-                      >
-                        拉取
-                      </Button>
-                      <Button
-                        size="sm"
-                        disabled={!checksReady || !subscription || groupBusyId !== null}
-                        onClick={() => subscription && void runGroup(subscription.id)}
+                  {showHead && (
+                    <div className="app-table__group-head" role="row">
+                      <button
+                        type="button"
+                        className="app-table__group-toggle"
+                        aria-expanded={!collapsed}
+                        aria-label={`${collapsed ? '展开' : '折叠'}订阅分组 ${subscription?.name ?? groupId}`}
                         title={
-                          checksReady
-                            ? '以该订阅为范围发起 AI + 纯净度检查'
-                            : CHECKS_UNAVAILABLE_HINT
+                          subscription
+                            ? `${subscription.name}\n更新频率：${describeCron(subscription.updateCron ?? '')}`
+                            : undefined
                         }
+                        onClick={() => toggleGroup(groupId)}
                       >
-                        检查本组
-                      </Button>
+                        <span className="app-table__group-dot" aria-hidden="true" />
+                        <span className="app-table__group-name">{subscription?.name ?? groupId}</span>
+                        <span className="app-tag app-table__group-count">{formatNumber(groupCount)} 个节点</span>
+                        <span className="app-muted app-table__group-time">
+                          {subscription?.lastRefreshedAt ? `更新于 ${formatDateTime(subscription.lastRefreshedAt)}` : '尚未拉取'}
+                        </span>
+                      </button>
+                      <div className="app-row">
+                        <Button
+                          size="sm"
+                          disabled={!subscription || refreshSubscription.isPending}
+                          onClick={() => subscription && pullSubscription(subscription)}
+                          title="拉取最新订阅并刷新该组节点"
+                        >
+                          拉取
+                        </Button>
+                        <Button
+                          size="sm"
+                          disabled={!checksReady || !subscription || groupBusyId !== null}
+                          onClick={() => subscription && void runGroup(subscription.id)}
+                          title={
+                            checksReady
+                              ? '以该订阅为范围发起 AI + 纯净度检查'
+                              : CHECKS_UNAVAILABLE_HINT
+                          }
+                        >
+                          检查本组
+                        </Button>
+                      </div>
                     </div>
-                  </div>
-                  {!collapsed &&
-                    groupNodes.map((node) => {
+                  )}
+                  {!collapsed && groupOnPage && groupNodes.map((node) => {
                       const latest = latestFor(node.id)
                       const overall = nodeOverallState(latest)
                       const purity = purityByNode.get(node.id)
@@ -1068,13 +1136,43 @@ export function NodesPage() {
                           </span>
                         </div>
                       )
-                    })}
+                  })}
                 </div>
               )
             })}
           </div>
         )}
       </section>
+
+      {totalPages > 1 && (
+        <nav ref={topPagerRef} className="app-pager" aria-label="节点分页">
+          <span className="app-filter-count" aria-live="polite" data-testid="nodes-pager-info">
+            第 {safePage} / {totalPages} 页 · 共 {formatNumber(visibleCount)} 个节点
+          </span>
+          <Button
+            size="sm"
+            disabled={safePage <= 1}
+            onClick={() => {
+              setFocusPager(true)
+              setPage((prev) => Math.max(1, Math.min(prev, totalPages) - 1))
+            }}
+            aria-label="上一页"
+          >
+            上一页
+          </Button>
+          <Button
+            size="sm"
+            disabled={safePage >= totalPages}
+            onClick={() => {
+              setFocusPager(true)
+              setPage((prev) => Math.min(totalPages, Math.max(prev, 1) + 1))
+            }}
+            aria-label="下一页"
+          >
+            下一页
+          </Button>
+        </nav>
+      )}
 
       {selectedId && detail && (
         <NodeDetailDrawer

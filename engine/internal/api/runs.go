@@ -121,6 +121,7 @@ func (s *Server) handleCreateRun(w http.ResponseWriter, r *http.Request) {
 		SpeedVolumeMB:   speedMB,
 		ClientRequestID: req.ClientRequestID,
 		QueuedBy:        "manual",
+		ResolveAtStart:  s.resolveSpecNodesAtStart,
 	})
 	switch {
 	case errors.Is(err, check.ErrQueueFull):
@@ -344,6 +345,88 @@ func sameIDs(left, right []string) bool {
 	return true
 }
 
+// resolveSpecNodesAtStart 是检查开跑前的节点解析（check.Spec.ResolveAtStart）。
+//
+// 受理时解析的清单到开跑时可能已经过期：检查在订阅刷新的独占期里受理时只排队，刷新
+// 成功后整体替换节点快照，受理时的节点 ID 已被删除。所以任务真正持有串行通道之后
+// （此时不会再有刷新并发）、探测任何节点之前，按**受理时的范围**重新取一次快照：
+//   - 全部 / 按订阅 / 按地区：按同一范围口径取当前节点，新快照里的新节点也在内；
+//   - 手动选择（含定时任务「仅 AI 可用」的收窄清单）：只认受理时那批节点里仍存在的，
+//     绝不扩大——选中的节点被刷新下线后，这次检查少跑它们，而不是改跑别的节点。
+//
+// 顺序沿用受理时的顺序，新出现的节点排在后面：清单没变时任务对外的 Total 与
+// 结果顺序都不动。刷新失败时节点表没被改动，重新解析得到的仍是受理时的那批节点。
+func (s *Server) resolveSpecNodesAtStart(ctx context.Context, spec check.Spec) ([]check.NodeRef, error) {
+	if s.nodeRefs == nil {
+		return nil, errors.New("本地数据库未就绪")
+	}
+	var resolved []check.NodeRef
+	switch spec.Scope.Kind {
+	case check.ScopeAll, check.ScopeSubscription, check.ScopeRegion:
+		nodes, _, failure := s.resolveRunScope(ctx, spec.Scope)
+		if failure != nil {
+			return nil, errors.New(failure.message)
+		}
+		resolved = nodes
+	default:
+		ids := acceptedNodeIDs(spec.Nodes)
+		if len(ids) == 0 {
+			return nil, check.ErrNoNodes
+		}
+		nodes, err := s.nodeRefs(ctx, ids)
+		if err != nil {
+			return nil, err
+		}
+		if len(nodes) == 0 {
+			return nil, fmt.Errorf("%w：选中的节点在排队期间已被移除（订阅刷新）", check.ErrNoNodes)
+		}
+		resolved = nodes
+	}
+	if len(resolved) == 0 {
+		return nil, check.ErrNoNodes
+	}
+	return keepAcceptedOrder(spec.Nodes, resolved), nil
+}
+
+// acceptedNodeIDs 取受理时清单里的节点 id（去重、去空）。
+func acceptedNodeIDs(nodes []check.NodeRef) []string {
+	ids := make([]string, 0, len(nodes))
+	seen := make(map[string]bool, len(nodes))
+	for _, node := range nodes {
+		if node.ID == "" || seen[node.ID] {
+			continue
+		}
+		seen[node.ID] = true
+		ids = append(ids, node.ID)
+	}
+	return ids
+}
+
+// keepAcceptedOrder 让重新解析出的清单沿用受理时的顺序，新出现的节点排在后面。
+func keepAcceptedOrder(accepted, resolved []check.NodeRef) []check.NodeRef {
+	current := make(map[string]check.NodeRef, len(resolved))
+	for _, node := range resolved {
+		current[node.ID] = node
+	}
+	ordered := make([]check.NodeRef, 0, len(resolved))
+	taken := make(map[string]bool, len(resolved))
+	for _, node := range accepted {
+		fresh, ok := current[node.ID]
+		if !ok || taken[node.ID] {
+			continue
+		}
+		ordered = append(ordered, fresh)
+		taken[node.ID] = true
+	}
+	for _, node := range resolved {
+		if !taken[node.ID] {
+			ordered = append(ordered, node)
+			taken[node.ID] = true
+		}
+	}
+	return ordered
+}
+
 // handleNodeExitHistory 回答「这个节点上次出口是什么、这次有没有漂」。
 //
 // 表7 的「漂移」标记与 5.2.2④ 的「与上次检查一致」都要可查询，
@@ -564,6 +647,25 @@ func (s *Server) handleCancelRun(w http.ResponseWriter, r *http.Request) {
 	}
 	job, _ := s.runs.Get(id)
 	s.writeJSON(w, http.StatusAccepted, job)
+}
+
+// handleRetryRun 只尝试保存已完成任务的结果，避免重复执行节点检查。
+func (s *Server) handleRetryRun(w http.ResponseWriter, r *http.Request) {
+	job, err := s.runs.RetryPersist(chi.URLParam(r, "id"))
+	switch {
+	case err == nil:
+		s.writeJSON(w, http.StatusOK, job)
+	case errors.Is(err, check.ErrNotFound):
+		s.writeError(w, http.StatusNotFound, "RUN_NOT_FOUND", "该检查记录不存在或已被清理", nil)
+	case errors.Is(err, check.ErrNotRetryable):
+		s.writeError(w, http.StatusConflict, "NOT_RETRYABLE", "该任务没有待补写的结果", nil)
+	case errors.Is(err, check.ErrRetryInProgress):
+		s.writeError(w, http.StatusConflict, "RETRY_IN_PROGRESS", "该任务正在补写，请稍候", nil)
+	case errors.Is(err, check.ErrRunnerClosed):
+		s.writeError(w, http.StatusServiceUnavailable, "CHECKS_UNAVAILABLE", "检查队列正在关闭", nil)
+	default:
+		s.writeError(w, http.StatusInternalServerError, "PERSISTENCE_UNCONFIRMED", "补写失败，请稍候重试", nil)
+	}
 }
 
 // handleRunEvents 是 SSE 进度流。

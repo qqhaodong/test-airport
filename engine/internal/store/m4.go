@@ -53,6 +53,10 @@ const thresholdsKey = "recommendation.thresholds"
 
 // GetThresholds 读取门槛；未设置时返回 ErrSettingNotFound，由调用方决定默认值。
 func (s *Store) GetThresholds(ctx context.Context) (Thresholds, error) {
+	return BackupReader{db: s.db}.GetThresholds(ctx)
+}
+
+func (s BackupReader) GetThresholds(ctx context.Context) (Thresholds, error) {
 	var raw string
 	err := s.db.QueryRowContext(ctx, `SELECT value FROM settings WHERE key = ?`, thresholdsKey).Scan(&raw)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -188,6 +192,10 @@ func (s *Store) ListExportRecords(ctx context.Context, limit int) ([]ExportRecor
 // 备份传 100000 实际只读到 100 条，101 条记录的备份缺最后一条。UI 分页口径保持
 // 不变；备份/全量消费场景用本方法读完整历史。本地单人使用，全量读取开销可忽略。
 func (s *Store) ListAllExportRecords(ctx context.Context) ([]ExportRecord, error) {
+	return BackupReader{db: s.db}.ListAllExportRecords(ctx)
+}
+
+func (s BackupReader) ListAllExportRecords(ctx context.Context) ([]ExportRecord, error) {
 	rows, err := s.db.QueryContext(ctx,
 		`SELECT id, created_at, template, node_count, credential_mode, file_name, validated_at,
 		        node_ids, mixed_port, sort_by_score, resolved_node_ids
@@ -443,6 +451,10 @@ func (s *Store) SetSetting(ctx context.Context, key, value string) error {
 
 // GetSetting 读取设置项；不存在时返回 ErrSettingNotFound。
 func (s *Store) GetSetting(ctx context.Context, key string) (string, error) {
+	return BackupReader{db: s.db}.GetSetting(ctx, key)
+}
+
+func (s BackupReader) GetSetting(ctx context.Context, key string) (string, error) {
 	var value string
 	err := s.db.QueryRowContext(ctx, `SELECT value FROM settings WHERE key = ?`, key).Scan(&value)
 	if errors.Is(err, sql.ErrNoRows) {

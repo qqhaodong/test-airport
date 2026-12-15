@@ -16,7 +16,7 @@ import { useEngine } from '../api/engine-context'
 import { listAllNodes } from '../api/catalog'
 import type { RunJob } from '@ipcheck/contracts'
 import type { ProxyNode } from '@ipcheck/contracts'
-import { FirstRunEntryBar } from '../components/first-run-guide'
+import { FirstRunEntryBar } from '../components/first-run-entry-bar'
 import { LineChart } from '../components/charts'
 import { onGuideChange, readGuideState, requestGuideOpen, skipGuide } from '../lib/guide'
 

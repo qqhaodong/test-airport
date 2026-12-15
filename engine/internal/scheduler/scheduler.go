@@ -16,6 +16,7 @@ import (
 	"sync"
 	"time"
 
+	"ipcheck/engine/internal/check"
 	"ipcheck/engine/internal/cron"
 	"ipcheck/engine/internal/store"
 )
@@ -218,9 +219,19 @@ func (s *Service) Tick(ctx context.Context) ([]Result, error) {
 
 // tickSubscriptions 处理订阅更新队列：到点拉取一次，并把下次时间推进。
 //
-// 与检查队列的差别：订阅刷新不占检查探测队列，所以「互斥」只体现在配置同源
-// （表29 底部说明：订阅更新计划与定时任务·订阅更新共用同一份配置）；
-// 「合并」沿用同一口径——休眠错过的多次触发只拉一次，不重复轰炸订阅服务器。
+// 与检查共用同一个全局串行通道（P1-001）：刷新会整体替换节点快照与运行配置，
+// 执行体在检查运行或排队时返回包装了 check.ErrBusy 的错误。
+//
+// next_update_at 的推进口径：
+//   - 忙：保留原值并 continue，订阅保持到期，下一个 tick（或重启后）再试——这次更新
+//     还欠着，不能因为队列暂时被检查占用就算作已执行；
+//   - 普通失败：与原先的 Cron 行为一致，照常推进到下一个 Cron 时刻。失败原因已由
+//     执行体写进 last_error、并记入 LastResult；不推进的话，一个持续失败的订阅源
+//     会在每个 tick（15 秒）被无限重试，等于对订阅服务器做固定频率的重试轰炸；
+//   - 成功：推进到下一个 Cron 时刻。
+//
+// 欠账落在数据库里，进程重启后同样会补拉。
+// 「合并」沿用检查口径——休眠错过的多次触发只拉一次，不重复轰炸订阅服务器。
 func (s *Service) tickSubscriptions(ctx context.Context, now time.Time) error {
 	if s.store == nil {
 		return nil
@@ -246,7 +257,12 @@ func (s *Service) tickSubscriptions(ctx context.Context, now time.Time) error {
 			next, _ = spec.Next(now, s.Location())
 		}
 		if refresh != nil {
-			if refreshErr := refresh(ctx, sub.ID); refreshErr != nil {
+			if refreshErr := refresh(ctx, sub.ID); isRefreshBusy(refreshErr) {
+				// 忙不是失败：保留原 next_update_at，下一个 tick（或重启后）再试。
+				s.setLast("订阅更新排队中：" + sub.Name + "（等待当前检查结束）")
+				continue
+			} else if refreshErr != nil {
+				// 失败照常推进到下一个 Cron 时刻（原因已落 last_error），不在每个 tick 重试。
 				s.setLast("订阅更新失败：" + sub.Name + "（" + refreshErr.Error() + "）")
 			} else {
 				s.setLast("已自动更新订阅：" + sub.Name + "（" + now.Format("15:04") + "）")
@@ -259,6 +275,12 @@ func (s *Service) tickSubscriptions(ctx context.Context, now time.Time) error {
 		}
 	}
 	return nil
+}
+
+// isRefreshBusy 判定刷新是否因串行通道被检查占用而未执行。
+// check.ErrExclusiveBusy 包装了 check.ErrBusy，这里两者都认，外加本包的 ErrBusy。
+func isRefreshBusy(err error) bool {
+	return errors.Is(err, check.ErrBusy) || errors.Is(err, check.ErrExclusiveBusy) || errors.Is(err, ErrBusy)
 }
 
 // advance 把一个到点任务推进到下一个周期，并把它标成「欠一次执行」。

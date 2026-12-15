@@ -12,6 +12,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"io"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -33,11 +35,12 @@ import (
 )
 
 const (
-	maxScheduleNameLength = 60
-	maxSchedules          = 100
+	maxSchedules = 100
 	// maxScheduleEditAttempts 是 PATCH 的 updated_at CAS 重试上限：每次落空
 	// 都基于最新行重放，8 次冲突在实际负载下不可能全部连续发生。
 	maxScheduleEditAttempts = 8
+	// 备份带全量目录元数据，独立于普通 API 请求的 1 MiB 上限。
+	maxBackupDocumentBytes = 16 << 20
 )
 
 // settingsView 是 GET/PUT /api/v1/settings 的响应。
@@ -336,49 +339,19 @@ type scheduleRequest struct {
 	Scope      string   `json:"scope"`
 }
 
-var knownCheckItems = map[string]bool{
-	store.ItemAI: true, store.ItemStreaming: true, store.ItemPurity: true, store.ItemSpeed: true,
-}
-
 // normalizeSchedule 校验并归一化请求；返回的错误直接给界面用。
+// 规则在 backup.NormalizeSchedule 中统一实现，避免备份恢复绕过合法性检查。
 func normalizeSchedule(req scheduleRequest) (scheduleRequest, error) {
-	name := strings.TrimSpace(req.Name)
-	if name == "" {
-		return req, errors.New("请输入任务名称")
-	}
-	if len([]rune(name)) > maxScheduleNameLength {
-		return req, errors.New("任务名称不能超过 60 个字")
-	}
-	// PRD 的校验文案：Cron 必须是 5 个字段（分 时 日 月 周）。
-	if _, err := cron.Parse(req.Cron); err != nil {
+	item, err := backup.NormalizeSchedule(backup.ScheduleMeta{
+		Name: req.Name, Cron: req.Cron,
+		CheckItems: req.CheckItems, Scope: req.Scope,
+	})
+	if err != nil {
 		return req, err
 	}
-	items := make([]string, 0, len(req.CheckItems))
-	seen := make(map[string]bool, len(req.CheckItems))
-	for _, item := range req.CheckItems {
-		trimmed := strings.TrimSpace(item)
-		if trimmed == "" || seen[trimmed] {
-			continue
-		}
-		if !knownCheckItems[trimmed] {
-			return req, errors.New("检查项 " + trimmed + " 不认识")
-		}
-		seen[trimmed] = true
-		items = append(items, trimmed)
-	}
-	if len(items) == 0 {
-		return req, errors.New("至少选择一个检查项")
-	}
-	scope := strings.TrimSpace(req.Scope)
-	if scope == "" {
-		scope = store.ScopeAllNodes
-	}
-	if scope != store.ScopeAllNodes && scope != store.ScopeAIAvailable {
-		return req, errors.New("检查范围只能是全部节点或仅 AI 可用节点")
-	}
 	return scheduleRequest{
-		Name: name, Enabled: req.Enabled, Cron: strings.TrimSpace(req.Cron),
-		CheckItems: items, Scope: scope,
+		Name: item.Name, Enabled: req.Enabled, Cron: item.Cron,
+		CheckItems: item.CheckItems, Scope: item.Scope,
 	}, nil
 }
 
@@ -608,9 +581,12 @@ func (s *Server) startScheduledCheck(ctx context.Context, job scheduler.Job) (st
 	if s.nodeRefs == nil {
 		return "", errors.New("本地数据库未就绪")
 	}
-	items := job.CheckItems
-	if len(items) == 0 {
-		return "", errors.New("这个任务没有选择检查项")
+	normalized, err := backup.NormalizeScheduleFields(backup.ScheduleMeta{
+		Name: job.Name, Enabled: true,
+		CheckItems: job.CheckItems, Scope: job.Scope,
+	})
+	if err != nil {
+		return "", fmt.Errorf("定时任务不合法: %w", err)
 	}
 	nodeIDs := []string{}
 	if s.store != nil {
@@ -625,7 +601,7 @@ func (s *Server) startScheduledCheck(ctx context.Context, job scheduler.Job) (st
 			nodeIDs = append(nodeIDs, node.ID)
 		}
 	}
-	if job.Scope == store.ScopeAIAvailable {
+	if normalized.Scope == store.ScopeAIAvailable {
 		// 「仅 AI 可用节点」筛出空集时**不能**退回全部节点：
 		// 那等于把用户明确收窄的范围又悄悄放宽，跑出来的结论跟配置不符。
 		narrowed, found := s.aiAvailability(ctx, nodeIDs)
@@ -646,13 +622,14 @@ func (s *Server) startScheduledCheck(ctx context.Context, job scheduler.Job) (st
 	}
 	started, err := s.runs.StartSpec(check.Spec{
 		Nodes:   nodes,
-		Options: checkOptions(items),
+		Options: checkOptions(normalized.CheckItems),
 		// 定时任务的范围口径只有 all / ai-available：收窄过就是一份确定的节点清单，
 		// 如实记成「手动选择（也就是这份清单）」，不冒充「全部节点」。
-		Scope:         scheduledScope(job.Scope, nodeIDs),
-		CheckItems:    items,
-		SpeedVolumeMB: check.SpeedVolumeDefaultMB,
-		QueuedBy:      "schedule",
+		Scope:          scheduledScope(normalized.Scope, nodeIDs),
+		CheckItems:     normalized.CheckItems,
+		SpeedVolumeMB:  check.SpeedVolumeDefaultMB,
+		QueuedBy:       "schedule",
+		ResolveAtStart: s.resolveSpecNodesAtStart,
 	})
 	if err != nil {
 		// 队列满也算「这次没排上」：留在库里等下一个 tick，不丢触发。
@@ -821,17 +798,14 @@ func (s *Server) handleRunSchedule(w http.ResponseWriter, r *http.Request) {
 
 // GET /api/v1/backup —— 导出一份不含凭据与导出正文的备份。
 func (s *Server) handleGetBackup(w http.ResponseWriter, r *http.Request) {
-	current, _, err := s.loadSettings(r.Context())
-	if err != nil {
-		s.writeError(w, http.StatusInternalServerError, "STORE_ERROR", "读取设置失败", nil)
+	body, ok := s.buildBackupDocument(w, r.Context(), "")
+	if !ok {
 		return
 	}
-	payload, err := backup.Build(r.Context(), s.store, current)
-	if err != nil {
-		s.writeError(w, http.StatusInternalServerError, "STORE_ERROR", "生成备份失败", nil)
-		return
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	if _, err := w.Write(body); err != nil {
+		s.logger.Error("write backup response", "error", err)
 	}
-	s.writeJSON(w, http.StatusOK, payload)
 }
 
 // POST /api/v1/backup/save —— 把同一份备份落到数据目录下的 backups/。
@@ -840,25 +814,14 @@ func (s *Server) handleGetBackup(w http.ResponseWriter, r *http.Request) {
 // （目录 0700、文件 0600、先写临时文件再改名），备份沿用同一条路径，
 // 渲染层因此始终不需要文件写权限，备份也不会出现在用户随手挑的目录里。
 func (s *Server) handleSaveBackup(w http.ResponseWriter, r *http.Request) {
-	current, _, err := s.loadSettings(r.Context())
-	if err != nil {
-		s.writeError(w, http.StatusInternalServerError, "STORE_ERROR", "读取设置失败", nil)
-		return
-	}
-	payload, err := backup.Build(r.Context(), s.store, current)
-	if err != nil {
-		s.writeError(w, http.StatusInternalServerError, "STORE_ERROR", "生成备份失败", nil)
-		return
-	}
-	body, err := json.MarshalIndent(payload, "", "  ")
-	if err != nil {
-		s.writeError(w, http.StatusInternalServerError, "STORE_ERROR", "序列化备份失败", nil)
+	body, ok := s.buildBackupDocument(w, r.Context(), "  ")
+	if !ok {
 		return
 	}
 	now := time.Now().UTC()
 	name := "ipcheck-backup-" + now.Format("20060102-150405") + ".json"
 	dir := filepath.Join(s.opts.DataDir, "backups")
-	savedPath, err := export.WriteFile(dir, name, string(body)+"\n")
+	savedPath, err := export.WriteFile(dir, name, string(body))
 	if err != nil {
 		s.writeError(w, http.StatusInternalServerError, "BACKUP_WRITE_FAILED", err.Error(), nil)
 		return
@@ -871,15 +834,56 @@ func (s *Server) handleSaveBackup(w http.ResponseWriter, r *http.Request) {
 		"path":      savedPath,
 		"fileName":  actualFileName,
 		"dir":       dir,
-		"bytes":     len(body) + 1,
+		"bytes":     len(body),
 		"createdAt": now,
 	})
 }
 
+func (s *Server) buildBackupDocument(w http.ResponseWriter, ctx context.Context, indent string) ([]byte, bool) {
+	payload, err := backup.BuildSnapshot(ctx, s.store)
+	if err != nil {
+		s.writeError(w, http.StatusInternalServerError, "STORE_ERROR", "生成备份失败", nil)
+		return nil, false
+	}
+	body, err := json.MarshalIndent(payload, "", indent)
+	if err != nil {
+		s.writeError(w, http.StatusInternalServerError, "STORE_ERROR", "序列化备份失败", nil)
+		return nil, false
+	}
+	// 两种备份出口都遵守恢复入口的文档上限，避免生成无法恢复的文件。
+	if len(body)+1 > maxBackupDocumentBytes {
+		s.writeError(w, http.StatusRequestEntityTooLarge, "TOO_LARGE", "备份超过 16 MiB，无法生成可恢复的文件", nil)
+		return nil, false
+	}
+	return append(body, '\n'), true
+}
+
 // POST /api/v1/backup/restore —— 校验通过才恢复；任何一项不合法都整体拒绝。
 func (s *Server) handleRestoreBackup(w http.ResponseWriter, r *http.Request) {
+	if r.ContentLength > maxBackupDocumentBytes {
+		s.writeError(w, http.StatusRequestEntityTooLarge, "TOO_LARGE", "备份文件不能超过 16 MiB", nil)
+		return
+	}
 	var payload backup.Payload
-	if err := decodeJSON(r, &payload); err != nil {
+	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBackupDocumentBytes))
+	decoder.DisallowUnknownFields()
+	err := decoder.Decode(&payload)
+	if err == nil {
+		// 只接受一份完整 JSON。继续读取到 EOF 也能检查分块请求的实际总大小。
+		_, tailErr := decoder.Token()
+		if !errors.Is(tailErr, io.EOF) {
+			err = tailErr
+			if err == nil {
+				err = errors.New("backup: JSON 后有多余内容")
+			}
+		}
+	}
+	if err != nil {
+		var tooLarge *http.MaxBytesError
+		if errors.As(err, &tooLarge) {
+			s.writeError(w, http.StatusRequestEntityTooLarge, "TOO_LARGE", "备份文件不能超过 16 MiB", nil)
+			return
+		}
 		s.writeError(w, http.StatusBadRequest, "INVALID_BODY", "备份文件不是合法 JSON", nil)
 		return
 	}

@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { FirstRunGuide } from './first-run-guide'
-import { AntThemeProvider } from '../app/antd-theme'
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
+import { Button, IconAlert } from '@ipcheck/ui'
+import { ChunkView, lazyChunk } from '../app/lazy-chunk'
 import { useModalLayer, useOpenModalCount } from '../app/modal-layers'
+import type { ModalLayerPosition } from '../app/modal-layers'
 import {
   focusMainContent,
   isBackgroundIsolated,
@@ -41,6 +42,10 @@ import { clearGuideDeferred, isGuideDeferred, markGuideDeferred } from './guide-
  *
  * 打开态交给壳层持有：引导打开时壳层要把标题区、侧栏、主面板整体设为 inert，
  * 键盘与读屏都进不去背景。
+ *
+ * 完整引导（连同 antd）按需加载：宿主与打开态、模态层登记、回焦都留在首屏，只有引导本体
+ * 在第一次真正打开时才取。块还在路上或没取到时，宿主先给出同一套整窗层（见 GuideLoadingLayer）：
+ * 打开态照常成立，背景照常隔离，读屏读到的是这一层的状态，出口照常可用。
  */
 
 /**
@@ -122,7 +127,9 @@ export function useGuideHost(): GuideHostState {
       const main = document.getElementById('main-content')
       // 引导又开了，或用户已交互，或焦点已经不在主内容上（用户移走了，包括点非可聚焦元素后
       // 焦点退回 body——body 一概不再视为「我们放的」）：不再接力。
-      const guideOpen = document.querySelector('[data-testid="first-run-guide"]') !== null
+      const guideOpen =
+        document.querySelector('[data-testid="first-run-guide"], [data-testid="first-run-guide-loading"]') !==
+        null
       if (guideOpen || userInteractedAfterDefer.current || active !== main) return
       const entry = deferLanding()
       // 接力回焦使用 preventScroll 避免用户滚动后视口被重置。
@@ -191,11 +198,153 @@ export interface GuideHostProps {
   onDefer: () => void
 }
 
+/** 完整引导（连同 antd 与主题桥接）的按需加载块：第一次真正打开时才取。 */
+const guideDialog = lazyChunk(() => import('./guide-dialog').then((module) => module.GuideDialog))
+
 export function GuideHost({ open, onFinish, onDefer }: GuideHostProps) {
   const layer = useModalLayer(open)
+  // 关闭即卸载（与引导本体一致）；关闭态不取引导块。
+  if (!open) return null
   return (
-    <AntThemeProvider>
-      <FirstRunGuide open={open} onFinish={onFinish} onDefer={onDefer} layer={layer} />
-    </AntThemeProvider>
+    <ChunkView
+      chunk={guideDialog}
+      props={{ open, onFinish, onDefer, layer }}
+      pending={<GuideLoadingLayer layer={layer} onDefer={onDefer} />}
+      failed={(retry, error) => (
+        <GuideLoadingLayer layer={layer} onDefer={onDefer} failure={{ retry, error }} />
+      )}
+    />
+  )
+}
+
+const LAYER_FOCUSABLE = 'button:not([disabled]), [tabindex]:not([tabindex="-1"])'
+
+interface GuideLoadingLayerProps {
+  layer: ModalLayerPosition
+  onDefer: () => void
+  /** 有值即引导块没取到：说明原因并给出重试。 */
+  failure?: { retry: () => void; error: unknown }
+}
+
+/**
+ * 引导块还在路上 / 没取到时的整窗层：与引导本体同一套遮罩、拖拽区与对话框语义（role=dialog、
+ * aria-modal、焦点到本层标题、Tab 留在层内、Esc 不跳过），背景由壳层按打开态隔离。
+ * 出口与引导导入页一致：「暂缓，稍后再说」回概览、只关闭不写持久状态（宿主负责回焦与会话内抑制）；
+ * 没取到时可以重试，重试会重新读取引导块。
+ */
+function GuideLoadingLayer({ layer, onDefer, failure }: GuideLoadingLayerProps) {
+  const titleId = useId()
+  const statusId = useId()
+  const dialogRef = useRef<HTMLElement>(null)
+  const headingRef = useRef<HTMLHeadingElement>(null)
+  const failed = failure !== undefined
+
+  // 出现时、以及「重试加载」随失败态一起消失后：焦点接到本层标题，不留在 body 或被隔离的背景里。
+  // 焦点已经在层内（例如停在「暂缓」上）就不动；被更高的层压住时不抢。
+  useLayoutEffect(() => {
+    const dialog = dialogRef.current
+    if (!dialog || dialog.closest('[inert]') || dialog.contains(document.activeElement)) return
+    headingRef.current?.focus()
+  }, [failed])
+
+  // 被更高的模态层压住后回到栈顶：焦点原在刚关闭的那一层里，接回本层标题。
+  const wasCovered = useRef(false)
+  useEffect(() => {
+    if (layer.covered) {
+      wasCovered.current = true
+    } else if (wasCovered.current) {
+      wasCovered.current = false
+      headingRef.current?.focus()
+    }
+  }, [layer.covered])
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      // 只有栈顶处理键盘；Esc 不跳过引导，这里只管 Tab 回环。
+      if (!layer.isTop || event.key !== 'Tab') return
+      const dialog = dialogRef.current
+      if (!dialog) return
+      const items = Array.from(dialog.querySelectorAll<HTMLElement>(LAYER_FOCUSABLE))
+      const first = items[0]
+      const last = items[items.length - 1]
+      if (!first || !last) {
+        event.preventDefault()
+        return
+      }
+      const active = document.activeElement
+      const inside = active instanceof HTMLElement && dialog.contains(active)
+      if (!event.shiftKey && (!inside || active === last)) {
+        event.preventDefault()
+        first.focus()
+      } else if (event.shiftKey && (!inside || active === first || active === headingRef.current)) {
+        event.preventDefault()
+        last.focus()
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [layer.isTop])
+
+  const defer = () => {
+    onDefer()
+  }
+
+  return (
+    <div
+      className="app-guide-overlay"
+      data-testid="first-run-guide-loading"
+      data-state={failed ? 'failed' : 'pending'}
+      {...(layer.covered ? { inert: true, 'aria-hidden': true } : {})}
+    >
+      <div className="app-guide-overlay__drag" aria-hidden="true" />
+      <div className="app-guide-overlay__center">
+        <section
+          ref={dialogRef}
+          className="app-guide"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby={titleId}
+          aria-describedby={statusId}
+          aria-busy={failed ? undefined : true}
+        >
+          <header className="app-guide__head">
+            <h2 id={titleId} ref={headingRef} className="app-guide__title" tabIndex={-1}>
+              {failed ? '首检引导没有加载成功' : '正在打开首检引导'}
+            </h2>
+          </header>
+          <div className="app-guide__body">
+            {failed ? (
+              <div className="app-guide-problem">
+                <span className="app-guide-problem__icon" aria-hidden="true">
+                  <IconAlert size={22} />
+                </span>
+                <p id={statusId} className="app-guide-problem__reason" role="alert">
+                  引导界面没有读取成功，导入与检查都还没有开始。可以重试；也可以先暂缓，之后从概览「开始首检」再打开。
+                </p>
+                <p className="app-guide-problem__detail">
+                  原因：{failure.error instanceof Error ? failure.error.message : String(failure.error)}
+                </p>
+              </div>
+            ) : (
+              <div className="app-guide-progress">
+                <p id={statusId} className="app-guide-progress__status" role="status">
+                  正在读取引导界面，读取完成后从「导入」开始。
+                </p>
+              </div>
+            )}
+          </div>
+          <footer className="app-guide__footer">
+            <Button size="lg" onClick={defer}>
+              暂缓，稍后再说
+            </Button>
+            {failed && (
+              <Button size="lg" variant="primary" onClick={failure.retry}>
+                重试加载
+              </Button>
+            )}
+          </footer>
+        </section>
+      </div>
+    </div>
   )
 }

@@ -20,6 +20,7 @@
     "test:engine": "cd engine && go test ./...",
     "build": "pnpm gen:tokens && pnpm gen:icons && pnpm -r --workspace-concurrency=1 run build && node scripts/build_engine.mjs",
     "build:engine": "node scripts/build_engine.mjs",
+    "budget:frontend": "node scripts/frontend_budget.mjs",
     "qa:package": "node scripts/qa_package.mjs",
     "qa:integration": "node scripts/qa_package_integration.mjs",
     "smoke": "node scripts/smoke.mjs",

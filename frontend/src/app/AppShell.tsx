@@ -171,7 +171,17 @@ function AppShellFrame() {
 
       {/* 常驻引导宿主：挂在背景四块之外（它们 inert 时引导本身仍可操作），
           任何页面都能「重新打开引导」并真正看到全窗引导。 */}
-      <GuideHost open={guide.open} onFinish={guide.finish} onDefer={guide.defer} />
+      <GuideHost
+        open={guide.open}
+        onFinish={() => {
+          navigate('/overview')
+          guide.finish()
+        }}
+        onDefer={() => {
+          navigate('/overview')
+          guide.defer()
+        }}
+      />
     </div>
   )
 }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import type { ImportSourceAccounting } from '@ipcheck/contracts'
-import { describeSourceAccounting } from './import-accounting'
+import type { AutoCheckOutcome, ImportSourceAccounting } from '@ipcheck/contracts'
+import { describeAutoCheckFailure, describeSourceAccounting } from './import-accounting'
 
 function accounting(overrides: Partial<ImportSourceAccounting> = {}): ImportSourceAccounting {
   return {
@@ -63,6 +63,29 @@ describe('源条目账目文案：total = 导入 + 重复 + 跳过，如实分�
       duplicated: 1, parsedDuplicates: 1, storedDuplicates: 0, accountingDegraded: true,
     }))
     expect(text).toContain('账目对比降级')
-    expect(text).not.toContain('重复均为本次内容中与前面条目重复')
+    expect(text).not.toContain('库中已有配置相同')
+  })
+})
+
+describe('describeAutoCheckFailure：联动检查失败原因', () => {
+  const auto = (overrides: Partial<AutoCheckOutcome> = {}): AutoCheckOutcome => ({
+    started: false,
+    code: 'store_error',
+    message: '读取该订阅的节点失败，本次联动检查未发起',
+    advice: '稍后在「检查任务」页手动发起一次检查',
+    ...overrides,
+  })
+
+  it('无结果、已发起、未开启时不渲染失败文案', () => {
+    expect(describeAutoCheckFailure(undefined)).toBeNull()
+    expect(describeAutoCheckFailure(auto({ started: true }))).toBeNull()
+    expect(describeAutoCheckFailure(auto({ code: 'auto_check_disabled' }))).toBeNull()
+  })
+
+  it('store_error 同时包含原因与建议', () => {
+    const text = describeAutoCheckFailure(auto())
+    expect(text).toContain('读取该订阅的节点失败')
+    expect(text).toContain('手动发起一次检查')
+    expect(text).toContain('下一步')
   })
 })

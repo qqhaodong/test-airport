@@ -7,7 +7,7 @@ import { MAX_SUBSCRIPTION_BYTES } from '@ipcheck/contracts'
 import { describeSubscriptionFailure } from '../api/subscription-errors'
 import type { SubscriptionFailure } from '../api/subscription-errors'
 import { describeSourceAccounting } from './import-accounting'
-import { validateRemoteUrl } from './import-subscription-dialog'
+import { validateRemoteUrl } from './validate-remote-url'
 
 /**
  * 首检导入的批量模型（纯逻辑，不依赖 React）。
