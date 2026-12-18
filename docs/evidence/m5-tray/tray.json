@@ -1,0 +1,118 @@
+{
+  "capturedAt": "2026-12-17T20:26:19.449Z",
+  "platform": "darwin",
+  "arch": "arm64",
+  "appVersion": "0.1.0",
+  "electronArgs": [
+    "--no-sandbox",
+    "--disable-gpu"
+  ],
+  "engine": {
+    "status": "ready",
+    "restarts": 0,
+    "canRetry": false
+  },
+  "runKnown": true,
+  "run": {
+    "id": "run_1797539171448681000_1",
+    "total": 4000,
+    "completed": 0
+  },
+  "distribution": {
+    "running": false,
+    "port": 0
+  },
+  "lastRun": null,
+  "menuEntries": [
+    {
+      "label": "正在检查 0% · 第 0/4000 个节点",
+      "enabled": false,
+      "type": "normal"
+    },
+    {
+      "label": "",
+      "enabled": true,
+      "type": "separator"
+    },
+    {
+      "label": "打开 IPCheck 体检台",
+      "enabled": true,
+      "accelerator": "CmdOrCtrl+O",
+      "type": "normal"
+    },
+    {
+      "label": "新建检查",
+      "enabled": true,
+      "accelerator": "CmdOrCtrl+N",
+      "type": "normal"
+    },
+    {
+      "label": "",
+      "enabled": true,
+      "type": "separator"
+    },
+    {
+      "label": "导出分发服务 · 已停止",
+      "enabled": true,
+      "type": "normal"
+    },
+    {
+      "label": "最近一次报告 · 暂无",
+      "enabled": false,
+      "type": "normal"
+    },
+    {
+      "label": "",
+      "enabled": true,
+      "type": "separator"
+    },
+    {
+      "label": "偏好设置…",
+      "enabled": true,
+      "accelerator": "CmdOrCtrl+,",
+      "type": "normal"
+    },
+    {
+      "label": "退出 IPCheck",
+      "enabled": true,
+      "accelerator": "CmdOrCtrl+Q",
+      "type": "normal"
+    }
+  ],
+  "exitDialog": {
+    "title": "退出 IPCheck 体检台？",
+    "message": "当前有 1 个检查任务正在运行（第 0/4000 个节点）。退出会中止任务并释放测试端口，已完成的结果会保留。",
+    "buttons": [
+      "取消",
+      "保留在托盘",
+      "退出并中止"
+    ],
+    "defaultId": 0,
+    "cancelId": 0,
+    "actions": [
+      "cancel",
+      "stay-in-tray",
+      "quit"
+    ]
+  },
+  "runEvidence": {
+    "seeded": 8000,
+    "runId": "run_1797539171448681000_1",
+    "samples": [
+      {
+        "at": "2026-12-17T20:26:11.452Z",
+        "label": "正在检查 0% · 第 0/4000 个节点 ｜ 正在检查 0%",
+        "runKnown": true,
+        "completed": 0,
+        "total": 4000
+      }
+    ],
+    "finalStatus": "running",
+    "sawRunning": true,
+    "sawProgress": false
+  },
+  "cancelFinal": null,
+  "exitTrace": null,
+  "engineAfterDialog": null,
+  "appKeptRunningMs": null
+}

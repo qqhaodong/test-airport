@@ -269,7 +269,9 @@ class Handler(BaseHTTPRequestHandler):
                                'issues': [], 'nodes': NODES, 'parsedKinds': {'ss': 1, 'vmess': 1, 'trojan': 1}, 'source': {'kind': 'paste'}}, 201)
         if p == '/api/v1/exports/preview':
             return self._json({'content': EXPORT_PREVIEW, 'valid': True, 'validationError': None,
-                               'warnings': [], 'nodes': 1, 'mixedPort': 7890})
+                               'warnings': [], 'nodes': 1, 'mixedPort': 7890,
+                               'fileName': EXPORT_RECORD['fileName'], 'credential': 'placeholder',
+                               'dataUpdatedAt': NOW})
         if p == '/api/v1/exports':
             path = write_export(EXPORT_PREVIEW)
             return self._json({'record': EXPORT_RECORD, 'content': EXPORT_PREVIEW, 'fileName': EXPORT_RECORD['fileName'],

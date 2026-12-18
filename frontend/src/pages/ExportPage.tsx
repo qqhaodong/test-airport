@@ -717,7 +717,12 @@ export function ExportPage() {
                         : `校验失败：${preview.data.validationError ?? '未知原因'}`
                     }
                   />
-                  <span className="app-tag mono">{preview.data.fileName}</span>
+                  <span className="app-tag mono" title="下载时自动追加唯一后缀">
+                    {preview.data.fileName}
+                    <span className="app-muted" aria-label="下载时自动追加唯一后缀">
+                      {' '}（下载时追加唯一后缀）
+                    </span>
+                  </span>
                   <span className="app-tag">
                     {preview.data.credential === 'placeholder' ? '占位凭据' : '真实凭据'}
                   </span>
@@ -1347,6 +1352,33 @@ function HistoryTab({ exportReady }: { exportReady: boolean }) {
   })
 
   /**
+   * 真实凭据记录的查看会按历史记录重建并显示真实密码 / UUID，必须先明确确认；
+   * 占位记录直接查看，不额外加噪。取消时不发 GET 请求。
+   */
+  const handleOpen = async (record: ExportRecord) => {
+    if (record.credentialMode === 'real') {
+      const confirmed = await confirm({
+        title: '查看真实凭据记录',
+        testId: 'confirm-view-real',
+        description: (
+          <>
+            <p className="app-muted">
+              记录 {record.id} 当时使用真实凭据：查看操作会按历史记录重建配置文件，
+              并在浏览器中显示真实密码 / UUID。
+            </p>
+            <p className="app-muted">
+              <strong>确认后将显示真实凭据内容。</strong>
+            </p>
+          </>
+        ),
+        confirmLabel: '查看真实凭据内容',
+      })
+      if (!confirmed) return
+    }
+    open.mutate(record.id)
+  }
+
+  /**
    * 真实凭据记录的重新生成会再次把真实密码 / UUID 写进新文件，必须先明确确认；
    * 占位记录沿用原口径直接重发，不额外加噪。取消结算为 false，不发写请求。
    */
@@ -1428,7 +1460,7 @@ function HistoryTab({ exportReady }: { exportReady: boolean }) {
                   <StatusBadge size="sm" status="ok" label={formatDateTime(record.validatedAt)} />
                 </span>
                 <span role="cell">
-                  <Button size="sm" variant="ghost" onClick={() => open.mutate(record.id)}>
+                  <Button size="sm" variant="ghost" onClick={() => void handleOpen(record)}>
                     查看
                   </Button>
                   <Button

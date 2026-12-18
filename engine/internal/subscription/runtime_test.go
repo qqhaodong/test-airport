@@ -45,6 +45,7 @@ const runtimeFixture = `proxies:
     server: hy.example.com
     port: 443
     password: "hy2-pass-003"
+    udp: true
     sni: hy.example.com
     fingerprint: "aa11bb22cc33"
     ports: "20000-30000"

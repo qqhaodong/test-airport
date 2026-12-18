@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it } from 'vitest'
 import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import type { ProxyNode, RunEvent, RunJob } from '@ipcheck/contracts'
 import { TEST_SUBSCRIPTION, installBridge, m2Meta, makeNode, renderRoute, resetHarness } from '../test/harness'
-import { json, mockApi } from '../test/api-mock'
+import { apiError, json, mockApi } from '../test/api-mock'
 import type { MockRoute } from '../test/api-mock'
 
 /**
@@ -1144,5 +1144,252 @@ describe('运行页表格语义与键盘激活（无障碍回归）', () => {
     fireEvent.keyDown(rowA, { key: 'Enter' })
     await waitFor(() => expect(rowA.className).toContain('is-selected'))
     expect(rowB.className).not.toContain('is-selected')
+  })
+})
+
+describe('EVD-SSE-01: retryPersist 持久化重试', () => {
+  function jobWithPersistencePending(): RunJob {
+    return {
+      ...finishedJob(),
+      id: 'run_pending',
+      persistencePending: true,
+    }
+  }
+
+  it('persistencePending 任务显示告警和「重试保存」按钮', async () => {
+    const job = jobWithPersistencePending()
+    const { list } = routes({
+      runs: [job],
+      events: sseBody([
+        { id: 1, type: 'started', job: runningJob() },
+        { id: 2, type: 'finished', job },
+      ]),
+    })
+    mockApi(list, m2Meta())
+    renderRoute('/runs')
+
+    // 等待页面加载，点击该任务查看详情
+    const history = await screen.findByTestId('run-history')
+    const row = within(history).getByText('run_pending').closest('[role="row"]') as HTMLElement
+    fireEvent.click(row)
+
+    // 验证显示告警和重试按钮
+    await screen.findByText('结果尚未持久化')
+    expect(screen.getByText(/任务已完成但写入数据库失败/)).toBeTruthy()
+    // 页面上可能有多个「重试保存」（当前任务卡片和历史列表），选第一个（当前任务卡片）
+    expect(screen.getAllByRole('button', { name: '重试保存' })[0]).toBeTruthy()
+  })
+
+  it('retryPersist 成功（200）后 persistencePending 消失', async () => {
+    const jobBefore = jobWithPersistencePending()
+    const jobAfter = { ...jobBefore, persistencePending: false }
+
+    const { list, state } = routes({
+      runs: [jobBefore],
+      events: sseBody([
+        { id: 1, type: 'started', job: jobBefore },
+        { id: 2, type: 'finished', job: jobBefore },
+      ]),
+    })
+
+    // 使用 deferred 响应：先捕获 resolve 函数，测试控制何时完成响应
+    let resolveRetry: (response: Response) => void = () => {}
+    const deferredRetry = new Promise<Response>((resolve) => {
+      resolveRetry = resolve
+    })
+
+    list.push({
+      method: 'POST',
+      path: /^\/api\/v1\/runs\/run_pending\/retry$/,
+      respond: () => deferredRetry,
+    })
+
+    const handle = mockApi(list, m2Meta())
+    renderRoute('/runs')
+
+    const history = await screen.findByTestId('run-history')
+    const row = within(history).getByText('run_pending').closest('[role="row"]') as HTMLElement
+    fireEvent.click(row)
+
+    await screen.findByText('结果尚未持久化')
+    const retryButton = screen.getAllByRole('button', { name: '重试保存' })[0]
+    expect(retryButton).toBeTruthy()
+
+    // 触发重试请求
+    fireEvent.click(retryButton!)
+
+    // 断言请求已发出（恰好一次 POST /retry）
+    await waitFor(() => {
+      expect(handle.count(/\/retry$/, 'POST')).toBe(1)
+    })
+
+    // 验证请求详情：方法和路径
+    const retryCall = handle.calls.find((c) => c.method === 'POST' && /\/retry$/.test(c.url.pathname))
+    expect(retryCall).toBeTruthy()
+    expect(retryCall?.url.pathname).toBe('/api/v1/runs/run_pending/retry')
+
+    // 断言请求进行中：按钮 disabled 且文案为"保存中…"
+    await waitFor(() => {
+      const savingButtons = screen.queryAllByRole('button', { name: '保存中…' })
+      expect(savingButtons.length).toBeGreaterThan(0)
+      expect(savingButtons[0]?.hasAttribute('disabled')).toBe(true)
+    })
+
+    // 完成响应：更新 state 并返回成功
+    state.runs = state.runs.map((r) => (r.id === 'run_pending' ? jobAfter : r))
+    resolveRetry(json(jobAfter, 200))
+
+    // 等待响应处理完成：告警消失
+    await waitFor(() => {
+      expect(screen.queryByText('结果尚未持久化')).toBeNull()
+    }, { timeout: 3000 })
+
+    // 重试按钮消失（persistencePending 为 false）
+    expect(screen.queryByRole('button', { name: '重试保存' })).toBeNull()
+    expect(screen.queryByRole('button', { name: '保存中…' })).toBeNull()
+  })
+
+  it('retryPersist 409 冲突时显示具体错误文本', async () => {
+    const job = jobWithPersistencePending()
+    const { list } = routes({
+      runs: [job],
+      events: sseBody([
+        { id: 1, type: 'started', job },
+        { id: 2, type: 'finished', job },
+      ]),
+    })
+
+    // 使用 deferred 响应
+    let resolve409: (response: Response) => void = () => {}
+    const deferred409 = new Promise<Response>((resolve) => {
+      resolve409 = resolve
+    })
+
+    list.push({
+      method: 'POST',
+      path: /^\/api\/v1\/runs\/run_pending\/retry$/,
+      respond: () => deferred409,
+    })
+
+    const handle = mockApi(list, m2Meta())
+    renderRoute('/runs')
+
+    const history = await screen.findByTestId('run-history')
+    const row = within(history).getByText('run_pending').closest('[role="row"]') as HTMLElement
+    fireEvent.click(row)
+
+    await screen.findByText('结果尚未持久化')
+    const retryBtn = screen.getAllByRole('button', { name: '重试保存' })[0]
+    expect(retryBtn).toBeTruthy()
+
+    // 触发请求
+    fireEvent.click(retryBtn!)
+
+    // 断言请求已发出
+    await waitFor(() => {
+      expect(handle.count(/\/retry$/, 'POST')).toBe(1)
+    })
+
+    // 断言请求中：按钮 disabled
+    await waitFor(() => {
+      const savingButtons = screen.queryAllByRole('button', { name: '保存中…' })
+      expect(savingButtons.length).toBeGreaterThan(0)
+      expect(savingButtons[0]?.hasAttribute('disabled')).toBe(true)
+    })
+
+    // 完成响应：返回 409 错误
+    resolve409(apiError(409, 'CONFLICT', '任务已被其他进程持久化'))
+
+    // 断言错误 Banner 显示且包含具体错误文本
+    await waitFor(() => {
+      expect(screen.getByText('操作未完成')).toBeTruthy()
+    })
+
+    // 断言具体服务端错误文本可见
+    await waitFor(() => {
+      expect(screen.getByText(/任务已被其他进程持久化/)).toBeTruthy()
+    }, { timeout: 2000 })
+
+    // persistencePending 仍在（失败不改变状态）
+    expect(screen.getByText('结果尚未持久化')).toBeTruthy()
+
+    // 重试按钮恢复可点（不再是"保存中…"）
+    await waitFor(() => {
+      const retryButtons = screen.queryAllByRole('button', { name: '重试保存' })
+      expect(retryButtons.length).toBeGreaterThan(0)
+      expect(retryButtons[0]?.hasAttribute('disabled')).toBe(false)
+    })
+  })
+
+  it('retryPersist 503 服务不可用时显示具体错误文本', async () => {
+    const job = jobWithPersistencePending()
+    const { list } = routes({
+      runs: [job],
+      events: sseBody([
+        { id: 1, type: 'started', job },
+        { id: 2, type: 'finished', job },
+      ]),
+    })
+
+    // 使用 deferred 响应
+    let resolve503: (response: Response) => void = () => {}
+    const deferred503 = new Promise<Response>((resolve) => {
+      resolve503 = resolve
+    })
+
+    list.push({
+      method: 'POST',
+      path: /^\/api\/v1\/runs\/run_pending\/retry$/,
+      respond: () => deferred503,
+    })
+
+    const handle = mockApi(list, m2Meta())
+    renderRoute('/runs')
+
+    const history = await screen.findByTestId('run-history')
+    const row = within(history).getByText('run_pending').closest('[role="row"]') as HTMLElement
+    fireEvent.click(row)
+
+    await screen.findByText('结果尚未持久化')
+    const retryBtn = screen.getAllByRole('button', { name: '重试保存' })[0]
+    expect(retryBtn).toBeTruthy()
+
+    // 触发请求
+    fireEvent.click(retryBtn!)
+
+    // 断言请求已发出
+    await waitFor(() => {
+      expect(handle.count(/\/retry$/, 'POST')).toBe(1)
+    })
+
+    // 断言请求中：按钮 disabled
+    await waitFor(() => {
+      const savingButtons = screen.queryAllByRole('button', { name: '保存中…' })
+      expect(savingButtons.length).toBeGreaterThan(0)
+      expect(savingButtons[0]?.hasAttribute('disabled')).toBe(true)
+    })
+
+    // 完成响应：返回 503 错误
+    resolve503(apiError(503, 'SERVICE_UNAVAILABLE', '数据库连接失败'))
+
+    // 断言错误 Banner 显示且包含具体错误文本
+    await waitFor(() => {
+      expect(screen.getByText('操作未完成')).toBeTruthy()
+    })
+
+    // 断言具体服务端错误文本可见
+    await waitFor(() => {
+      expect(screen.getByText(/数据库连接失败/)).toBeTruthy()
+    }, { timeout: 2000 })
+
+    // persistencePending 仍在（失败不改变状态）
+    expect(screen.getByText('结果尚未持久化')).toBeTruthy()
+
+    // 重试按钮恢复可点（不再是"保存中…"）
+    await waitFor(() => {
+      const retryButtons = screen.queryAllByRole('button', { name: '重试保存' })
+      expect(retryButtons.length).toBeGreaterThan(0)
+      expect(retryButtons[0]?.hasAttribute('disabled')).toBe(false)
+    })
   })
 })

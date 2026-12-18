@@ -81,9 +81,11 @@ function NumberInput({
 export function RunPanel({
   ctx,
   runtime,
+  onRestoreDefaults,
 }: {
   ctx: PanelContext
   runtime: { dataDir: string; logsDir: string; engineMode: string; version: string }
+  onRestoreDefaults?: () => void
 }) {
   const run = ctx.draft.run
   const patch = (value: Partial<AppSettings['run']>) => ctx.patch('run', value)
@@ -91,13 +93,26 @@ export function RunPanel({
     <>
       <div className="app-form-grid">
         <Row label="mihomo 路径">
-          <input
-            className="app-input mono"
-            aria-label="mihomo 路径"
-            value={run.mihomoPath}
-            disabled={ctx.disabled}
-            onChange={(event) => patch({ mihomoPath: event.target.value })}
-          />
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
+            <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
+              <input
+                className="app-input mono"
+                aria-label="mihomo 路径"
+                style={{ flex: 1 }}
+                value={run.mihomoPath}
+                disabled={ctx.disabled}
+                onChange={(event) => patch({ mihomoPath: event.target.value })}
+              />
+              {onRestoreDefaults && (
+                <Button size="sm" variant="ghost" onClick={onRestoreDefaults} disabled={ctx.disabled} aria-label="恢复默认 mihomo 路径">
+                  恢复默认路径
+                </Button>
+              )}
+            </div>
+            <p className="app-note-inline" style={{ margin: 0 }}>
+              路径存在但完整性校验失败会阻止检查；使用"恢复默认路径"清除误配。不存在的路径会按启动逻辑使用数据目录中的默认内核路径。
+            </p>
+          </div>
         </Row>
         <Row label="测试实例端口">
           <NumberInput

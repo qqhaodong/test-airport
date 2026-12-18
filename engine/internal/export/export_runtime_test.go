@@ -146,15 +146,18 @@ func TestBuildRuntimeHysteria2PortsAndObfs(t *testing.T) {
 	}
 	for _, want := range []string{
 		"ports: 20000-30000",
-		"hop-interval: 25s",
+		"hop-interval: 25",
 		"obfs: salamander",
 		"obfs-password: <YOUR_OBFS_PASSWORD>",
-		"servername: hy2-sni.example.invalid",
+		"sni: hy2-sni.example.invalid",
 		"password: <YOUR_PASSWORD>",
 	} {
 		if !strings.Contains(content, want) {
 			t.Fatalf("hysteria2 导出缺少 %q:\n%s", want, content)
 		}
+	}
+	if strings.Contains(content, "servername:") {
+		t.Fatalf("hysteria2 导出不应包含 servername（应为 sni）:\n%s", content)
 	}
 	if strings.Contains(content, "synthetic-hy2") {
 		t.Fatalf("占位导出不应包含真实凭据:\n%s", content)

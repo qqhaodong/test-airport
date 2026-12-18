@@ -19,6 +19,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 	"unicode"
 
 	"gopkg.in/yaml.v3"
@@ -63,6 +64,7 @@ type proxyEntryYAML struct {
 	// TLS 层（hysteria2 协议本身强制 TLS，不输出 tls 键）。
 	TLS               bool     `yaml:"tls,omitempty"`
 	ServerName        string   `yaml:"servername,omitempty"`
+	SNI               string   `yaml:"sni,omitempty"`
 	ALPN              []string `yaml:"alpn,omitempty"`
 	SkipCertVerify    bool     `yaml:"skip-cert-verify,omitempty"`
 	Fingerprint       string   `yaml:"fingerprint,omitempty"`
@@ -75,7 +77,7 @@ type proxyEntryYAML struct {
 
 	// Hysteria2 专有。
 	Ports        string `yaml:"ports,omitempty"`
-	HopInterval  string `yaml:"hop-interval,omitempty"`
+	HopInterval  int    `yaml:"hop-interval,omitempty"`
 	Obfs         string `yaml:"obfs,omitempty"`
 	ObfsPassword string `yaml:"obfs-password,omitempty"`
 	Up           string `yaml:"up,omitempty"`
@@ -164,6 +166,27 @@ func ProxyEntry(cfg *nodeconfig.RuntimeConfig, name string, placeholder bool) ([
 		return nil, fmt.Errorf("kernel: 序列化节点条目失败: %w", err)
 	}
 	return indentProxyEntry(string(payload)), nil
+}
+
+// parseDurationSeconds 把时长字符串解析成整数秒，mihomo Hysteria2 的 hop-interval 专用。
+// 输入是 nodeconfig.Normalize 规范化后的字符串（"30s"/"1m" 等）；非整秒返回错误。
+func parseDurationSeconds(value string) (int, error) {
+	if value == "" {
+		return 0, nil
+	}
+	duration, err := time.ParseDuration(value)
+	if err != nil {
+		return 0, fmt.Errorf("无法解析时长: %w", err)
+	}
+	if duration < 0 {
+		return 0, errors.New("时长不能为负数")
+	}
+	seconds := duration.Seconds()
+	intSeconds := int(seconds)
+	if float64(intSeconds) != seconds {
+		return 0, fmt.Errorf("hop-interval 必须是整数秒，当前值 %s 对应 %.3f 秒", value, seconds)
+	}
+	return intSeconds, nil
 }
 
 func indentProxyEntry(text string) []string {
@@ -306,18 +329,27 @@ func proxyFieldsFrom(cfg *nodeconfig.RuntimeConfig, placeholder bool) (proxyEntr
 			return entry, errors.New("kernel: hysteria2 节点缺少参数块")
 		}
 		// hysteria2 固定 QUIC + TLS：不输出 network/tls 键，其余参数全部保留。
+		// udp 不输出：mihomo 文档明确 "UDP is ignored, always enabled"。
 		entry.Password = cfg.Hysteria2.Password
 		if placeholder {
 			entry.Password = PlaceholderPassword
 		}
-		entry.ServerName = cfg.TLS.ServerName
+		// mihomo Hysteria2 只认 sni 字段，不认 servername。
+		entry.SNI = cfg.TLS.ServerName
 		entry.ALPN = cfg.TLS.ALPN
 		entry.SkipCertVerify = cfg.TLS.SkipCertVerify
 		entry.Fingerprint = cfg.TLS.CertificateFingerprint
 		if ports := nodeconfig.FormatPortSet(cfg.Hysteria2.Ports); ports != "" {
 			entry.Ports = ports
 		}
-		entry.HopInterval = cfg.Hysteria2.HopInterval
+		// mihomo Hysteria2 的 hop-interval 只认整数秒，不认字符串 "30s"。
+		if cfg.Hysteria2.HopInterval != "" {
+			hopSeconds, err := parseDurationSeconds(cfg.Hysteria2.HopInterval)
+			if err != nil {
+				return entry, fmt.Errorf("kernel: hysteria2 hop-interval 解析失败: %w", err)
+			}
+			entry.HopInterval = hopSeconds
+		}
 		entry.Obfs = cfg.Hysteria2.Obfs
 		entry.ObfsPassword = cfg.Hysteria2.ObfsPassword
 		if placeholder && entry.ObfsPassword != "" {
@@ -400,6 +432,24 @@ func CheckConfigSyntax(config string) error {
 		}
 		if port < 1 || port > 65535 {
 			return fmt.Errorf("kernel: 第 %d 个节点的 port 超出 1-65535", number)
+		}
+
+		// Hysteria2 协议结构检查：mihomo v1.19.14 的 Hysteria2Option 只认
+		// sni（不认 servername）和整数 hop-interval（不认字符串）。
+		if proxyType, ok := proxy["type"].(string); ok && proxyType == "hysteria2" {
+			if _, hasServerName := proxy["servername"]; hasServerName {
+				return fmt.Errorf("kernel: 第 %d 个节点是 hysteria2，不应包含 servername 字段（mihomo 会忽略它，应使用 sni）", number)
+			}
+			if sni, hasSNI := proxy["sni"]; hasSNI {
+				if _, ok := sni.(string); !ok {
+					return fmt.Errorf("kernel: 第 %d 个节点的 sni 应为字符串", number)
+				}
+			}
+			if hopInterval, hasHopInterval := proxy["hop-interval"]; hasHopInterval {
+				if _, ok := hopInterval.(int); !ok {
+					return fmt.Errorf("kernel: 第 %d 个节点是 hysteria2，hop-interval 必须是整数（mihomo 无法解析字符串 \"30s\"）", number)
+				}
+			}
 		}
 	}
 	return nil

@@ -64,6 +64,7 @@ import {
   resolveElectronDeployment,
   rewriteElectronPlist,
 } from './lib/qa_package_lib.mjs'
+import { stageClashKernel } from './stage_clash_kernel.mjs'
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 // IPCHECK_QA_ROOT：QA 输出根目录重定向（测试/集成隔离用）；缺省即仓库根。
@@ -252,6 +253,8 @@ function writeManifest(bundlePath, arch, evidence) {
     'Contents/Resources/icon.icns',
     'Contents/Resources/icon.png',
     sidecarPath,
+    `Contents/Resources/clash-kernel/mihomo-darwin-${arch}-v1.19.14.gz`,
+    'Contents/Resources/clash-kernel/manifest.json',
     ...(!embedded ? ['Contents/Resources/RUNTIME-NOTICE.txt'] : []),
   ])
   const runtimeFiles = hashQaArtifactFiles(bundlePath, [
@@ -376,6 +379,7 @@ function packageArm64(evidence) {
     const armEngine = path.join(res, 'engine', 'ipcheck-engine')
     cpSync(engine, armEngine, { force: true })
     chmodSync(armEngine, 0o755)
+    stageClashKernel('darwin-arm64', res)
     writeManifest(staging, 'arm64', evidence)
 
     // 原子替换：staging 完整构建成功后才动最终产物；rename 不能覆盖非空目录，
@@ -414,6 +418,8 @@ function packageAmd64(evidence) {
     mkdirSync(path.join(contents, 'Resources', 'app', 'dist'), { recursive: true })
     mkdirSync(path.join(contents, 'Resources', 'frontend'), { recursive: true })
     mkdirSync(path.join(contents, 'Resources', 'engine'), { recursive: true })
+
+    stageClashKernel('darwin-amd64', path.join(contents, 'Resources'))
 
     writeFileSync(path.join(contents, 'Info.plist'), renderAmd64Plist(evidence.version, minimumMacos))
     const launcher = path.join(contents, 'MacOS', 'IPCheck')

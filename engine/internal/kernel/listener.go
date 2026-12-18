@@ -73,6 +73,11 @@ type Manager struct {
 	StopGrace time.Duration
 	// LogPath 是内核 stdout/stderr 的落盘位置；为空则不落盘（丢弃）。
 	LogPath string
+	// ArchivePath 是可选的本地归档文件路径（官方 .gz/.zip mihomo 资产）。
+	// 非空时 installMissing 读取该归档，验证摘要后解压安装，不联网下载。
+	// 失败即 fail-closed，不降级到网络下载。仅供打包产物使用（QA/release），
+	// 不影响 dev/test 现有行为（Download 夹具优先级更高）。
+	ArchivePath string
 	// Download 允许测试注入「安装内核」的实现，绕过真实网络；仅在 AllowTestFixture 时生效。
 	Download func(ctx context.Context) (string, error)
 	// AllowTestFixture 只允许在显式测试/取证模式（-dev + IPCHECK_TEST_KERNEL=1）开启。
@@ -271,9 +276,56 @@ func (m *Manager) verifyExistingBinary() error {
 	}
 }
 
+// installFromArchive 从本地归档文件安装内核（供打包产物使用）。
+// 读取 ArchivePath 指定的归档，验证压缩摘要与产物摘要后解压安装，
+// 写入官方清单。失败即 fail-closed，不降级到网络下载。
+func (m *Manager) installFromArchive(ctx context.Context) error {
+	asset, err := m.Lock.Asset(m.platform(), m.arch())
+	if err != nil {
+		return fmt.Errorf("kernel: 锁缺当前平台资产: %w", err)
+	}
+
+	// 检查归档文件类型和大小（防止目录/超大文件无界读取）
+	stat, err := os.Stat(m.ArchivePath)
+	if err != nil {
+		return fmt.Errorf("kernel: 读取本地归档失败 (%s): %w", m.ArchivePath, err)
+	}
+	if stat.IsDir() {
+		return fmt.Errorf("kernel: 归档路径是目录而非文件: %s", m.ArchivePath)
+	}
+	if stat.Size() > maxDownloadBytes {
+		return fmt.Errorf("kernel: 归档超过 %d 字节上限 (实际 %d 字节): %s",
+			maxDownloadBytes, stat.Size(), m.ArchivePath)
+	}
+
+	// 读取本地归档
+	archive, err := os.ReadFile(m.ArchivePath)
+	if err != nil {
+		return fmt.Errorf("kernel: 读取本地归档失败 (%s): %w", m.ArchivePath, err)
+	}
+
+	// 验证并安装：InstallArchive 会校验 SHA256（压缩+产物）
+	if err := InstallArchive(m.BinaryPath, archive, asset.SHA256, asset.BinarySHA256); err != nil {
+		return fmt.Errorf("kernel: 本地归档安装失败: %w", err)
+	}
+
+	// 写入官方清单：以后 VerifyInstalled 遇到已存在文件时才有版本/来源/完整性可验。
+	if err := WriteOfficialManifest(m.BinaryPath, m.Lock, asset, m.platform(), m.arch()); err != nil {
+		return fmt.Errorf("kernel: 写清单失败: %w", err)
+	}
+
+	return nil
+}
+
 // installMissing 执行一次真实的下载/安装（只在 coordinateInstall 的独占段内
 // 被调用）。失败时 FetchAndInstall/夹具实现保证不留损坏目标文件。
 func (m *Manager) installMissing(ctx context.Context) error {
+	// 优先级 1：本地归档（打包产物）
+	if m.ArchivePath != "" {
+		return m.installFromArchive(ctx)
+	}
+
+	// 优先级 2：测试夹具（dev/test）
 	if m.Download != nil {
 		if !m.AllowTestFixture {
 			return ErrFixtureNotAllowed
@@ -281,6 +333,8 @@ func (m *Manager) installMissing(ctx context.Context) error {
 		_, err := m.Download(ctx)
 		return err
 	}
+
+	// 优先级 3：网络下载（默认）
 	if m.Client == nil {
 		return errors.New("kernel: 未配置下载客户端")
 	}

@@ -230,6 +230,49 @@ func TestCORSAllowlist(t *testing.T) {
 	}
 }
 
+// TestCORSAllowsLastEventID 验证 SSE 断线重连所需的 Last-Event-ID 请求头在 CORS 白名单中。
+// app://ipcheck 是桌面应用的真实 origin，必须允许该头才能完成跨域 fetch 重连。
+func TestCORSAllowsLastEventID(t *testing.T) {
+	server := newTestServer(t, nil)
+
+	preflight := func(origin string) *httptest.ResponseRecorder {
+		request := httptest.NewRequest(http.MethodOptions, "/api/v1/runs/run_1/events", nil)
+		request.Host = "127.0.0.1:8787"
+		request.Header.Set("Origin", origin)
+		request.Header.Set("Access-Control-Request-Method", "GET")
+		request.Header.Set("Access-Control-Request-Headers", "Last-Event-ID")
+		recorder := httptest.NewRecorder()
+		server.ServeHTTP(recorder, request)
+		return recorder
+	}
+
+	// app://ipcheck 必须允许 Last-Event-ID
+	appOrigin := preflight("app://ipcheck")
+	if appOrigin.Code != http.StatusNoContent {
+		t.Fatalf("app://ipcheck preflight status = %d, want 204", appOrigin.Code)
+	}
+	allowedHeaders := appOrigin.Header().Get("Access-Control-Allow-Headers")
+	if !strings.Contains(allowedHeaders, "Last-Event-ID") {
+		t.Fatalf("Access-Control-Allow-Headers missing Last-Event-ID: %q", allowedHeaders)
+	}
+
+	// localhost 开发 origin 也必须允许
+	devOrigin := preflight("http://localhost:5173")
+	if devOrigin.Code != http.StatusNoContent {
+		t.Fatalf("localhost preflight status = %d, want 204", devOrigin.Code)
+	}
+	devHeaders := devOrigin.Header().Get("Access-Control-Allow-Headers")
+	if !strings.Contains(devHeaders, "Last-Event-ID") {
+		t.Fatalf("dev origin Access-Control-Allow-Headers missing Last-Event-ID: %q", devHeaders)
+	}
+
+	// 外域仍然拒绝
+	denied := preflight("https://evil.example")
+	if denied.Header().Get("Access-Control-Allow-Origin") != "" {
+		t.Fatal("unexpected CORS allow for foreign origin")
+	}
+}
+
 func TestCORSDevOriginDisabledOutsideDev(t *testing.T) {
 	server := newTestServer(t, func(options *Options) { options.Dev = false })
 	request := httptest.NewRequest(http.MethodOptions, "/api/v1/meta", nil)

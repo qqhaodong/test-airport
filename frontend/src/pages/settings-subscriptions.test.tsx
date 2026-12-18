@@ -303,12 +303,19 @@ describe('订阅管理接真实引擎', () => {
     renderRoute('/settings/subscriptions')
 
     expect(await screen.findByText('示例订阅')).toBeTruthy()
+
+    // 启用状态时不应显示停用提示
+    expect(screen.queryByText('停用后节点仍保留，仅停止自动更新')).toBeNull()
+
     fireEvent.click(screen.getByRole('button', { name: '停用' }))
 
     await waitFor(() => {
       expect(screen.getByText('已停用')).toBeTruthy()
     })
     expect(handle.count('/api/v1/subscriptions/sub-1', 'PATCH')).toBe(1)
+
+    // 停用后且有节点时应显示提示（TEST_SUBSCRIPTION nodeCount: 2）
+    expect(screen.getByText('停用后节点仍保留，仅停止自动更新')).toBeTruthy()
 
     fireEvent.click(screen.getByRole('button', { name: '删除' }))
     fireEvent.click(await screen.findByRole('button', { name: '确认删除' }))
@@ -361,6 +368,10 @@ describe('订阅管理：统计卡与更新频率（表29）', () => {
     expect(within(table).getByText(/每 6 小时/)).toBeTruthy()
     expect(within(table).getByText('0 */6 * * *')).toBeTruthy()
     expect(within(table).getByText('仅手动')).toBeTruthy()
+
+    // 验证停用提示：sub-b (enabled=false, nodeCount=5) 应显示，sub-c (enabled=false, nodeCount=0) 不显示
+    const disabledHints = screen.getAllByText('停用后节点仍保留，仅停止自动更新')
+    expect(disabledHints.length).toBe(1) // 只有 sub-b 显示提示
 
     fireEvent.click(screen.getByRole('button', { name: '更新任务' }))
   })

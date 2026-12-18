@@ -1,0 +1,637 @@
+{
+  "generatedAt": "2026-12-17T20:26:06.031Z",
+  "host": "darwin",
+  "launches": [
+    {
+      "name": "run",
+      "exit": 0
+    },
+    {
+      "name": "exit0",
+      "exit": 0
+    },
+    {
+      "name": "exit1",
+      "exit": 0
+    },
+    {
+      "name": "exit2",
+      "exit": 0
+    },
+    {
+      "name": "exit-live",
+      "exit": 0
+    },
+    {
+      "name": "cancel-final",
+      "exit": 0
+    },
+    {
+      "name": "native",
+      "markerFound": true,
+      "markerError": null
+    },
+    {
+      "name": "native-shot",
+      "runDir": "/Users/quhao/Documents/Github/qqhaodong-test-airport/Developer-0.1/docs/evidence/m5-tray/native/run-2026-12-17T20-26-44-208Z",
+      "path": "/Users/quhao/Documents/Github/qqhaodong-test-airport/Developer-0.1/docs/evidence/m5-tray/native/run-2026-12-17T20-26-44-208Z/quit-dialog.png",
+      "bytes": 1528881,
+      "preview": "/Users/quhao/Documents/Github/qqhaodong-test-airport/Developer-0.1/docs/evidence/m5-tray/native/run-2026-12-17T20-26-44-208Z/quit-dialog-preview.jpg"
+    }
+  ],
+  "nativeDialog": {
+    "capturedAt": "2026-12-17T20:26:48.356Z",
+    "appPid": 29473,
+    "platform": "darwin",
+    "arch": "arm64",
+    "appVersion": "0.1.0",
+    "electronArgs": [
+      "--no-sandbox",
+      "--disable-gpu"
+    ],
+    "runBeforeDialog": {
+      "id": "run_1797539210249232000_1",
+      "total": 4000,
+      "completed": 0
+    },
+    "runKnownBeforeDialog": true,
+    "seeded": 12000,
+    "runId": "run_1797539210249232000_1",
+    "runDir": "/Users/quhao/Documents/Github/qqhaodong-test-airport/Developer-0.1/docs/evidence/m5-tray/native/run-2026-12-17T20-26-44-208Z",
+    "screenshot": "/Users/quhao/Documents/Github/qqhaodong-test-airport/Developer-0.1/docs/evidence/m5-tray/native/run-2026-12-17T20-26-44-208Z/quit-dialog.png",
+    "screenshotBytes": 1528881,
+    "screenshotPreview": "/Users/quhao/Documents/Github/qqhaodong-test-airport/Developer-0.1/docs/evidence/m5-tray/native/run-2026-12-17T20-26-44-208Z/quit-dialog-preview.jpg",
+    "shotAfterMs": 6000,
+    "stillPendingAfterMs": 5000,
+    "stillPending": true,
+    "stillPendingRule": "stillPending = !appGone && !settledExists；appGone = 包装进程退出(exitCode/signalCode) || 实际应用进程 appPid 已死（持续核验），见 scripts/lib/tray-probe.mjs",
+    "appPidDiedDuringProbe": false,
+    "settled": null,
+    "canDriveNativeControls": false,
+    "appPidObserved": 29473,
+    "appPidAliveDuringProbe": true,
+    "appExitCode": null,
+    "appExitSignal": "SIGKILL",
+    "appForceQuitByEvidence": true,
+    "enginePid": 29477,
+    "engineCleanupAfterForceQuit": "exited",
+    "engineVerifiedGoneAfterCleanup": true,
+    "limitation": "本机 AXIsProcessTrusted=false、System Events 自动化被拒（-10004），无法合成点击或按键；「点第几枚按钮」只能由 response 注入，不能声称点过。截屏、存活探测与报告由外层取证脚本完成（真模态冻结应用主进程的 JS 循环）；无人点按钮，应用由取证脚本 SIGKILL 强制收尾，sidecar 按握手 pid 显式回收——这是取证强制清理，不是优雅退出（优雅退出见按钮2/运行中退出两轮证据）。"
+  },
+  "limitations": [
+    "本机 AXIsProcessTrusted=false、System Events 自动化被拒（-10004）：无法合成点击/按键，",
+    "「点了第几枚按钮」仍由 IPCHECK_TRAY_DIALOG_RESPONSE 注入，与真弹窗共用同一分支；",
+    "原生弹窗的**存在、按钮集合、初始焦点**由本轮 native/run-<时间戳>/quit-dialog.png",
+    "及其 jpeg 预览人工可核（输出按启动隔离，报告绑定 appPid/runId，无跨轮残留）；",
+    "真模态会冻结应用主进程的 JS 循环，因此截屏/探测/报告由外层取证脚本完成，",
+    "无人点按钮时应用由取证脚本强制收尾（sidecar 按握手 pid 显式回收，如实记录）；",
+    "真实 mihomo 内核在本机不可用，内核级清理未验证（fail-closed，如实标注）；",
+    "运行态节点是本机自造的 ss 链接（不发网络请求）；内核缺失时每个节点如实失败，",
+    "因此这里的「运行中」是真实任务进度，不是真实节点体检结果。"
+  ],
+  "total": 108,
+  "passed": 106,
+  "failed": 2,
+  "results": [
+    {
+      "name": "[运行中] Electron 真实启动并退出（code 0）",
+      "ok": true,
+      "detail": "exit=0 timeout=false"
+    },
+    {
+      "name": "[运行中] 取证 JSON 是本轮真实写出的（无陈旧文件混入）",
+      "ok": true,
+      "detail": "fresh=true parseError=无"
+    },
+    {
+      "name": "[运行中] 托盘在 macOS 上运行",
+      "ok": true,
+      "detail": "darwin"
+    },
+    {
+      "name": "[运行中] 引擎在取样时已就绪",
+      "ok": true,
+      "detail": "{\"status\":\"ready\",\"restarts\":0,\"canRetry\":false}"
+    },
+    {
+      "name": "[运行中] 菜单项数量与样张一致（7 条 + 3 条分隔线）",
+      "ok": true,
+      "detail": "labels=7 separators=3"
+    },
+    {
+      "name": "[运行中] 三组菜单项齐全且顺序正确",
+      "ok": true,
+      "detail": "打开 IPCheck 体检台 | 新建检查 | 导出分发服务 · 已停止 | 最近一次报告 · 暂无 | 偏好设置… | 退出 IPCheck"
+    },
+    {
+      "name": "[运行中] 快捷键位与样张一致（⌘O / ⌘N / ⌘, / ⌘Q）",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "[运行中] 退出确认三枚按钮：取消（初始焦点）/ 保留在托盘 / 退出并中止",
+      "ok": true,
+      "detail": "[\"取消\",\"保留在托盘\",\"退出并中止\"]"
+    },
+    {
+      "name": "[运行中] 启动参数被如实记录（含宿主限制导致的 --no-sandbox）",
+      "ok": true,
+      "detail": "--no-sandbox --disable-gpu"
+    },
+    {
+      "name": "[运行中] 退出前读到引擎握手（拿到 sidecar pid）",
+      "ok": true,
+      "detail": "pid=28768"
+    },
+    {
+      "name": "[运行中] 退出后 sidecar 引擎进程已消失（无残留）",
+      "ok": true,
+      "detail": "pid=28768 alive=false"
+    },
+    {
+      "name": "[运行中] 优雅退出后握手文件已删除",
+      "ok": true,
+      "detail": "/var/folders/vd/y99gsdnd7kq_2b_pg3dv23hw0000gn/T/ipcheck-tray-run-S9dxrB/data/engine.json"
+    },
+    {
+      "name": "[运行中] 退出后没有残留的内核工作目录",
+      "ok": true,
+      "detail": "(empty)"
+    },
+    {
+      "name": "[运行中] 真的导入并起了一次检查（节点数 > 0、有任务 id）",
+      "ok": true,
+      "detail": "seeded=8000 runId=run_1797539171448681000_1 error="
+    },
+    {
+      "name": "[运行中] 采样到「正在检查」帧（不是空闲）",
+      "ok": true,
+      "detail": "正在检查 0% · 第 0/4000 个节点 ｜ 正在检查 0%"
+    },
+    {
+      "name": "[运行中] 进度真的前进过（completed 出现多个不同值）",
+      "ok": false,
+      "detail": "0/4000"
+    },
+    {
+      "name": "[运行中] 任务走到终态（done / failed / canceled），采样窗口没漏掉收尾",
+      "ok": false,
+      "detail": "running"
+    },
+    {
+      "name": "[运行中] 状态行文案来自真实进度（形如「正在检查 N% · 第 i/j 个节点」）",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "[按钮0] Electron 真实启动并退出（code 0）",
+      "ok": true,
+      "detail": "exit=0 timeout=false"
+    },
+    {
+      "name": "[按钮0] 取证 JSON 是本轮真实写出的（无陈旧文件混入）",
+      "ok": true,
+      "detail": "fresh=true parseError=无"
+    },
+    {
+      "name": "[按钮0] 托盘在 macOS 上运行",
+      "ok": true,
+      "detail": "darwin"
+    },
+    {
+      "name": "[按钮0] 引擎在取样时已就绪",
+      "ok": true,
+      "detail": "{\"status\":\"ready\",\"restarts\":0,\"canRetry\":false}"
+    },
+    {
+      "name": "[按钮0] 菜单项数量与样张一致（7 条 + 3 条分隔线）",
+      "ok": true,
+      "detail": "labels=7 separators=3"
+    },
+    {
+      "name": "[按钮0] 三组菜单项齐全且顺序正确",
+      "ok": true,
+      "detail": "打开 IPCheck 体检台 | 新建检查 | 导出分发服务 · 已停止 | 最近一次报告 · 暂无 | 偏好设置… | 退出 IPCheck"
+    },
+    {
+      "name": "[按钮0] 快捷键位与样张一致（⌘O / ⌘N / ⌘, / ⌘Q）",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "[按钮0] 退出确认三枚按钮：取消（初始焦点）/ 保留在托盘 / 退出并中止",
+      "ok": true,
+      "detail": "[\"取消\",\"保留在托盘\",\"退出并中止\"]"
+    },
+    {
+      "name": "[按钮0] 启动参数被如实记录（含宿主限制导致的 --no-sandbox）",
+      "ok": true,
+      "detail": "--no-sandbox --disable-gpu"
+    },
+    {
+      "name": "[按钮0] 退出前读到引擎握手（拿到 sidecar pid）",
+      "ok": true,
+      "detail": "pid=28982"
+    },
+    {
+      "name": "[按钮0] 退出后 sidecar 引擎进程已消失（无残留）",
+      "ok": true,
+      "detail": "pid=28982 alive=false"
+    },
+    {
+      "name": "[按钮0] 优雅退出后握手文件已删除",
+      "ok": true,
+      "detail": "/var/folders/vd/y99gsdnd7kq_2b_pg3dv23hw0000gn/T/ipcheck-tray-exit0-WGkvHp/data/engine.json"
+    },
+    {
+      "name": "[按钮0] 退出后没有残留的内核工作目录",
+      "ok": true,
+      "detail": "(empty)"
+    },
+    {
+      "name": "[按钮0] 确认框真的走了脚本化分支（response=0 → cancel）",
+      "ok": true,
+      "detail": "{\"response\":0,\"action\":\"cancel\",\"scripted\":true}"
+    },
+    {
+      "name": "[按钮0] 取消/保留在托盘后应用没有被退出，也没有停引擎",
+      "ok": true,
+      "detail": "engine={\"status\":\"ready\",\"restarts\":0,\"canRetry\":false} kept=1200ms"
+    },
+    {
+      "name": "[按钮1] Electron 真实启动并退出（code 0）",
+      "ok": true,
+      "detail": "exit=0 timeout=false"
+    },
+    {
+      "name": "[按钮1] 取证 JSON 是本轮真实写出的（无陈旧文件混入）",
+      "ok": true,
+      "detail": "fresh=true parseError=无"
+    },
+    {
+      "name": "[按钮1] 托盘在 macOS 上运行",
+      "ok": true,
+      "detail": "darwin"
+    },
+    {
+      "name": "[按钮1] 引擎在取样时已就绪",
+      "ok": true,
+      "detail": "{\"status\":\"ready\",\"restarts\":0,\"canRetry\":false}"
+    },
+    {
+      "name": "[按钮1] 菜单项数量与样张一致（7 条 + 3 条分隔线）",
+      "ok": true,
+      "detail": "labels=7 separators=3"
+    },
+    {
+      "name": "[按钮1] 三组菜单项齐全且顺序正确",
+      "ok": true,
+      "detail": "打开 IPCheck 体检台 | 新建检查 | 导出分发服务 · 已停止 | 最近一次报告 · 暂无 | 偏好设置… | 退出 IPCheck"
+    },
+    {
+      "name": "[按钮1] 快捷键位与样张一致（⌘O / ⌘N / ⌘, / ⌘Q）",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "[按钮1] 退出确认三枚按钮：取消（初始焦点）/ 保留在托盘 / 退出并中止",
+      "ok": true,
+      "detail": "[\"取消\",\"保留在托盘\",\"退出并中止\"]"
+    },
+    {
+      "name": "[按钮1] 启动参数被如实记录（含宿主限制导致的 --no-sandbox）",
+      "ok": true,
+      "detail": "--no-sandbox --disable-gpu"
+    },
+    {
+      "name": "[按钮1] 退出前读到引擎握手（拿到 sidecar pid）",
+      "ok": true,
+      "detail": "pid=29064"
+    },
+    {
+      "name": "[按钮1] 退出后 sidecar 引擎进程已消失（无残留）",
+      "ok": true,
+      "detail": "pid=29064 alive=false"
+    },
+    {
+      "name": "[按钮1] 优雅退出后握手文件已删除",
+      "ok": true,
+      "detail": "/var/folders/vd/y99gsdnd7kq_2b_pg3dv23hw0000gn/T/ipcheck-tray-exit1-O5xxmy/data/engine.json"
+    },
+    {
+      "name": "[按钮1] 退出后没有残留的内核工作目录",
+      "ok": true,
+      "detail": "(empty)"
+    },
+    {
+      "name": "[按钮1] 确认框真的走了脚本化分支（response=1 → stay-in-tray）",
+      "ok": true,
+      "detail": "{\"response\":1,\"action\":\"stay-in-tray\",\"scripted\":true}"
+    },
+    {
+      "name": "[按钮1] 取消/保留在托盘后应用没有被退出，也没有停引擎",
+      "ok": true,
+      "detail": "engine={\"status\":\"ready\",\"restarts\":0,\"canRetry\":false} kept=1202ms"
+    },
+    {
+      "name": "[按钮2] Electron 真实启动并退出（code 0）",
+      "ok": true,
+      "detail": "exit=0 timeout=false"
+    },
+    {
+      "name": "[按钮2] 取证 JSON 是本轮真实写出的（无陈旧文件混入）",
+      "ok": true,
+      "detail": "fresh=true parseError=无"
+    },
+    {
+      "name": "[按钮2] 托盘在 macOS 上运行",
+      "ok": true,
+      "detail": "darwin"
+    },
+    {
+      "name": "[按钮2] 引擎在取样时已就绪",
+      "ok": true,
+      "detail": "{\"status\":\"ready\",\"restarts\":0,\"canRetry\":false}"
+    },
+    {
+      "name": "[按钮2] 菜单项数量与样张一致（7 条 + 3 条分隔线）",
+      "ok": true,
+      "detail": "labels=7 separators=3"
+    },
+    {
+      "name": "[按钮2] 三组菜单项齐全且顺序正确",
+      "ok": true,
+      "detail": "打开 IPCheck 体检台 | 新建检查 | 导出分发服务 · 已停止 | 最近一次报告 · 暂无 | 偏好设置… | 退出 IPCheck"
+    },
+    {
+      "name": "[按钮2] 快捷键位与样张一致（⌘O / ⌘N / ⌘, / ⌘Q）",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "[按钮2] 退出确认三枚按钮：取消（初始焦点）/ 保留在托盘 / 退出并中止",
+      "ok": true,
+      "detail": "[\"取消\",\"保留在托盘\",\"退出并中止\"]"
+    },
+    {
+      "name": "[按钮2] 启动参数被如实记录（含宿主限制导致的 --no-sandbox）",
+      "ok": true,
+      "detail": "--no-sandbox --disable-gpu"
+    },
+    {
+      "name": "[按钮2] 退出前读到引擎握手（拿到 sidecar pid）",
+      "ok": true,
+      "detail": "pid=29190"
+    },
+    {
+      "name": "[按钮2] 退出后 sidecar 引擎进程已消失（无残留）",
+      "ok": true,
+      "detail": "pid=29190 alive=false"
+    },
+    {
+      "name": "[按钮2] 优雅退出后握手文件已删除",
+      "ok": true,
+      "detail": "/var/folders/vd/y99gsdnd7kq_2b_pg3dv23hw0000gn/T/ipcheck-tray-exit2-QGLe3r/data/engine.json"
+    },
+    {
+      "name": "[按钮2] 退出后没有残留的内核工作目录",
+      "ok": true,
+      "detail": "(empty)"
+    },
+    {
+      "name": "[按钮2] 确认框真的走了脚本化分支（response=2 → quit）",
+      "ok": true,
+      "detail": "{\"response\":2,\"action\":\"quit\",\"scripted\":true}"
+    },
+    {
+      "name": "[按钮2] 确认退回后应用真的退出（不是假装）",
+      "ok": true,
+      "detail": "exit=0"
+    },
+    {
+      "name": "[运行中退出] Electron 真实启动并退出（code 0）",
+      "ok": true,
+      "detail": "exit=0 timeout=false"
+    },
+    {
+      "name": "[运行中退出] 取证 JSON 是本轮真实写出的（无陈旧文件混入）",
+      "ok": true,
+      "detail": "fresh=true parseError=无"
+    },
+    {
+      "name": "[运行中退出] 托盘在 macOS 上运行",
+      "ok": true,
+      "detail": "darwin"
+    },
+    {
+      "name": "[运行中退出] 引擎在取样时已就绪",
+      "ok": true,
+      "detail": "{\"status\":\"ready\",\"restarts\":0,\"canRetry\":false}"
+    },
+    {
+      "name": "[运行中退出] 菜单项数量与样张一致（7 条 + 3 条分隔线）",
+      "ok": true,
+      "detail": "labels=7 separators=3"
+    },
+    {
+      "name": "[运行中退出] 三组菜单项齐全且顺序正确",
+      "ok": true,
+      "detail": "打开 IPCheck 体检台 | 新建检查 | 导出分发服务 · 已停止 | 最近一次报告 · 暂无 | 偏好设置… | 退出 IPCheck"
+    },
+    {
+      "name": "[运行中退出] 快捷键位与样张一致（⌘O / ⌘N / ⌘, / ⌘Q）",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "[运行中退出] 退出确认三枚按钮：取消（初始焦点）/ 保留在托盘 / 退出并中止",
+      "ok": true,
+      "detail": "[\"取消\",\"保留在托盘\",\"退出并中止\"]"
+    },
+    {
+      "name": "[运行中退出] 启动参数被如实记录（含宿主限制导致的 --no-sandbox）",
+      "ok": true,
+      "detail": "--no-sandbox --disable-gpu"
+    },
+    {
+      "name": "[运行中退出] 退出前读到引擎握手（拿到 sidecar pid）",
+      "ok": true,
+      "detail": "pid=29269"
+    },
+    {
+      "name": "[运行中退出] 退出后 sidecar 引擎进程已消失（无残留）",
+      "ok": true,
+      "detail": "pid=29269 alive=false"
+    },
+    {
+      "name": "[运行中退出] 优雅退出后握手文件已删除",
+      "ok": true,
+      "detail": "/var/folders/vd/y99gsdnd7kq_2b_pg3dv23hw0000gn/T/ipcheck-tray-exit-live-CPKhLg/data/engine.json"
+    },
+    {
+      "name": "[运行中退出] 退出后没有残留的内核工作目录",
+      "ok": true,
+      "detail": "(empty)"
+    },
+    {
+      "name": "[运行中退出] 退出判定现读到了真实任务（不是缓存里的空闲）",
+      "ok": true,
+      "detail": "{\"id\":\"run_1797539199346787000_1\",\"total\":3000,\"completed\":0}"
+    },
+    {
+      "name": "[运行中退出] 确认框正文是「正在运行」，不是「当前没有正在运行」",
+      "ok": true,
+      "detail": "当前有 1 个检查任务正在运行（第 0/3000 个节点）。退出会中止任务并释放测试端口，已完成的结果会保留。"
+    },
+    {
+      "name": "[运行中退出] 真的向引擎发了取消，且引擎接受（202）",
+      "ok": true,
+      "detail": "[{\"runId\":\"run_1797539199346787000_1\",\"ok\":true,\"status\":202}]"
+    },
+    {
+      "name": "[运行中退出] 取消的就是刚才那个任务 id",
+      "ok": true,
+      "detail": "run_1797539199346787000_1 vs run_1797539199346787000_1"
+    },
+    {
+      "name": "[运行中退出] 退出路径取消的 runId 已持久化为 canceled（check_runs 表）",
+      "ok": true,
+      "detail": "runId=run_1797539199346787000_1 status=canceled error="
+    },
+    {
+      "name": "[运行中退出] 持久化行带完整结果载荷（results 与 completed 一致且非空）",
+      "ok": true,
+      "detail": "results=12 completed=12"
+    },
+    {
+      "name": "[取消终态] Electron 真实启动并退出（code 0）",
+      "ok": true,
+      "detail": "exit=0 timeout=false"
+    },
+    {
+      "name": "[取消终态] 取证 JSON 是本轮真实写出的（无陈旧文件混入）",
+      "ok": true,
+      "detail": "fresh=true parseError=无"
+    },
+    {
+      "name": "[取消终态] 托盘在 macOS 上运行",
+      "ok": true,
+      "detail": "darwin"
+    },
+    {
+      "name": "[取消终态] 引擎在取样时已就绪",
+      "ok": true,
+      "detail": "{\"status\":\"ready\",\"restarts\":0,\"canRetry\":false}"
+    },
+    {
+      "name": "[取消终态] 菜单项数量与样张一致（7 条 + 3 条分隔线）",
+      "ok": true,
+      "detail": "labels=7 separators=3"
+    },
+    {
+      "name": "[取消终态] 三组菜单项齐全且顺序正确",
+      "ok": true,
+      "detail": "打开 IPCheck 体检台 | 新建检查 | 导出分发服务 · 已停止 | 最近一次报告 · 暂无 | 偏好设置… | 退出 IPCheck"
+    },
+    {
+      "name": "[取消终态] 快捷键位与样张一致（⌘O / ⌘N / ⌘, / ⌘Q）",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "[取消终态] 退出确认三枚按钮：取消（初始焦点）/ 保留在托盘 / 退出并中止",
+      "ok": true,
+      "detail": "[\"取消\",\"保留在托盘\",\"退出并中止\"]"
+    },
+    {
+      "name": "[取消终态] 启动参数被如实记录（含宿主限制导致的 --no-sandbox）",
+      "ok": true,
+      "detail": "--no-sandbox --disable-gpu"
+    },
+    {
+      "name": "[取消终态] 退出前读到引擎握手（拿到 sidecar pid）",
+      "ok": true,
+      "detail": "pid=29386"
+    },
+    {
+      "name": "[取消终态] 退出后 sidecar 引擎进程已消失（无残留）",
+      "ok": true,
+      "detail": "pid=29386 alive=false"
+    },
+    {
+      "name": "[取消终态] 优雅退出后握手文件已删除",
+      "ok": true,
+      "detail": "/var/folders/vd/y99gsdnd7kq_2b_pg3dv23hw0000gn/T/ipcheck-tray-cancel-final-2uxJlW/data/engine.json"
+    },
+    {
+      "name": "[取消终态] 退出后没有残留的内核工作目录",
+      "ok": true,
+      "detail": "(empty)"
+    },
+    {
+      "name": "[取消终态] 真的导入并起了一次检查",
+      "ok": true,
+      "detail": "{\"seeded\":3000,\"runId\":\"run_1797539204036840000_1\",\"error\":null}"
+    },
+    {
+      "name": "[取消终态] 取消请求被引擎接受（202，不是 409 自然完成）",
+      "ok": true,
+      "detail": "cancelStatus=202 cancelOk=true"
+    },
+    {
+      "name": "[取消终态] 同一 runId 轮询到 canceled 终态",
+      "ok": true,
+      "detail": "finalStatus=canceled attempts=2 waitMs=105 error="
+    },
+    {
+      "name": "[取消终态] 终态任务快照与 runId 一致且状态为 canceled",
+      "ok": true,
+      "detail": "{\"id\":\"run_1797539204036840000_1\",\"status\":\"canceled\"}"
+    },
+    {
+      "name": "[原生弹窗] 取证跑通（有真实任务、无异常）",
+      "ok": true,
+      "detail": "run_1797539210249232000_1"
+    },
+    {
+      "name": "[原生弹窗] 弹框时确实有一次检查在跑",
+      "ok": true,
+      "detail": "{\"id\":\"run_1797539210249232000_1\",\"total\":4000,\"completed\":0}"
+    },
+    {
+      "name": "[原生弹窗] 真对话框弹出后一直挂着（不是脚本化瞬时返回）",
+      "ok": true,
+      "detail": "stillPending=true appExit=null appSignal=SIGKILL settled=null"
+    },
+    {
+      "name": "[原生弹窗] 输入标记绑定本轮应用进程（appPid 在弹窗期间存活，非上轮残留）",
+      "ok": true,
+      "detail": "appPid=29473 aliveDuringProbe=true"
+    },
+    {
+      "name": "[原生弹窗] 屏幕截图已落盘且带可直接查看的 jpeg 预览",
+      "ok": true,
+      "detail": "/Users/quhao/Documents/Github/qqhaodong-test-airport/Developer-0.1/docs/evidence/m5-tray/native/run-2026-12-17T20-26-44-208Z/quit-dialog.png bytes=1528881 preview=/Users/quhao/Documents/Github/qqhaodong-test-airport/Developer-0.1/docs/evidence/m5-tray/native/run-2026-12-17T20-26-44-208Z/quit-dialog-preview.jpg"
+    },
+    {
+      "name": "[原生弹窗] 报告如实注明无法合成点击，没有把注入当成点过",
+      "ok": true,
+      "detail": "本机 AXIsProcessTrusted=false、System Events 自动化被拒（-10004），无法合成"
+    },
+    {
+      "name": "[原生弹窗] 强制收尾后无残留（应用已退出、sidecar 已实证回收）",
+      "ok": true,
+      "detail": "appExit=SIGKILL enginePid=29477 engineAfter=exited verifiedGone=true"
+    },
+    {
+      "name": "[临时目录] 只清理本次创建且核实归属的目录（owned 已删）",
+      "ok": true,
+      "detail": "created=7 removed=7 preserved=0"
+    },
+    {
+      "name": "[临时目录] 同前缀外来目录一个都没动（无误删）",
+      "ok": true,
+      "detail": "foreignBefore=0 foreignAfter=0"
+    }
+  ]
+}

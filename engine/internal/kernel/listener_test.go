@@ -330,3 +330,281 @@ func TestManagerRejectsFixtureDownloadInProduction(t *testing.T) {
 		t.Fatalf("生产路径必须返回 ErrFixtureNotAllowed，实际 %v", err)
 	}
 }
+
+// TestInstallFromArchiveSuccess 验证从本地归档成功安装内核。
+func TestInstallFromArchiveSuccess(t *testing.T) {
+	// 使用仓库中真实的 mihomo 归档（已验证摘要）
+	archivePath := filepath.Join("..", "..", "..", "clash-kernel", "archives",
+		"mihomo-"+runtime.GOOS+"-"+runtime.GOARCH+"-v1.19.14.gz")
+	if _, err := os.Stat(archivePath); err != nil {
+		t.Skipf("归档不存在，跳过测试: %s", archivePath)
+	}
+
+	binaryPath := filepath.Join(t.TempDir(), "mihomo")
+	manager := &Manager{
+		BinaryPath:  binaryPath,
+		WorkDir:     t.TempDir(),
+		Lock:        DefaultLock(),
+		ArchivePath: archivePath,
+	}
+
+	binary, err := manager.EnsureBinary(context.Background())
+	if err != nil {
+		t.Fatalf("从本地归档安装失败: %v", err)
+	}
+	if binary != binaryPath {
+		t.Fatalf("返回路径不符: got %s, want %s", binary, binaryPath)
+	}
+
+	// 验证二进制已安装且可执行
+	stat, err := os.Stat(binaryPath)
+	if err != nil {
+		t.Fatalf("安装后文件不存在: %v", err)
+	}
+	if stat.Mode()&0o111 == 0 {
+		t.Fatalf("二进制没有可执行权限: %o", stat.Mode())
+	}
+
+	// 验证清单已写入
+	manifestPath := ManifestPath(binaryPath)
+	if _, err := os.Stat(manifestPath); err != nil {
+		t.Fatalf("清单文件不存在: %v", err)
+	}
+}
+
+// TestInstallFromArchiveMissingFile 验证归档文件不存在时 fail-closed。
+func TestInstallFromArchiveMissingFile(t *testing.T) {
+	manager := &Manager{
+		BinaryPath:  filepath.Join(t.TempDir(), "mihomo"),
+		WorkDir:     t.TempDir(),
+		Lock:        DefaultLock(),
+		ArchivePath: "/nonexistent/path/to/archive.gz",
+	}
+
+	_, err := manager.EnsureBinary(context.Background())
+	if err == nil {
+		t.Fatal("归档不存在时应报错")
+	}
+	if !strings.Contains(err.Error(), "读取本地归档失败") {
+		t.Fatalf("错误消息应提示归档读取失败，实际: %v", err)
+	}
+}
+
+// TestInstallFromArchiveInvalidChecksum 验证归档摘要不匹配时 fail-closed。
+func TestInstallFromArchiveInvalidChecksum(t *testing.T) {
+	// 创建一个内容不匹配的归档
+	tmpDir := t.TempDir()
+	fakeArchive := filepath.Join(tmpDir, "fake.gz")
+	if err := os.WriteFile(fakeArchive, []byte("fake content"), 0o600); err != nil {
+		t.Fatalf("创建假归档失败: %v", err)
+	}
+
+	manager := &Manager{
+		BinaryPath:  filepath.Join(tmpDir, "mihomo"),
+		WorkDir:     tmpDir,
+		Lock:        DefaultLock(),
+		ArchivePath: fakeArchive,
+	}
+
+	_, err := manager.EnsureBinary(context.Background())
+	if err == nil {
+		t.Fatal("归档摘要不匹配时应报错")
+	}
+	if !strings.Contains(err.Error(), "本地归档安装失败") {
+		t.Fatalf("错误消息应提示安装失败，实际: %v", err)
+	}
+}
+
+// TestInstallMissingPriorityArchivePath 验证安装优先级：ArchivePath > Download > 网络。
+func TestInstallMissingPriorityArchivePath(t *testing.T) {
+	archivePath := filepath.Join("..", "..", "..", "clash-kernel", "archives",
+		"mihomo-"+runtime.GOOS+"-"+runtime.GOARCH+"-v1.19.14.gz")
+	if _, err := os.Stat(archivePath); err != nil {
+		t.Skipf("归档不存在，跳过测试: %s", archivePath)
+	}
+
+	downloadCalled := false
+	manager := &Manager{
+		BinaryPath:       filepath.Join(t.TempDir(), "mihomo"),
+		WorkDir:          t.TempDir(),
+		Lock:             DefaultLock(),
+		ArchivePath:      archivePath,
+		AllowTestFixture: true,
+		Download: func(context.Context) (string, error) {
+			downloadCalled = true
+			t.Fatal("ArchivePath 存在时不应调用 Download")
+			return "", nil
+		},
+	}
+
+	_, err := manager.EnsureBinary(context.Background())
+	if err != nil {
+		t.Fatalf("安装失败: %v", err)
+	}
+	if downloadCalled {
+		t.Fatal("ArchivePath 优先级应高于 Download")
+	}
+}
+
+// TestInstallFromArchiveFailClosed 验证归档安装失败不降级到网络下载。
+func TestInstallFromArchiveFailClosed(t *testing.T) {
+	networkCalled := false
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		networkCalled = true
+		t.Fatal("归档安装失败时不应尝试网络下载")
+	}))
+	defer server.Close()
+
+	lock := DefaultLock()
+	lock.BaseURL = server.URL
+
+	manager := &Manager{
+		BinaryPath:  filepath.Join(t.TempDir(), "mihomo"),
+		WorkDir:     t.TempDir(),
+		Lock:        lock,
+		Client:      &http.Client{Timeout: time.Second},
+		ArchivePath: "/nonexistent/archive.gz",
+	}
+
+	_, err := manager.EnsureBinary(context.Background())
+	if err == nil {
+		t.Fatal("归档不存在时应报错")
+	}
+	if networkCalled {
+		t.Fatal("归档安装失败不应降级到网络下载（fail-closed）")
+	}
+}
+
+// TestInstallFromArchiveRejectsDirectory 验证归档路径是目录时 fail-closed。
+func TestInstallFromArchiveRejectsDirectory(t *testing.T) {
+	tmpDir := t.TempDir()
+	archiveDir := filepath.Join(tmpDir, "fake-archive")
+	if err := os.Mkdir(archiveDir, 0o700); err != nil {
+		t.Fatalf("创建测试目录失败: %v", err)
+	}
+
+	manager := &Manager{
+		BinaryPath:  filepath.Join(tmpDir, "mihomo"),
+		WorkDir:     tmpDir,
+		Lock:        DefaultLock(),
+		ArchivePath: archiveDir,
+	}
+
+	_, err := manager.EnsureBinary(context.Background())
+	if err == nil {
+		t.Fatal("归档路径是目录时应报错")
+	}
+	if !strings.Contains(err.Error(), "归档路径是目录") {
+		t.Fatalf("错误消息应提示路径是目录，实际: %v", err)
+	}
+}
+
+// TestInstallFromArchiveRejectsOversizedFile 验证超大归档被拒绝（防止无界读取）。
+func TestInstallFromArchiveRejectsOversizedFile(t *testing.T) {
+	tmpDir := t.TempDir()
+	// 创建一个超过 maxDownloadBytes (64MB) 的假归档
+	oversizedFile := filepath.Join(tmpDir, "oversized.gz")
+	file, err := os.Create(oversizedFile)
+	if err != nil {
+		t.Fatalf("创建测试文件失败: %v", err)
+	}
+	// 写入 65MB 的数据（超过 64MB 上限）
+	const oversizeLimit = 65 << 20
+	if err := file.Truncate(oversizeLimit); err != nil {
+		_ = file.Close()
+		t.Fatalf("扩展文件失败: %v", err)
+	}
+	_ = file.Close()
+
+	manager := &Manager{
+		BinaryPath:  filepath.Join(tmpDir, "mihomo"),
+		WorkDir:     tmpDir,
+		Lock:        DefaultLock(),
+		ArchivePath: oversizedFile,
+	}
+
+	_, err = manager.EnsureBinary(context.Background())
+	if err == nil {
+		t.Fatal("超大归档应被拒绝")
+	}
+	if !strings.Contains(err.Error(), "归档超过") && !strings.Contains(err.Error(), "字节上限") {
+		t.Fatalf("错误消息应提示超过大小上限，实际: %v", err)
+	}
+}
+
+// TestArchivePathMissingFailsClosed 验证 packaged 布局归档缺失时 fail-closed（不回退网络）。
+func TestArchivePathMissingFailsClosed(t *testing.T) {
+	// 模拟 packaged 布局：ArchivePath 已设置但文件不存在
+	// 不设置 Client，因为如果回退到网络会因为 Client == nil 失败（不同的错误）
+	manager := &Manager{
+		BinaryPath:  filepath.Join(t.TempDir(), "mihomo"),
+		WorkDir:     t.TempDir(),
+		Lock:        DefaultLock(),
+		Client:      nil, // Client 为 nil：如果回退网络会得到 "未配置下载客户端" 错误
+		ArchivePath: "/packaged/Resources/clash-kernel/mihomo-darwin-arm64-v1.19.14.gz",
+	}
+
+	_, err := manager.EnsureBinary(context.Background())
+	if err == nil {
+		t.Fatal("归档不存在时应报错")
+	}
+	// 验证错误是归档读取失败（os.Stat 失败），而非网络下载相关错误
+	if !strings.Contains(err.Error(), "读取本地归档失败") {
+		t.Errorf("错误消息应提示归档读取失败，实际: %v", err)
+	}
+	// 如果回退到网络，会得到 "未配置下载客户端" 错误；
+	// 现在得到 "读取本地归档失败"，证明没有回退（fail-closed）。
+	if strings.Contains(err.Error(), "未配置下载客户端") {
+		t.Fatal("不应回退到网络下载路径（期望归档读取失败，而非下载客户端错误）")
+	}
+}
+
+// TestDevLayoutAllowsNetworkDownload 验证 dev 布局（ArchivePath 为空）允许网络下载。
+func TestDevLayoutAllowsNetworkDownload(t *testing.T) {
+	// 准备真实归档数据（使用仓库中的归档）
+	archivePath := filepath.Join("..", "..", "..", "clash-kernel", "archives",
+		"mihomo-"+runtime.GOOS+"-"+runtime.GOARCH+"-v1.19.14.gz")
+	archiveBytes, err := os.ReadFile(archivePath)
+	if err != nil {
+		t.Skipf("归档不存在，跳过测试: %v", err)
+	}
+
+	networkCalled := false
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		networkCalled = true
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write(archiveBytes)
+	}))
+	defer server.Close()
+
+	lock := DefaultLock()
+	lock.BaseURL = server.URL
+
+	binaryPath := filepath.Join(t.TempDir(), "mihomo")
+	// dev 布局：ArchivePath 为空，应允许网络下载
+	// 使用 AllowTestFixture 绕过生产锁验证（允许自定义 BaseURL）
+	manager := &Manager{
+		BinaryPath:       binaryPath,
+		WorkDir:          t.TempDir(),
+		Lock:             lock,
+		Client:           &http.Client{Timeout: 5 * time.Second},
+		ArchivePath:      "", // 空路径 = dev 布局
+		AllowTestFixture: true,
+	}
+
+	binary, err := manager.EnsureBinary(context.Background())
+	if err != nil {
+		t.Fatalf("dev 布局应允许网络下载，但失败: %v", err)
+	}
+	if binary != binaryPath {
+		t.Errorf("返回路径不符: got %s, want %s", binary, binaryPath)
+	}
+	if !networkCalled {
+		t.Fatal("dev 布局（ArchivePath 为空）应调用网络下载")
+	}
+
+	// 验证二进制已安装
+	if _, err := os.Stat(binaryPath); err != nil {
+		t.Errorf("二进制应已安装: %v", err)
+	}
+}

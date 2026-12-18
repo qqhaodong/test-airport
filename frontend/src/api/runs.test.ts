@@ -212,6 +212,78 @@ describe('进度事件流', () => {
     expect(reconnects).toEqual([1])
   })
 
+  it('首次连接晚于 run 创建时，从 id=2 开始，断线后带 Last-Event-ID=3 重连', async () => {
+    const seen: string[] = []
+    const headers: (string | null)[] = []
+    let callCount = 0
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (_url: string, init?: RequestInit) => {
+        const head = init?.headers as Headers
+        headers.push(head.get('Last-Event-ID'))
+        callCount++
+        if (callCount === 1) {
+          // 第一次连接：没有 Last-Event-ID，收到 id=2,3 后断线（无 finished）
+          return sseResponse([
+            frame({ id: 2, type: 'progress', job: job({ completed: 1 }) }),
+            frame({ id: 3, type: 'progress', job: job({ completed: 2 }) }),
+          ])
+        }
+        // 第二次连接：带 Last-Event-ID=3，收到 id=4 (finished)
+        return sseResponse([
+          frame({ id: 4, type: 'finished', job: job({ status: 'done', completed: 3 }) }),
+        ])
+      }),
+    )
+
+    const controller = new AbortController()
+    await streamRunEvents(
+      'run_1',
+      { onEvent: (event) => seen.push(`${event.id}:${event.type}`) },
+      { signal: controller.signal, retryDelayMs: 1 },
+    )
+
+    // 验证：收到 id=2,3,4，旧 id 不重复
+    expect(seen).toEqual(['2:progress', '3:progress', '4:finished'])
+    // 验证：第二次请求带 Last-Event-ID=3
+    expect(headers).toEqual([null, '3'])
+  })
+
+  it('已结束 run 的 from 重连行为：服务端返回 EOF，客户端不重试', async () => {
+    const seen: string[] = []
+    const headers: (string | null)[] = []
+    let callCount = 0
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (_url: string, init?: RequestInit) => {
+        const head = init?.headers as Headers
+        headers.push(head.get('Last-Event-ID'))
+        callCount++
+        if (callCount === 1) {
+          // 第一次：收到 finished 后流关闭
+          return sseResponse([
+            frame({ id: 1, type: 'started', job: job() }),
+            frame({ id: 2, type: 'finished', job: job({ status: 'done', completed: 1 }) }),
+          ])
+        }
+        // 不应该有第二次请求
+        throw new Error('不应重连已结束的 run')
+      }),
+    )
+
+    const controller = new AbortController()
+    await streamRunEvents(
+      'run_1',
+      { onEvent: (event) => seen.push(`${event.id}:${event.type}`) },
+      { signal: controller.signal, retryDelayMs: 1 },
+    )
+
+    // 验证：收到 finished 后不重连
+    expect(seen).toEqual(['1:started', '2:finished'])
+    expect(headers).toEqual([null])
+    expect(callCount).toBe(1)
+  })
+
   it('服务端长时间没有数据时按空闲超时判死并重连', async () => {
     let calls = 0
     vi.stubGlobal(
@@ -321,5 +393,91 @@ describe('进度事件流', () => {
         expect(currentJob.id).not.toBe('run_A')
       }
     })
+  })
+
+  it('EVD-SSE-01: A→B→A 切换时旧 stream 的事件不污染新 stream', async () => {
+    const jobA1: RunJob = {
+      id: 'run_A',
+      status: 'running',
+      createdAt: '2024-01-01T00:00:00Z',
+      startedAt: '2024-01-01T00:00:00Z',
+      total: 10,
+      completed: 1,
+      trigger: 'manual',
+      checkItems: [],
+      results: [],
+      speedTest: false,
+    }
+
+    const jobA2: RunJob = {
+      ...jobA1,
+      completed: 5,
+    }
+
+    const jobB: RunJob = {
+      id: 'run_B',
+      status: 'running',
+      createdAt: '2024-01-01T00:01:00Z',
+      startedAt: '2024-01-01T00:01:00Z',
+      total: 20,
+      completed: 10,
+      trigger: 'manual',
+      checkItems: [],
+      results: [],
+      speedTest: false,
+    }
+
+    let callCount = 0
+    const fetchMock = vi.fn(async (url: string) => {
+      callCount++
+      const runId = url.match(/runs\/([^/]+)\/events/)?.[1]
+
+      // 第 1 次：run_A 的第一个 stream，返回 jobA1
+      if (callCount === 1 && runId === 'run_A') {
+        return sseResponse([frame({ id: 1, type: 'started', job: jobA1 })])
+      }
+      // 第 2 次：run_B 的 stream，返回 jobB
+      if (callCount === 2 && runId === 'run_B') {
+        return sseResponse([frame({ id: 1, type: 'started', job: jobB })])
+      }
+      // 第 3 次：run_A 的第二个 stream（切回来），返回 jobA2
+      if (callCount === 3 && runId === 'run_A') {
+        return sseResponse([frame({ id: 1, type: 'started', job: jobA2 })])
+      }
+      return new Response('', { status: 404 })
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    const { result, rerender } = renderHook(
+      ({ id, initial }) => useRunStream(id, initial, true),
+      { initialProps: { id: 'run_A', initial: null } },
+    )
+
+    // 等待 run_A 的第一个 stream
+    await vi.waitFor(() => {
+      expect(result.current.job?.id).toBe('run_A')
+      expect(result.current.job?.completed).toBe(1)
+    })
+
+    // 切换到 run_B
+    rerender({ id: 'run_B', initial: null })
+
+    await vi.waitFor(() => {
+      expect(result.current.job?.id).toBe('run_B')
+      expect(result.current.job?.completed).toBe(10)
+    })
+
+    // 切换回 run_A（新 stream）
+    rerender({ id: 'run_A', initial: null })
+
+    await vi.waitFor(() => {
+      expect(result.current.job?.id).toBe('run_A')
+      // 关键断言：是新 stream 的 jobA2 (completed=5)，不是旧的 jobA1 (completed=1) 或 jobB
+      expect(result.current.job?.completed).toBe(5)
+    })
+
+    // 验证旧 stream 被 abort，不会继续处理事件
+    expect(result.current.job?.id).toBe('run_A')
+    expect(result.current.job?.completed).toBe(5)
   })
 })

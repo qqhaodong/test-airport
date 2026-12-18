@@ -819,6 +819,7 @@ describe('qa_package.mjs 入口：版本校验在生成图标之前', () => {
     const bundle = path.join(dir, 'build', 'qa', 'IPCheck-qa-darwin-arm64.app', 'Contents')
     mkdirSync(bundle, { recursive: true })
     copyFileSync(path.join(SCRIPTS_DIR, 'qa_package.mjs'), path.join(dir, 'scripts', 'qa_package.mjs'))
+    copyFileSync(path.join(SCRIPTS_DIR, 'stage_clash_kernel.mjs'), path.join(dir, 'scripts', 'stage_clash_kernel.mjs'))
     copyFileSync(path.join(SCRIPTS_DIR, 'lib', 'qa_package_lib.mjs'), path.join(dir, 'scripts', 'lib', 'qa_package_lib.mjs'))
     writeFileSync(path.join(dir, 'desktop', 'package.json'), JSON.stringify({ name: '@ipcheck/desktop', version, private: true }))
     writeFileSync(path.join(bundle, 'Info.plist'), sentinelPlist)

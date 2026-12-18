@@ -36,6 +36,9 @@ type Node struct {
 	// nil 表示规范解析未成功——摘要字段仍然可用，落库时会显式标记
 	// 「本次未生成完整参数」，不在这里补默认值。
 	Config *nodeconfig.RuntimeConfig `json:"-"`
+	// transportDigest 保存规范化的传输摘要（type/ws path/ws host/serviceName），
+	// 用于 Config==nil 时的去重指纹。Config!=nil 时使用 Identity 口径。
+	transportDigest string `json:"-"`
 }
 
 // ParseError 表示单条链接无法解析，Kind 用于给界面可读分类。
@@ -451,6 +454,16 @@ func parseVless(raw string) (Node, error) {
 		TLS:        tlsEnabled,
 		Credential: uuid,
 	}
+	// Config==nil 时的传输摘要：从原始 URI 提取规范化字段参与指纹。
+	// 至少包含 type、ws path、ws host、serviceName。
+	if transport == "ws" {
+		wsPath := query.Get("path")
+		wsHost := query.Get("host")
+		serviceName := query.Get("serviceName")
+		node.transportDigest = fmt.Sprintf("%s|%s|%s|%s", transport, wsPath, wsHost, serviceName)
+	} else {
+		node.transportDigest = transport
+	}
 	node.Fingerprint = fingerprint(node)
 	return node, nil
 }
@@ -552,6 +565,9 @@ func decodeBase64Loose(value string) (string, error) {
 // SNI、REALITY short-id、端口集合等关键参数）并入：同一 host:port 上
 // 「只差一个 WS path」的两条 VLESS 不是同一个节点，不得误合并。配置未
 // 配对（旧数据/规范解析失败）时保持原口径，行为与历史版本一致。
+//
+// Config==nil 时，使用 transportDigest 参与指纹（至少包含 type、ws path、
+// ws host、serviceName），避免「同 host:port+uuid、不同 WS path」的节点被误判重复。
 func fingerprint(node Node) string {
 	parts := []string{
 		node.Protocol,
@@ -567,6 +583,9 @@ func fingerprint(node Node) string {
 		if identity, err := node.Config.Identity(); err == nil {
 			parts = append(parts, identity)
 		}
+	} else if node.transportDigest != "" {
+		// Config==nil 时使用传输摘要（VLESS 已填充），避免 WS path 差异导致误判重复。
+		parts = append(parts, node.transportDigest)
 	}
 	raw := strings.Join(parts, "|")
 	sum := sha256.Sum256([]byte(raw))

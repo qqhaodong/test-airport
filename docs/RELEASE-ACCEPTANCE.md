@@ -4,7 +4,7 @@
 
 ## 平台范围和最低系统版本
 
-当前 README 将 macOS 作为产品平台，将 Windows x64 列为开发预览。历史决策曾要求 macOS 12+，但锁定的 Electron 45.2.2 主程序、Framework 和 helpers 当前的 `LC_BUILD_VERSION` 最低版本为 macOS 13.0；新生成的 arm64 QA `Info.plist` 会拒绝声明低于 Electron 实际要求的系统版本。macOS x64 QA 包引用本机 Electron 的部署下限，清单明确这是参考值，x64 运行时仍须在对应平台验证。正式发布前须由产品负责人确认 macOS 12 承诺是否仍有效。若仍有效，需更换为支持 macOS 12 的受支持 Electron，并对整个运行时依赖树实测后再生成包。
+产品负责人已于 2026-12-18 确认：**macOS 支持范围为 13.0 及以上**，macOS 12 不再作为支持目标。锁定的 Electron 45.2.2 主程序、Framework 和 helpers 的 `LC_BUILD_VERSION` 最低版本为 macOS 13.0，arm64/x64 QA 产物的 `Info.plist` 均按 13.0 生成。Windows x64 仍为开发预览，Linux 不在支持范围；macOS x64 的真实运行仍须在 Intel v3 环境验证。
 
 Windows 仍为开发预览。macOS QA `.app`、Go Windows 交叉编译及 Windows 代码静态检查均不能代替 Windows 安装器、签名和实机验证。Linux 当前不在支持范围。
 

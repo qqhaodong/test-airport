@@ -3,6 +3,7 @@ package subscription
 import (
 	"context"
 	"errors"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -117,6 +118,11 @@ func isTransientDoHTransportError(err error) bool {
 		return isTransientDoHTransportError(urlErr.Err)
 	}
 	if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
+		return true
+	}
+	// 对端在 TLS/HTTP 读取中直接关闭连接（EOF）属于传输层不可达；
+	// 端点返回的响应内容问题会走解析分支，不会落地成 EOF。
+	if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
 		return true
 	}
 	var dnsErr *net.DNSError

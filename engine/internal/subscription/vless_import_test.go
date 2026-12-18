@@ -243,7 +243,8 @@ func TestParseClashYAMLEntryVLESSSummaryAndConfig(t *testing.T) {
 	}
 }
 
-func TestParseClashYAMLEntryVLESSDedupAndUnsupportedByLine(t *testing.T) {	yamlBody := `proxies:
+func TestParseClashYAMLEntryVLESSDedupAndUnsupportedByLine(t *testing.T) {
+	yamlBody := `proxies:
   - name: "A"
     type: vless
     server: v.example.com
@@ -302,7 +303,7 @@ func TestParseClashYAMLEntryVLESSDedupAndUnsupportedByLine(t *testing.T) {	yamlB
 
 // attempt 2 回归：Clash YAML 只写 servername/sni 而未显式 tls:true 时，摘要与
 // 规范层必须同判为 TLS——此前摘要推导 TLS=true、规范层产出明文 canonical
-//（SNI 被 Normalize 静默清空），两层执行参数不一致。
+// （SNI 被 Normalize 静默清空），两层执行参数不一致。
 func TestParseClashYAMLEntryVLESSServerNameOnlyImpliesTLS(t *testing.T) {
 	cases := []struct {
 		name    string

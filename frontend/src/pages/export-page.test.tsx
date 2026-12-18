@@ -450,6 +450,8 @@ describe('ExportPage 快速导出', () => {
     expect(preview.textContent).toContain('<YOUR_PASSWORD>')
     expect(preview.textContent).not.toContain('real-pass')
     expect(screen.getByText('占位凭据')).toBeTruthy()
+    // 验证文件名标签包含下载时追加唯一后缀的提示
+    expect(screen.getByText(/下载时追加唯一后缀/)).toBeTruthy()
 
     fireEvent.click(screen.getByRole('button', { name: '生成并下载' }))
 
@@ -1022,6 +1024,82 @@ describe('ExportPage 导出历史', () => {
     expect(created.confirmRealCredentials).toBe(true)
     expect(created.draft.placeholder).toBe(false)
     expect(await screen.findByTestId('regen-note')).toBeTruthy()
+  })
+
+  it('占位记录查看直接显示内容，不弹确认框', async () => {
+    const store = state()
+    store.exports = { items: [{ ...RECORD, credentialMode: 'placeholder' }], total: 1 }
+    const api = mockApi(routes(store), m4Meta())
+    renderRoute('/export')
+
+    fireEvent.click(await screen.findByRole('tab', { name: '导出历史' }))
+    const historyTable = await screen.findByRole('table', { name: '导出历史' })
+    expect(within(historyTable).getByText('占位符')).toBeTruthy()
+
+    fireEvent.click(within(historyTable).getByRole('button', { name: '查看' }))
+
+    // 验证没有弹出确认对话框
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull())
+
+    // 验证直接发送了 GET 请求并显示内容
+    await waitFor(() => expect(api.count('/api/v1/exports/exp-1', 'GET')).toBe(1))
+    const content = await screen.findByLabelText('导出记录内容')
+    expect(content.textContent).toContain('proxies:')
+  })
+
+  it('真实凭据记录查看走受控确认：取消不发 GET 请求', async () => {
+    const store = state()
+    store.exports = { items: [{ ...RECORD, credentialMode: 'real' }], total: 1 }
+    const api = mockApi(routes(store), m4Meta())
+    renderRoute('/export')
+
+    fireEvent.click(await screen.findByRole('tab', { name: '导出历史' }))
+    const historyTable = await screen.findByRole('table', { name: '导出历史' })
+    expect(within(historyTable).getByText('真实凭据')).toBeTruthy()
+
+    fireEvent.click(within(historyTable).getByRole('button', { name: '查看' }))
+
+    // 验证弹出确认对话框
+    const dialog = await screen.findByRole('alertdialog', { name: /查看真实凭据记录/ })
+    expect(dialog.textContent).toContain('exp-1')
+    expect(dialog.textContent).toContain('会按历史记录重建配置文件')
+    expect(dialog.textContent).toContain('显示真实密码')
+    expect(within(dialog).getByRole('button', { name: '查看真实凭据内容' })).toBeTruthy()
+
+    // 点击取消
+    fireEvent.click(within(dialog).getByRole('button', { name: '取消' }))
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull())
+
+    // 验证没有发送 GET 请求
+    expect(api.count('/api/v1/exports/exp-1', 'GET')).toBe(0)
+
+    // 验证没有显示内容区域
+    expect(screen.queryByLabelText('导出记录内容')).toBeNull()
+  })
+
+  it('真实凭据记录查看确认后发送 GET 并显示内容', async () => {
+    const store = state()
+    store.exports = { items: [{ ...RECORD, credentialMode: 'real' }], total: 1 }
+    const api = mockApi(routes(store), m4Meta())
+    renderRoute('/export')
+
+    fireEvent.click(await screen.findByRole('tab', { name: '导出历史' }))
+    const historyTable = await screen.findByRole('table', { name: '导出历史' })
+
+    fireEvent.click(within(historyTable).getByRole('button', { name: '查看' }))
+    const dialog = await screen.findByRole('alertdialog', { name: /查看真实凭据记录/ })
+
+    // 点击确认
+    fireEvent.click(within(dialog).getByRole('button', { name: '查看真实凭据内容' }))
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull())
+
+    // 验证发送了 GET 请求
+    await waitFor(() => expect(api.count('/api/v1/exports/exp-1', 'GET')).toBe(1))
+
+    // 验证显示了内容
+    const content = await screen.findByLabelText('导出记录内容')
+    expect(content.textContent).toContain('proxies:')
+    expect(screen.getByText(/导出记录 exp-1/)).toBeTruthy()
   })
 })
 

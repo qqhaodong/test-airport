@@ -167,7 +167,7 @@ func TestProxyEntryHysteria2Fields(t *testing.T) {
 	if got := wantField(t, entry, "ports"); got != "1000-2500,3000" {
 		t.Fatalf("ports 集合不符: %v", got)
 	}
-	if got := wantField(t, entry, "hop-interval"); got != "30s" {
+	if got := wantField(t, entry, "hop-interval"); got != int(30) {
 		t.Fatalf("hop-interval 不符: %v", got)
 	}
 	if got := wantField(t, entry, "obfs"); got != "salamander" {
@@ -179,14 +179,20 @@ func TestProxyEntryHysteria2Fields(t *testing.T) {
 	if got := wantField(t, entry, "down"); got != "200 Mbps" {
 		t.Fatalf("down 不符: %v", got)
 	}
-	if got := wantField(t, entry, "servername"); got != "hy2-sni.example.invalid" {
+	if got := wantField(t, entry, "sni"); got != "hy2-sni.example.invalid" {
 		t.Fatalf("SNI 应保留: %v", got)
+	}
+	if _, ok := entry["servername"]; ok {
+		t.Fatalf("hysteria2 不应输出 servername 键（应为 sni）: %v", entry)
 	}
 	if _, ok := entry["tls"]; ok {
 		t.Fatalf("hysteria2 不应输出 tls 键: %v", entry)
 	}
 	if _, ok := entry["network"]; ok {
 		t.Fatalf("hysteria2 不应输出 network 键: %v", entry)
+	}
+	if _, ok := entry["udp"]; ok {
+		t.Fatalf("hysteria2 不应输出 udp 键（协议固定 always enabled）: %v", entry)
 	}
 }
 
@@ -489,6 +495,87 @@ func TestCheckConfigSyntax(t *testing.T) {
 	}
 }
 
+// TestCheckConfigSyntaxHysteria2RejectsStringHopInterval：回归测试——
+// hop-interval: "30s" 会被 mihomo 拒绝，离线检查应提前发现。
+func TestCheckConfigSyntaxHysteria2RejectsStringHopInterval(t *testing.T) {
+	config := `mixed-port: 1
+proxies:
+  - name: test
+    type: hysteria2
+    server: hy2.example.invalid
+    port: 443
+    password: test-pass
+    hop-interval: "30s"
+`
+	err := CheckConfigSyntax(config)
+	if err == nil {
+		t.Fatalf("hysteria2 的字符串 hop-interval 应被拒绝")
+	}
+	if !strings.Contains(err.Error(), "hop-interval") || !strings.Contains(err.Error(), "整数") {
+		t.Fatalf("错误应明确指出 hop-interval 必须是整数，实际 %v", err)
+	}
+}
+
+// TestCheckConfigSyntaxHysteria2RejectsServerName：回归测试——
+// servername 字段会被 mihomo Hysteria2 忽略，离线检查应拒绝。
+func TestCheckConfigSyntaxHysteria2RejectsServerName(t *testing.T) {
+	config := `mixed-port: 1
+proxies:
+  - name: test
+    type: hysteria2
+    server: hy2.example.invalid
+    port: 443
+    password: test-pass
+    servername: sni.example.invalid
+`
+	err := CheckConfigSyntax(config)
+	if err == nil {
+		t.Fatalf("hysteria2 的 servername 字段应被拒绝")
+	}
+	if !strings.Contains(err.Error(), "servername") || !strings.Contains(err.Error(), "sni") {
+		t.Fatalf("错误应明确指出应使用 sni 而非 servername，实际 %v", err)
+	}
+}
+
+// TestCheckConfigSyntaxHysteria2AcceptsCorrectFormat：回归测试——
+// 正确的 Hysteria2 配置（sni + 整数 hop-interval）应通过离线检查。
+func TestCheckConfigSyntaxHysteria2AcceptsCorrectFormat(t *testing.T) {
+	config := `mixed-port: 1
+proxies:
+  - name: test
+    type: hysteria2
+    server: hy2.example.invalid
+    port: 443
+    password: test-pass
+    sni: sni.example.invalid
+    hop-interval: 30
+    ports: 10000-20000
+`
+	if err := CheckConfigSyntax(config); err != nil {
+		t.Fatalf("正确的 hysteria2 配置应通过检查: %v", err)
+	}
+}
+
+// TestCheckConfigSyntaxHysteria2SNIMustBeString：sni 字段类型错误应报错。
+func TestCheckConfigSyntaxHysteria2SNIMustBeString(t *testing.T) {
+	config := `mixed-port: 1
+proxies:
+  - name: test
+    type: hysteria2
+    server: hy2.example.invalid
+    port: 443
+    password: test-pass
+    sni: 12345
+`
+	err := CheckConfigSyntax(config)
+	if err == nil {
+		t.Fatalf("hysteria2 的非字符串 sni 应被拒绝")
+	}
+	if !strings.Contains(err.Error(), "sni") || !strings.Contains(err.Error(), "字符串") {
+		t.Fatalf("错误应明确指出 sni 应为字符串，实际 %v", err)
+	}
+}
+
 // TestProxyEntryNameScalarsAreVerifierCompatible：名称标量的序列化风格回归
 // （attempt 2 返工根因）。统一生成器接入后，含空格或 ` #` 的名称曾以 YAML
 // 单引号输出（`'香港 #2'`），而注册验收脚本对名称只剥双引号——断言因此失败。
@@ -545,5 +632,145 @@ func TestBuildConfigNameScalarsAreVerifierCompatible(t *testing.T) {
 	}
 	if !strings.Contains(config, "- name: ipcheck-node\n") {
 		t.Fatalf("检查配置的固定名称应为 plain 标量:\n%s", config)
+	}
+}
+
+// TestProxyEntryHysteria2UsesSNINotServerName：回归测试——mihomo v1.19.14 的
+// Hysteria2Option 只认 sni 字段，servername 会被静默忽略。
+func TestProxyEntryHysteria2UsesSNINotServerName(t *testing.T) {
+	cfg := &nodeconfig.RuntimeConfig{
+		Version:  nodeconfig.SchemaVersion,
+		Protocol: nodeconfig.ProtocolHysteria2,
+		Server:   nodeconfig.Endpoint{Host: "hy2.example.invalid", Port: 443},
+		TLS:      nodeconfig.TLSOptions{ServerName: "hy2-sni.example.invalid"},
+		Hysteria2: &nodeconfig.Hysteria2Options{
+			Password:    "synthetic-password",
+			HopInterval: "30s",
+		},
+	}
+	lines, err := ProxyEntry(cfg, "ipcheck-node", false)
+	if err != nil {
+		t.Fatalf("ProxyEntry 失败: %v", err)
+	}
+	content := strings.Join(lines, "\n")
+	if !strings.Contains(content, "sni: hy2-sni.example.invalid") {
+		t.Fatalf("hysteria2 必须输出 sni 字段:\n%s", content)
+	}
+	if strings.Contains(content, "servername:") {
+		t.Fatalf("hysteria2 不应输出 servername 字段（mihomo 会忽略它）:\n%s", content)
+	}
+}
+
+// TestProxyEntryHysteria2HopIntervalIsInteger：回归测试——mihomo v1.19.14 的
+// Hysteria2Option.HopInterval 是 int 类型，输出 "30s" 会导致解析失败。
+func TestProxyEntryHysteria2HopIntervalIsInteger(t *testing.T) {
+	cfg := &nodeconfig.RuntimeConfig{
+		Version:  nodeconfig.SchemaVersion,
+		Protocol: nodeconfig.ProtocolHysteria2,
+		Server:   nodeconfig.Endpoint{Host: "hy2.example.invalid", Port: 443},
+		Hysteria2: &nodeconfig.Hysteria2Options{
+			Password:    "synthetic-password",
+			HopInterval: "30s",
+		},
+	}
+	entry := mustEntry(t, cfg, "ipcheck-node", false)
+	hopInterval := wantField(t, entry, "hop-interval")
+	if intValue, ok := hopInterval.(int); !ok || intValue != 30 {
+		t.Fatalf("hop-interval 应为整数 30，实际 %v（类型 %T）", hopInterval, hopInterval)
+	}
+}
+
+// TestProxyEntryHysteria2RejectsNonWholeSecondHopInterval：非整秒的 hop-interval
+// 无法输出为 mihomo 能解析的整数，应显式拒绝而不是静默降级。
+func TestProxyEntryHysteria2RejectsNonWholeSecondHopInterval(t *testing.T) {
+	cfg := &nodeconfig.RuntimeConfig{
+		Version:  nodeconfig.SchemaVersion,
+		Protocol: nodeconfig.ProtocolHysteria2,
+		Server:   nodeconfig.Endpoint{Host: "hy2.example.invalid", Port: 443},
+		Hysteria2: &nodeconfig.Hysteria2Options{
+			Password:    "synthetic-password",
+			HopInterval: "500ms",
+		},
+	}
+	_, err := ProxyEntry(cfg, "ipcheck-node", false)
+	if err == nil {
+		t.Fatalf("非整秒的 hop-interval 应报错")
+	}
+	if !strings.Contains(err.Error(), "整数秒") {
+		t.Fatalf("错误应明确说明「整数秒」要求，实际 %v", err)
+	}
+}
+
+// TestProxyEntryHysteria2ParsesMinuteInterval：常见的 "1m"、"2m" 应正确转换为 60、120 秒。
+func TestProxyEntryHysteria2ParsesMinuteInterval(t *testing.T) {
+	cases := []struct {
+		input string
+		want  int
+	}{
+		{"1m", 60},
+		{"2m", 120},
+		{"90s", 90},
+		{"1m30s", 90},
+	}
+	for _, tc := range cases {
+		t.Run(tc.input, func(t *testing.T) {
+			cfg := &nodeconfig.RuntimeConfig{
+				Version:  nodeconfig.SchemaVersion,
+				Protocol: nodeconfig.ProtocolHysteria2,
+				Server:   nodeconfig.Endpoint{Host: "hy2.example.invalid", Port: 443},
+				Hysteria2: &nodeconfig.Hysteria2Options{
+					Password:    "synthetic-password",
+					HopInterval: tc.input,
+				},
+			}
+			entry := mustEntry(t, cfg, "ipcheck-node", false)
+			got := wantField(t, entry, "hop-interval")
+			if got != tc.want {
+				t.Fatalf("hop-interval %q 应解析为 %d 秒，实际 %v", tc.input, tc.want, got)
+			}
+		})
+	}
+}
+
+// TestBuildConfigHysteria2UsesUnifiedGenerator：回归测试——检查路径（BuildConfig）
+// 与导出路径（export.Build）共用统一生成器，Hysteria2 输出 sni + 整数 hop-interval。
+func TestBuildConfigHysteria2UsesUnifiedGenerator(t *testing.T) {
+	cfg := &nodeconfig.RuntimeConfig{
+		Version:  nodeconfig.SchemaVersion,
+		Protocol: nodeconfig.ProtocolHysteria2,
+		Server:   nodeconfig.Endpoint{Host: "hy2-check.example.invalid", Port: 443},
+		TLS:      nodeconfig.TLSOptions{ServerName: "hy2-check-sni.example.invalid"},
+		Hysteria2: &nodeconfig.Hysteria2Options{
+			Password:    "synthetic-check-password",
+			HopInterval: "45s",
+			Ports:       []nodeconfig.PortRange{{Start: 10000, End: 20000}},
+		},
+	}
+	node := NodeSpec{
+		ID: "check-node", Name: "检查节点", Protocol: "hysteria2",
+		Host: "hy2-check.example.invalid", Port: 443,
+		Config: cfg,
+	}
+	config, err := BuildConfig(node, 18099)
+	if err != nil {
+		t.Fatalf("BuildConfig 失败: %v", err)
+	}
+	// 统一生成器路径：Hysteria2 必须输出 sni，不输出 servername。
+	if !strings.Contains(config, "sni: hy2-check-sni.example.invalid") {
+		t.Fatalf("BuildConfig 应输出 sni 字段:\n%s", config)
+	}
+	if strings.Contains(config, "servername:") {
+		t.Fatalf("BuildConfig 不应输出 servername 字段:\n%s", config)
+	}
+	// hop-interval 应为整数 45，不是字符串 "45s"。
+	if !strings.Contains(config, "hop-interval: 45\n") {
+		t.Fatalf("BuildConfig 应输出整数 hop-interval:\n%s", config)
+	}
+	if strings.Contains(config, "hop-interval: 45s") {
+		t.Fatalf("BuildConfig 不应输出字符串 hop-interval:\n%s", config)
+	}
+	// 离线语法自检应通过。
+	if err := CheckConfigSyntax(config); err != nil {
+		t.Fatalf("生成的配置应通过离线语法检查: %v", err)
 	}
 }

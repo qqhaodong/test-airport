@@ -245,6 +245,92 @@ func TestRunEventsStreamReplaysFinished(t *testing.T) {
 	}
 }
 
+// P3-06：Last-Event-ID 的负数与非法值一律按 0 处理（重放全部历史），
+// 不 panic、不 4xx/5xx；请求头与查询参数同时存在时仍是请求头优先。
+func TestRunEventsLastEventIDRejectsNegativeAndGarbage(t *testing.T) {
+	executor := &gatedExecutor{started: make(chan struct{}), release: make(chan struct{})}
+	close(executor.release)
+	runner := check.NewRunner(executor)
+	server := newTestServer(t, func(options *Options) {
+		options.Runs = runner
+		options.NodeRefs = func(context.Context, []string) ([]check.NodeRef, error) {
+			return []check.NodeRef{{ID: "n1", Name: "节点一"}}, nil
+		}
+	})
+
+	created := postJSON(server, "/api/v1/runs", `{"nodeIds":["n1"]}`, testToken)
+	if created.Code != http.StatusAccepted {
+		t.Fatalf("创建任务应 202，实际 %d", created.Code)
+	}
+	var job check.Job
+	_ = json.Unmarshal(created.Body.Bytes(), &job)
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		current, _ := runner.Get(job.ID)
+		if current.Status == check.StatusDone {
+			break
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+
+	cases := []struct {
+		name    string
+		header  string
+		query   string
+		wantAll bool // true=从 0 重放全部历史；false=从较大值之后不重放
+	}{
+		{"负数请求头按 0 重放", "-1", "", true},
+		{"非法请求头按 0 重放", "abc", "", true},
+		{"空请求头忽略", "", "", true},
+		{"负数查询参数按 0 重放", "", "lastEventId=-1", true},
+		{"非法查询参数不影响合法请求头", "5", "lastEventId=abc", false},
+		{"请求头 0 优先于查询 9999", "0", "lastEventId=9999", true},
+		{"请求头 9999 优先于查询 0", "9999", "lastEventId=0", false},
+		{"请求头非法时回退到查询 0", "abc", "lastEventId=0", true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			path := "/api/v1/runs/" + job.ID + "/events"
+			if tc.query != "" {
+				path += "?" + tc.query
+			}
+			request := httptest.NewRequest(http.MethodGet, path, nil).WithContext(ctx)
+			request.Host = "127.0.0.1:8787"
+			request.Header.Set("Authorization", "Bearer "+testToken)
+			if tc.header != "" {
+				request.Header.Set("Last-Event-ID", tc.header)
+			}
+			recorder := httptest.NewRecorder()
+			done := make(chan struct{})
+			go func() {
+				defer close(done)
+				server.ServeHTTP(recorder, request)
+			}()
+			// 等到第一批历史事件被重放完（SSE 长连接不主动结束，用取消断流）。
+			time.Sleep(100 * time.Millisecond)
+			cancel()
+			select {
+			case <-done:
+			case <-time.After(2 * time.Second):
+				t.Fatal("取消后 SSE 处理器未退出")
+			}
+			body := recorder.Body.String()
+			if recorder.Code != http.StatusOK {
+				t.Fatalf("SSE 应 200，实际 %d", recorder.Code)
+			}
+			if tc.wantAll {
+				if !strings.Contains(body, "event: finished") {
+					t.Fatalf("从 0 重放应包含 finished：%s", body)
+				}
+			} else if strings.Contains(body, "event: finished") {
+				t.Fatalf("不应重放 finished：%s", body)
+			}
+		})
+	}
+}
+
 func TestGetUnknownRun(t *testing.T) {
 	server, _ := newRunsServer(t)
 	recorder := doRequest(server, http.MethodGet, "/api/v1/runs/nope", "127.0.0.1:8787", testToken)

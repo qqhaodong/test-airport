@@ -77,9 +77,12 @@ type Marker = probe.Marker
 type Targets struct {
 	ExitIP          string
 	ExitIPSecondary string
-	HeaderEcho      string
-	AI              map[string]probe.Endpoint
-	Streaming       map[string]probe.Endpoint
+	// ExitIPTertiary 是第三个出口 IP 端点（可选）。按顺序尝试：ExitIP → ExitIPSecondary → ExitIPTertiary。
+	// 全部失败时返回最后一次的失败 Evidence，detail 注明已尝试的端点数。
+	ExitIPTertiary string
+	HeaderEcho     string
+	AI             map[string]probe.Endpoint
+	Streaming      map[string]probe.Endpoint
 	// Latency 是「Google 生成 204 页面」连通性/延迟探针：
 	// 只证明这条路能通、有多快，不证明任何 AI 服务可用。
 	Latency    probe.Endpoint
@@ -140,10 +143,14 @@ func serviceEndpoint(name, url string, fields, tokens []string, markers ...probe
 // 这些证据规则**从未被真实网络验证过**（本机没有内核、没有用户授权真实节点，
 // 见 docs 第 7 节）；要让它们真正给出 ok，还需要注入带有效会话的服务端点与真实
 // 节点，属于后续阶段。本轮不编造任何真实 AI/流媒体结论。
+//
+// 出口 IP 端点：primary 用 api.ipify.org，secondary 用 api.myip.com（不同厂商），
+// tertiary 用 ifconfig.me（纯文本）。三个端点使用不同的服务商，避免单点故障。
 func DefaultTargets() Targets {
 	return Targets{
 		ExitIP:          "https://api.ipify.org?format=json",
-		ExitIPSecondary: "https://api64.ipify.org?format=json",
+		ExitIPSecondary: "https://api.myip.com",
+		ExitIPTertiary:  "https://ifconfig.me/ip",
 		HeaderEcho:      "https://httpbin.org/headers",
 		AI: map[string]probe.Endpoint{
 			"chatgpt": serviceEndpoint("chatgpt", "https://chatgpt.com/backend-api/models",
@@ -306,11 +313,60 @@ func (e *ListenerExecutor) Run(ctx context.Context, node NodeRef, options Option
 	}
 	client := probe.HTTPClient(dialer, e.Targets.Timeout)
 
-	exit := probe.ExitIP(ctx, client, e.Targets.ExitIP)
-	result.ExitIP = toEvidence(exit)
+	// 出口 IP 查询：按顺序尝试所有端点，收集成功结果用于 ExitIP 和 Purity。
+	// 取消即停：ctx 取消时立即停止后续请求。
+	// ExitIP 需要 1 个成功结果；Purity 需要 2 个成功结果。
+	var successfulExits []probe.Evidence
+	var lastError probe.Evidence
+	attempts := 0
 
-	if options.Purity && e.Targets.ExitIPSecondary != "" {
-		purity := probe.Purity(ctx, client, e.Targets.ExitIP, e.Targets.ExitIPSecondary, e.Targets.HeaderEcho)
+	// 计算需要的成功结果数量
+	neededSuccesses := 1
+	if options.Purity {
+		neededSuccesses = 2
+	}
+
+	// 去重端点：相同 URL 只查询一次，避免重复请求和错误计数
+	seen := make(map[string]bool)
+	var uniqueEndpoints []string
+	for _, endpoint := range []string{e.Targets.ExitIP, e.Targets.ExitIPSecondary, e.Targets.ExitIPTertiary} {
+		if endpoint != "" && !seen[endpoint] {
+			seen[endpoint] = true
+			uniqueEndpoints = append(uniqueEndpoints, endpoint)
+		}
+	}
+
+	// 尝试所有端点，直到达到所需成功数量或全部尝试完
+	for _, endpoint := range uniqueEndpoints {
+		if ctx.Err() != nil {
+			break
+		}
+		if len(successfulExits) >= neededSuccesses {
+			break
+		}
+		attempts++
+		exit := probe.ExitIP(ctx, client, endpoint)
+		if exit.Status == probe.StatusOK {
+			successfulExits = append(successfulExits, exit)
+			if result.ExitIP == nil {
+				result.ExitIP = toEvidence(exit)
+			}
+		} else {
+			lastError = exit
+		}
+	}
+
+	// 如果没有任何成功结果，返回最后一个失败的 Evidence
+	if result.ExitIP == nil && attempts > 0 {
+		result.ExitIP = toEvidence(lastError)
+		if attempts > 1 {
+			result.ExitIP.Detail = fmt.Sprintf("%s（已尝试 %d 个出口 IP 端点）", result.ExitIP.Detail, attempts)
+		}
+	}
+
+	// Purity 检查：使用已查询的成功结果，避免重复请求
+	if options.Purity {
+		purity := probe.PurityFromExits(ctx, client, successfulExits, e.Targets.HeaderEcho)
 		result.Purity = toEvidence(purity)
 		// IP 画像消费点（attempt3/rework2）：Tor 结论**结构化**挂在 result.TorExit，
 		// 由评分层按「Tor 出口记录」口径计分；纯度状态保持 probe.Purity 的本义
@@ -333,7 +389,8 @@ func (e *ListenerExecutor) Run(ctx context.Context, node NodeRef, options Option
 	if e.Targets.Latency.URL != "" {
 		latency := e.Targets.Latency
 		latency.Name = "google"
-		result.Google = toEvidence(probe.Classify(ctx, client, latency))
+		// 延迟探针使用专用分类器：只认 204 无正文或 200 空正文，防止把登录页/门户页当成延迟证据
+		result.Google = toEvidence(probe.ClassifyLatency(ctx, client, latency))
 	}
 
 	if options.AI && len(e.Targets.AI) > 0 {

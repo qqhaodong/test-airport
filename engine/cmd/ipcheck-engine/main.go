@@ -285,12 +285,58 @@ func run() error {
 	if allowTestKernel {
 		logger.Warn("测试夹具内核模式已显式开启；仅用于本地取证，绝不可用于真实检查")
 	}
+
+	// 本地归档路径（QA/release 打包产物）：
+	// - 显式环境变量 IPCHECK_CLASH_KERNEL_ARCHIVE：失败不回退网络（fail-closed）
+	// - 自动检测 packaged 布局（Resources/clash-kernel/）：缺归档也强制本地路径，不回退网络
+	// - dev 布局（无 Resources/clash-kernel 约定）：允许网络下载
+	var kernelArchivePath string
+
+	envArchivePath := os.Getenv("IPCHECK_CLASH_KERNEL_ARCHIVE")
+	if envArchivePath != "" {
+		// 显式环境变量：必须 fail-closed，不回退网络
+		if !filepath.IsAbs(envArchivePath) {
+			// 相对路径转绝对路径
+			absPath, err := filepath.Abs(envArchivePath)
+			if err != nil {
+				return fmt.Errorf("IPCHECK_CLASH_KERNEL_ARCHIVE 转绝对路径失败 (%s): %w", envArchivePath, err)
+			}
+			kernelArchivePath = absPath
+			logger.Info("使用环境变量指定的内核归档", "path", kernelArchivePath)
+		} else {
+			kernelArchivePath = envArchivePath
+			logger.Info("使用环境变量指定的内核归档", "path", kernelArchivePath)
+		}
+	} else {
+		// 自动检测 packaged 布局
+		if asset, err := defaultKernelLock.Asset(runtime.GOOS, runtime.GOARCH); err == nil {
+			if execPath, err := os.Executable(); err == nil {
+				// 解析符号链接到真实路径
+				if realPath, err := filepath.EvalSymlinks(execPath); err == nil {
+					execPath = realPath
+				}
+				// Resources/engine/ipcheck-engine -> Resources/
+				resourcesDir := filepath.Dir(filepath.Dir(execPath))
+				// 判断是否为 packaged 布局：目录名为 "Resources"
+				if filepath.Base(resourcesDir) == "Resources" {
+					// Packaged 布局：强制使用本地归档，不回退网络（fail-closed）
+					kernelArchivePath = filepath.Join(resourcesDir, "clash-kernel", asset.Name)
+					logger.Info("检测到 packaged 布局，强制使用本地归档", "path", kernelArchivePath)
+					// 注意：即使文件不存在也设置路径，让 installFromArchive 的 os.Stat 失败报错
+				}
+				// 非 packaged 布局（dev）：kernelArchivePath 保持空，允许网络下载
+			}
+		}
+		// 缺当前平台资产时：kernelArchivePath 保持空，EnsureBinary 由 ValidateProduction fail-closed
+	}
+
 	kernelManager := &kernel.Manager{
 		BinaryPath:       kernelBinary,
 		WorkDir:          filepath.Join(absDataDir, "runtime"),
 		Lock:             defaultKernelLock,
 		Client:           &http.Client{Timeout: 90 * time.Second},
 		LogPath:          filepath.Join(absDataDir, "logs", "kernel.log"),
+		ArchivePath:      kernelArchivePath,
 		AllowTestFixture: allowTestKernel,
 	}
 	// 端口池起点与测试实例端口来自设置，并且按 PRD「下一次任务开始时生效」执行：

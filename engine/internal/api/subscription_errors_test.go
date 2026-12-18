@@ -23,6 +23,7 @@ import (
 	"testing"
 	"time"
 
+	"ipcheck/engine/internal/store"
 	"ipcheck/engine/internal/subscription"
 )
 
@@ -381,5 +382,84 @@ func TestSubscriptionFetchProblemUnknownErrorFallsBack(t *testing.T) {
 	}
 	if problem.Status != http.StatusBadGateway {
 		t.Fatalf("status = %d, want 502", problem.Status)
+	}
+}
+
+// P3-01 钉：刷新下载失败时，「记录 last_error 的落库也失败」不能改变返回给用户的
+// 错误语义——返回的仍是原始下载错误（SUB_*/FETCH_FAILED 系），不是 STORE_ERROR。
+// P3-01 单元测试 1/2：recordRefreshFailure 在非 stale 写失败时返回 STORE_ERROR。
+//
+// 本用例通过先关闭 store 的底层连接制造「非 stale 的写失败」：
+// MarkRefreshFailed 的 CAS 不命中才返回 ErrSubscriptionStale，DB 已关闭时
+// ExecContext 直接报错，正好走非 stale 分支。recordRefreshFailure 应对此
+// 返回「STORE_ERROR: <底层错误>」包装，该错误只用于调用方判定 stale 与写日志，
+// 不直接作为对外响应。
+//
+// 注意：本测试不覆盖完整的 refreshSubscriptionLocked handler 路径。
+// 由于 store 是 *store.Store 具体类型、无接口 seam，无法在不改生产签名的前提下
+// 注入「GetSubscription 成功但 MarkRefreshFailed 写失败」的交错场景。
+// 此测试只验证 recordRefreshFailure 单元的错误返回语义。
+func TestRecordRefreshFailureReturnsStoreErrorWhenDBClosed(t *testing.T) {
+	st := openSettingsStore(t)
+	server := newTestServer(t, func(opts *Options) { opts.Store = st })
+
+	// 创建订阅：用 paste 形式（不触发网络拉取）。
+	pasteBody, _ := json.Marshal(map[string]string{
+		"kind": "paste", "name": "P3-01-unit1", "content": "ss://YWVzLTI1Ni1nY206cGFzcw==@one.example.com:8388#节点一",
+	})
+	created := doJSON(server, http.MethodPost, "/api/v1/subscriptions", testToken, string(pasteBody))
+	if created.Code != http.StatusCreated {
+		t.Fatalf("创建订阅应 201，实际 %d：%s", created.Code, created.Body.String())
+	}
+	var sub struct {
+		Subscription store.Subscription `json:"subscription"`
+	}
+	if err := json.Unmarshal(created.Body.Bytes(), &sub); err != nil {
+		t.Fatalf("解析订阅失败: %v", err)
+	}
+	subID := sub.Subscription.ID
+
+	// 关闭底层 DB：后续 MarkRefreshFailed 会得到非 stale 的写错误。
+	if err := st.Close(); err != nil {
+		t.Fatalf("关闭 store 失败: %v", err)
+	}
+
+	// 单元测试：recordRefreshFailure 对非 stale 写失败的处理。
+	err := server.recordRefreshFailure(context.Background(), subID, "合成失败", store.Subscription{})
+	if err == nil {
+		t.Fatal("DB 关闭后 recordRefreshFailure 应返回错误")
+	}
+	if errors.Is(err, store.ErrSubscriptionStale) {
+		t.Fatalf("DB 写失败不应是 ErrSubscriptionStale，实际 %v", err)
+	}
+	if !strings.Contains(err.Error(), "STORE_ERROR") {
+		t.Fatalf("recordRefreshFailure 应返回 STORE_ERROR 前缀，实际 %v", err)
+	}
+}
+
+// P3-01 单元测试 2/2：downloadRefreshFailure 保留原下载错误码，不产生 STORE_ERROR。
+//
+// 本用例验证 downloadRefreshFailure 对下载器错误的转换语义：
+// 合成一个下载器错误（subscription.DownloadError），断言其 code 属于
+// SUB_*/FETCH_FAILED 系，不会被误报为 STORE_ERROR。
+//
+// 注意：本测试不覆盖完整的 refreshSubscriptionLocked handler 路径。
+// 此测试只验证 downloadRefreshFailure 单元对错误码的映射逻辑，
+// 不涉及「下载失败后 last_error 落库也失败」的完整交互场景。
+func TestDownloadRefreshFailurePreservesOriginalErrorCode(t *testing.T) {
+	// 合成一个下载器错误，验证其 code 属于 SUB_*/FETCH_FAILED 系。
+	downloadErr := &subscription.DownloadError{
+		Code:       subscription.CodeFetchStatus,
+		Message:    "HTTP 500",
+		HTTPStatus: 500,
+	}
+	failure := downloadRefreshFailure(downloadErr)
+
+	// 关键断言：下载失败不应被误报为 STORE_ERROR。
+	if failure.code == "STORE_ERROR" {
+		t.Fatal("下载失败不应被误报为 STORE_ERROR")
+	}
+	if failure.code != subscription.CodeFetchStatus {
+		t.Fatalf("下载失败应保留原错误码 %q，实际 %q", subscription.CodeFetchStatus, failure.code)
 	}
 }

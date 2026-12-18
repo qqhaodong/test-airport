@@ -244,6 +244,11 @@ export function SubscriptionsPanel() {
                     上次刷新失败
                   </span>
                 )}
+                {!item.enabled && item.nodeCount > 0 && (
+                  <span className="app-cell-sub">
+                    停用后节点仍保留，仅停止自动更新
+                  </span>
+                )}
               </span>
               <span role="cell">{formatDateTime(item.lastRefreshedAt)}</span>
               <span role="cell">

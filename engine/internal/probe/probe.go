@@ -288,8 +288,8 @@ type Endpoint struct {
 	// RequireJSON 要求响应是结构化 JSON（Content-Type 为 application/json 或 *+json）
 	// 且包含 OKJSONFields 里的全部字段。HTML 登录页、text/plain 的 robots.txt、
 	// 地区限制 HTML 页都不可能通过，因此不会被误判成 ok。
-	RequireJSON   bool     `json:"requireJson,omitempty"`
-	OKJSONFields  []string `json:"okJsonFields,omitempty"`
+	RequireJSON  bool     `json:"requireJson,omitempty"`
+	OKJSONFields []string `json:"okJsonFields,omitempty"`
 	// OKStatus 覆盖判定成功时的默认值；用于个别服务（历史字段）。
 	OKStatus Status `json:"okStatus,omitempty"`
 }
@@ -396,6 +396,105 @@ func Classify(ctx context.Context, client *http.Client, endpoint Endpoint) Evide
 	return result
 }
 
+// ClassifyLatency 是专用的延迟探针分类器。
+// 用于 Google generate_204 等连通性探针：只认 204 无正文或 200 空正文，
+// 200 有 HTML/登录页正文一律 unknown（防止把门户页当成延迟证据）。
+// Markers 按状态且正文/重定向条件匹配（与 Classify 同语义）。
+// 成功时 LatencyMS 至少 1ms（本地回环可能 0ms，评分要求 >0）。
+func ClassifyLatency(ctx context.Context, client *http.Client, endpoint Endpoint) Evidence {
+	started := time.Now()
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint.URL, nil)
+	if err != nil {
+		return Evidence{Status: StatusUnknown, Detail: "请求构造失败"}
+	}
+	request.Header.Set("User-Agent", "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) IPCheck/0.2")
+	response, err := client.Do(request)
+	if err != nil {
+		return Evidence{Status: StatusUnknown, LatencyMS: elapsedMS(started), Detail: transportDetail(err)}
+	}
+	defer func() { _ = response.Body.Close() }()
+
+	// 读取响应体用于 Markers 匹配和 200 正文检查
+	body, readErr := io.ReadAll(io.LimitReader(response.Body, 64<<10))
+	result := Evidence{
+		HTTPStatus: response.StatusCode,
+		LatencyMS:  elapsedMS(started),
+	}
+	if result.LatencyMS < 1 {
+		result.LatencyMS = 1 // 本地回环可能 0ms，评分要求 >0
+	}
+	if readErr != nil {
+		result.Status = StatusUnknown
+		result.Detail = "响应体读取失败：" + transportDetail(readErr)
+		return result
+	}
+
+	text := strings.ToLower(string(body))
+	location := strings.ToLower(response.Header.Get("Location"))
+
+	// 检查 Markers（拒绝规则）：状态码 + 正文/重定向条件匹配
+	for _, marker := range endpoint.Markers {
+		if !matchStatus(marker.HTTPStatus, response.StatusCode) {
+			continue
+		}
+		if !containsAny(text, marker.BodyContains) {
+			continue
+		}
+		if !containsAny(location, marker.LocationContains) {
+			continue
+		}
+		result.Status = marker.Status
+		result.Detail = marker.Detail
+		return result
+	}
+
+	// 204 No Content：无正文才算连通成功
+	if response.StatusCode == http.StatusNoContent {
+		if len(body) == 0 {
+			result.Status = StatusOK
+			result.Detail = "HTTP 204 无正文，连通成功"
+			return result
+		}
+		// 204 有正文是异常情况
+		result.Status = StatusUnknown
+		result.Detail = "HTTP 204 但响应体非空，证据不足"
+		return result
+	}
+
+	// 200 OK：只有空正文才算连通成功（防止登录页/门户页）
+	if response.StatusCode == http.StatusOK {
+		if len(body) == 0 {
+			result.Status = StatusOK
+			result.Detail = "HTTP 200 空正文，连通成功"
+			return result
+		}
+		// 200 有正文：检查是否是 HTML/登录页
+		if strings.Contains(text, "<html") || strings.Contains(text, "<body") ||
+			strings.Contains(text, "login") || strings.Contains(text, "password") ||
+			strings.Contains(text, "sign in") || strings.Contains(text, "portal") {
+			result.Status = StatusUnknown
+			result.Detail = "HTTP 200 但响应体包含 HTML/登录页内容，证据不足"
+			return result
+		}
+		// 200 有非 HTML 正文：可能是其他内容，也不算连通证据
+		result.Status = StatusUnknown
+		result.Detail = "HTTP 200 但响应体非空，证据不足"
+		return result
+	}
+
+	// 3xx 重定向：unknown（可能跳转到登录页/风控页）
+	if response.StatusCode >= 300 && response.StatusCode < 400 {
+		result.Status = StatusUnknown
+		result.Detail = fmt.Sprintf("HTTP %d 重定向，证据不足", response.StatusCode)
+		return result
+	}
+
+	// 其他状态码都是 unknown
+	result.Status = StatusUnknown
+	result.Detail = fmt.Sprintf("HTTP %d 未命中连通性规则", response.StatusCode)
+	return result
+}
+
 // ExitIP 读取出口 IP。支持纯文本与 {"ip": "..."} 两种响应。
 func ExitIP(ctx context.Context, client *http.Client, url string) Evidence {
 	started := time.Now()
@@ -469,38 +568,86 @@ func Purity(ctx context.Context, client *http.Client, primary, secondary, header
 			Detail:    fmt.Sprintf("两个接口出口不一致：%s / %s（可能分流或链路不稳）", first.IP, second.IP),
 		}
 	}
-	if headerEcho != "" {
-		started := time.Now()
-		request, err := http.NewRequestWithContext(ctx, http.MethodGet, headerEcho, nil)
-		if err != nil {
-			return Evidence{Status: StatusUnknown, Detail: "请求构造失败"}
+	return checkHeaderEcho(ctx, client, headerEcho, first, second)
+}
+
+// PurityFromExits 使用已查询的 ExitIP 结果判定纯度，避免重复请求。
+// 需要两个不同来源的成功结果；如果只有一个来源，返回 unknown。
+// 两个来源的 IP 不一致时返回 restricted（分流或链路不稳）。
+func PurityFromExits(ctx context.Context, client *http.Client, exits []Evidence, headerEcho string) Evidence {
+	// 过滤出成功的结果
+	var successful []Evidence
+	for _, e := range exits {
+		if e.Status == StatusOK && e.IP != "" {
+			successful = append(successful, e)
 		}
-		response, err := client.Do(request)
-		if err != nil {
-			return Evidence{Status: StatusUnknown, IP: first.IP, LatencyMS: elapsedMS(started), Detail: "头回显接口不可用：" + transportDetail(err)}
+	}
+
+	if len(successful) < 2 {
+		return Evidence{
+			Status:    StatusUnknown,
+			Detail:    fmt.Sprintf("仅获取到 %d 个出口 IP 来源，无法验证纯度", len(successful)),
+			LatencyMS: 0,
 		}
-		defer func() { _ = response.Body.Close() }()
-		body, readErr := io.ReadAll(io.LimitReader(response.Body, 32<<10))
-		total := first.LatencyMS + second.LatencyMS + elapsedMS(started)
-		if readErr != nil {
-			return Evidence{Status: StatusUnknown, IP: first.IP, HTTPStatus: response.StatusCode, LatencyMS: total, Detail: "头回显响应体读取失败：" + transportDetail(readErr)}
+	}
+
+	first := successful[0]
+	second := successful[1]
+
+	if first.IP != second.IP {
+		return Evidence{
+			Status:    StatusRestricted,
+			IP:        first.IP,
+			LatencyMS: first.LatencyMS + second.LatencyMS,
+			Detail:    fmt.Sprintf("两个接口出口不一致：%s / %s（可能分流或链路不稳）", first.IP, second.IP),
 		}
-		if response.StatusCode != http.StatusOK {
-			return Evidence{Status: StatusUnknown, IP: first.IP, HTTPStatus: response.StatusCode, LatencyMS: total, Detail: fmt.Sprintf("头回显接口返回 HTTP %d，无法判断是否泄漏", response.StatusCode)}
+	}
+
+	return checkHeaderEcho(ctx, client, headerEcho, first, second)
+}
+
+// checkHeaderEcho 检查头回显接口是否泄漏代理头。
+// 这是 Purity 和 PurityFromExits 共用的逻辑，避免重复代码。
+func checkHeaderEcho(ctx context.Context, client *http.Client, headerEcho string, first, second Evidence) Evidence {
+	if headerEcho == "" {
+		return Evidence{
+			Status:    StatusOK,
+			IP:        first.IP,
+			LatencyMS: first.LatencyMS + second.LatencyMS,
+			Detail:    "两个接口出口一致且无代理头泄漏",
 		}
-		headers, err := parseHeaderEcho(body)
-		if err != nil {
-			return Evidence{Status: StatusUnknown, IP: first.IP, HTTPStatus: response.StatusCode, LatencyMS: total, Detail: "头回显接口返回的结构无法解析：" + err.Error()}
-		}
-		leaked := leakedHeaders(headers)
-		if len(leaked) > 0 {
-			return Evidence{
-				Status:     StatusRestricted,
-				IP:         first.IP,
-				HTTPStatus: response.StatusCode,
-				LatencyMS:  total,
-				Detail:     "代理头泄漏：" + strings.Join(leaked, ","),
-			}
+	}
+
+	started := time.Now()
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, headerEcho, nil)
+	if err != nil {
+		return Evidence{Status: StatusUnknown, Detail: "请求构造失败"}
+	}
+	response, err := client.Do(request)
+	if err != nil {
+		return Evidence{Status: StatusUnknown, IP: first.IP, LatencyMS: elapsedMS(started), Detail: "头回显接口不可用：" + transportDetail(err)}
+	}
+	defer func() { _ = response.Body.Close() }()
+	body, readErr := io.ReadAll(io.LimitReader(response.Body, 32<<10))
+	total := first.LatencyMS + second.LatencyMS + elapsedMS(started)
+	if readErr != nil {
+		return Evidence{Status: StatusUnknown, IP: first.IP, HTTPStatus: response.StatusCode, LatencyMS: total, Detail: "头回显响应体读取失败：" + transportDetail(readErr)}
+	}
+	if response.StatusCode != http.StatusOK {
+		return Evidence{Status: StatusUnknown, IP: first.IP, HTTPStatus: response.StatusCode, LatencyMS: total, Detail: fmt.Sprintf("头回显接口返回 HTTP %d，无法判断是否泄漏", response.StatusCode)}
+	}
+	headers, err := parseHeaderEcho(body)
+	if err != nil {
+		return Evidence{Status: StatusUnknown, IP: first.IP, HTTPStatus: response.StatusCode, LatencyMS: total, Detail: "头回显接口返回的结构无法解析：" + err.Error()}
+	}
+	leaked := leakedHeaders(headers)
+	if len(leaked) > 0 {
+		return Evidence{
+			Status:     StatusRestricted,
+			IP:         first.IP,
+			HTTPStatus: response.StatusCode,
+			LatencyMS:  total,
+			Detail:     "代理头泄漏：" + strings.Join(leaked, ","),
 		}
 	}
 	return Evidence{

@@ -51,7 +51,7 @@ var (
 //
 // A directory that does not exist is created with an owner-only inheritable
 // DACL using atomic CreateDirectoryW + SECURITY_ATTRIBUTES to prevent any
-// file from inheriting a宽 ACL.
+// file from inheriting a too-broad ACL.
 //
 // Multi-level directories: creates all missing parent directories with secure
 // DACL before creating the target directory. Handles concurrent creation by

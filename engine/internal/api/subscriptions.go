@@ -55,11 +55,11 @@ func requestProfileFromImport(req importRequest) (subscription.RequestProfile, e
 }
 
 type importResponse struct {
-	Subscription store.Subscription `json:"subscription"`
-	Imported     int                `json:"imported"`
-	Duplicated   int                `json:"duplicated"`
-	SourceCount  int                `json:"sourceCount"`
-	Skipped      int                `json:"skipped"`
+	Subscription subscriptionView `json:"subscription"`
+	Imported     int              `json:"imported"`
+	Duplicated   int              `json:"duplicated"`
+	SourceCount  int              `json:"sourceCount"`
+	Skipped      int              `json:"skipped"`
 	// 解析重复与存储侧重复分列统计；duplicated = 两者之和（设计 §6 账目）。
 	ParsedDuplicates int                  `json:"parsedDuplicates"`
 	StoredDuplicates int                  `json:"storedDuplicates"`
@@ -87,15 +87,24 @@ func (s *Server) requireStore(next http.Handler) http.Handler {
 
 // subscriptionView 是对外响应的订阅视图：脱敏订阅 + 已保存请求配置。
 // 内嵌平铺不改变既有字段；请求配置从 KV settings 读取。
+// 对于 paste/file 类型，requestProfile/networkMode/customUA 省略（omitempty），
+// 因为它们没有网络请求，不涉及请求配置。
 type subscriptionView struct {
 	store.Subscription
-	NetworkMode    string `json:"networkMode"`
-	RequestProfile string `json:"requestProfile"`
+	NetworkMode    string `json:"networkMode,omitempty"`
+	RequestProfile string `json:"requestProfile,omitempty"`
 	CustomUA       string `json:"customUA,omitempty"`
 }
 
 // subscriptionViewFor 生成带请求配置的脱敏视图；读取失败回落默认口径。
+// 对于 paste/file 类型的订阅，省略请求配置字段（不适用网络请求）。
 func (s *Server) subscriptionViewFor(ctx context.Context, item store.Subscription) subscriptionView {
+	// paste/file 没有 URL 下载，不涉及请求配置，直接返回脱敏订阅
+	if item.Kind == "paste" || item.Kind == "file" {
+		return subscriptionView{
+			Subscription: sanitizeSubscription(item),
+		}
+	}
 	profile, err := s.loadSubscriptionProfile(ctx, item.ID)
 	if err != nil {
 		profile = subscription.DefaultRequestProfile()
@@ -238,6 +247,8 @@ func (s *Server) handleCreateSubscription(w http.ResponseWriter, r *http.Request
 			return
 		}
 		body = []byte(req.Content)
+		// paste/file 没有网络请求，不涉及请求配置，profile 保持零值
+		// subscriptionViewFor 会对这些类型省略请求配置字段
 	}
 
 	nodes, issues, stats, err := subscription.ParsePayloadWithStats(body)
@@ -270,8 +281,15 @@ func (s *Server) handleCreateSubscription(w http.ResponseWriter, r *http.Request
 			func(updated store.Subscription, nodeList []store.Node) ([]byte, error) {
 				// 路径、任意查询参数和用户信息都可能包含凭据，不复制进重放记录。
 				updated.URL = sanitizeDisplayURL(updated.URL)
+				// 在事务回调中不能调用 subscriptionViewFor（会导致死锁），使用已知的 profile 信息
+				view := subscriptionView{
+					Subscription:   updated,
+					NetworkMode:    string(profile.NetworkMode),
+					RequestProfile: string(profile.Profile),
+					CustomUA:       profile.CustomUA,
+				}
 				return json.Marshal(importResponse{
-					Subscription: updated, Imported: accounting.Imported,
+					Subscription: view, Imported: accounting.Imported,
 					Duplicated: accounting.Duplicated, SourceCount: accounting.SourceCount, Skipped: accounting.Skipped,
 					ParsedDuplicates: accounting.ParsedDuplicates, StoredDuplicates: accounting.StoredDuplicates,
 					Issues: issues, Nodes: nodeList, ParsedKinds: accounting.ParsedKinds, SourceKinds: accounting.SourceKinds,
@@ -313,6 +331,7 @@ func (s *Server) handleCreateSubscription(w http.ResponseWriter, r *http.Request
 	}
 	// 请求配置与订阅绑定落库（KV settings，不改 store 表结构）：
 	// 手动刷新与定时刷新读取同一份，保证三路径口径一致。
+	// 对所有类型保存 profile（包括 paste/file，虽然它们不会用到，但保持数据一致性）。
 	if saveErr := s.saveSubscriptionProfile(r.Context(), created.ID, profile); saveErr != nil {
 		s.logger.Warn("保存订阅请求配置失败", "subscription_id", created.ID, "error", saveErr)
 	}
@@ -327,7 +346,7 @@ func (s *Server) handleCreateSubscription(w http.ResponseWriter, r *http.Request
 		issues = []subscription.Issue{}
 	}
 	s.writeJSON(w, http.StatusCreated, importResponse{
-		Subscription:       sanitizeSubscription(updated),
+		Subscription:       s.subscriptionViewFor(r.Context(), updated),
 		Imported:           accounting.Imported,
 		Duplicated:         accounting.Duplicated,
 		SourceCount:        accounting.SourceCount,
@@ -352,7 +371,7 @@ func (s *Server) writeImportResponseSnapshot(w http.ResponseWriter, payload []by
 		s.writeError(w, http.StatusInternalServerError, "STORE_ERROR", "读取导入记录失败，请重试", nil)
 		return
 	}
-	response.Subscription = sanitizeSubscription(response.Subscription)
+	// subscriptionView 已在序列化时包含脱敏 URL，无需再次脱敏
 	if raw := response.Source["url"]; raw != "" {
 		response.Source["url"] = sanitizeDisplayURL(raw)
 	}
@@ -564,8 +583,9 @@ func (s *Server) refreshSubscriptionLocked(ctx context.Context, id string) (map[
 				return nil, store.Subscription{}, &refreshError{status: http.StatusConflict, code: "REFRESH_STALE",
 					message: "刷新期间订阅已被修改，本次刷新结果已丢弃", cause: recordErr}
 			}
-			// 存储写失败，但仍返回原下载错误（cause 保留 recordErr）
-			return nil, store.Subscription{}, downloadRefreshFailure(err)
+			// last_error 落库失败（非 stale）：recordRefreshFailure 已记日志，
+			// 这里仍返回原下载错误，不把「下载失败 + 顺手记失败状态也失败」
+			// 误报成 STORE_ERROR；recordErr 不进入响应错误码（P3-01）。
 		}
 		return nil, store.Subscription{}, downloadRefreshFailure(err)
 	}
@@ -576,6 +596,8 @@ func (s *Server) refreshSubscriptionLocked(ctx context.Context, id string) (map[
 				return nil, store.Subscription{}, &refreshError{status: http.StatusConflict, code: "REFRESH_STALE",
 					message: "刷新期间订阅已被修改，本次刷新结果已丢弃", cause: recordErr}
 			}
+			// last_error 落库失败（非 stale）：已记日志，仍返回原始 HTML 页语义，
+			// 不误报 STORE_ERROR（P3-01）。
 		}
 		return nil, store.Subscription{}, &refreshError{status: http.StatusUnprocessableEntity, code: "SUB_CONTENT_UNSUPPORTED",
 			message: "订阅源返回了登录页或 HTML 页面，不是可解析的订阅内容"}
@@ -587,6 +609,8 @@ func (s *Server) refreshSubscriptionLocked(ctx context.Context, id string) (map[
 				return nil, store.Subscription{}, &refreshError{status: http.StatusConflict, code: "REFRESH_STALE",
 					message: "刷新期间订阅已被修改，本次刷新结果已丢弃", cause: recordErr}
 			}
+			// last_error 落库失败（非 stale）：已记日志，仍返回原始解析失败语义，
+			// 不误报 STORE_ERROR（P3-01）。
 		}
 		return nil, store.Subscription{}, &refreshError{status: http.StatusUnprocessableEntity, code: "PARSE_FAILED", message: err.Error()}
 	}
@@ -609,6 +633,8 @@ func (s *Server) refreshSubscriptionLocked(ctx context.Context, id string) (map[
 				return nil, store.Subscription{}, &refreshError{status: http.StatusConflict, code: "REFRESH_STALE",
 					message: "刷新期间订阅已被修改，本次刷新结果已丢弃", cause: recordErr}
 			}
+			// last_error 落库失败（非 stale）：已记日志，仍按原始语义返回 NO_NODES，
+			// 不误报 STORE_ERROR（P3-01）。
 		}
 		return nil, store.Subscription{}, &refreshError{
 			status:  http.StatusUnprocessableEntity,
@@ -1167,6 +1193,17 @@ func atoiDefault(value string, fallback int) int {
 	}
 	var parsed int
 	if _, err := fmt.Sscanf(value, "%d", &parsed); err != nil {
+		return fallback
+	}
+	return parsed
+}
+
+// nonNegativeAtoi 解析非负整数：负数、空白或非法值一律返回 fallback。
+// 用于 SSE Last-Event-ID：事件序号不可能为负，负值只能是畸形输入，
+// 按 fallback（通常为 0）重放而不是让 Subscribe 收到负 offset。
+func nonNegativeAtoi(value string, fallback int) int {
+	parsed := atoiDefault(value, fallback)
+	if parsed < 0 {
 		return fallback
 	}
 	return parsed

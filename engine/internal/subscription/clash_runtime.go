@@ -499,10 +499,12 @@ func clashHysteria2Config(entry clashEntry) (nodeconfig.RuntimeConfig, []ConfigP
 		Up:           entry.scalar("up"),
 		Down:         entry.scalar("down"),
 	}
+	// udp 字段：mihomo Hysteria2 文档明确 "UDP is ignored, always enabled"，
+	// 因此 udp 不进入运行时配置，不参与 Identity，避免制造伪语义与误判重复。
 	problems = append(problems, checkUnknownFields(entry, fieldSet(
 		"name", "type", "server", "port", "tls", "password", "auth", "sni",
 		"fingerprint", "skip-cert-verify", "alpn", "ports", "mport",
-		"hop-interval", "obfs", "obfs-password", "up", "down",
+		"hop-interval", "obfs", "obfs-password", "up", "down", "udp",
 	))...)
 	return cfg, problems
 }

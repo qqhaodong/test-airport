@@ -578,7 +578,7 @@ func (e skewedExecutor) Run(_ context.Context, node check.NodeRef, _ check.Optio
 			"claude":  {Status: "ok", LatencyMS: 180},
 			"gemini":  {Status: "ok", LatencyMS: 120},
 		},
-		Purity: &check.Evidence{Status: "ok", Detail: "两个接口出口一致且无代理头泄漏"},
+		Purity:      &check.Evidence{Status: "ok", Detail: "两个接口出口一致且无代理头泄漏"},
 		PurityFacts: completePurityFacts(),
 		TorExit:     &check.TorVerdict{Status: check.TorMiss},
 		Speed:       &check.Evidence{Status: "ok", Mbps: 10},
@@ -1159,7 +1159,9 @@ func TestDistributionRequiresBoundAuthorizationForRealCredentials(t *testing.T) 
 
 	// ⑨ 拉取记录与日志产物不得含真实凭据。
 	pulls := decodeBody[struct {
-		Items []struct{ Note string `json:"note"` } `json:"items"`
+		Items []struct {
+			Note string `json:"note"`
+		} `json:"items"`
 	}](t, jsonRequest(fixture.server, http.MethodGet, "/api/v1/distribution/pulls", ""))
 	for _, item := range pulls.Items {
 		if strings.Contains(item.Note, "pass-1") {
@@ -1240,7 +1242,7 @@ func TestRecommendationsRunIdFallsBackToPersistedAfterRestart(t *testing.T) {
 	// 直接落库一份 done 任务（等价重启前的历史终态），六维实测保证纯净分确定。
 	result := check.NodeResult{
 		NodeID: "n1", NodeName: "香港-n1", Protocol: "ss", Status: "ok",
-		ExitIP:  &check.Evidence{Status: "ok", IP: "203.0.113.9"},
+		ExitIP: &check.Evidence{Status: "ok", IP: "203.0.113.9"},
 		// Google 延迟只来自 204 探针；缺了它节点不该入选（哪怕 Gemini 很快）。
 		Google: &check.Evidence{Status: "ok", LatencyMS: 120},
 		AI: map[string]*check.Evidence{
@@ -1279,7 +1281,7 @@ func TestRecommendationsRunIdFallsBackToPersistedAfterRestart(t *testing.T) {
 		t.Fatalf("重启后 runId 报告应 200，实际 %d：%s", recorder.Code, recorder.Body.String())
 	}
 	var response struct {
-		HasRun bool `json:"hasRun"`
+		HasRun bool   `json:"hasRun"`
 		RunID  string `json:"runId"`
 		Report struct {
 			Candidates []struct {

@@ -410,7 +410,7 @@ func (s *Server) handleSaveExport(w http.ResponseWriter, r *http.Request) {
 	s.writeJSON(w, http.StatusCreated, map[string]any{
 		"path": path, "fileName": actualFileName, "content": built.content,
 		"credential": export.CredentialMode(draft.usePlaceholder()),
-		"fileMode": fileMode, "dirMode": dirMode,
+		"fileMode":   fileMode, "dirMode": dirMode,
 	})
 }
 

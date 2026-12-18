@@ -351,9 +351,12 @@ func TestRefreshRace_FailureAfterEdit(t *testing.T) {
 		t.Fatal("等待刷新完成超时")
 	}
 
-	// 验证：刷新应返回 REFRESH_STALE 错误
+	// 验证：刷新应返回 REFRESH_STALE 错误（sentinel 必须可穿透，供 errors.Is 识别）
 	if refreshErr == nil {
 		t.Fatal("刷新应返回 stale 错误")
+	}
+	if !errors.Is(refreshErr, store.ErrSubscriptionStale) {
+		t.Fatalf("刷新应返回 ErrSubscriptionStale，实际: %v", refreshErr)
 	}
 	if !strings.Contains(refreshErr.Error(), "刷新期间订阅已被修改") {
 		t.Fatalf("刷新应返回 stale 错误，实际: %v", refreshErr)
@@ -369,6 +372,107 @@ func TestRefreshRace_FailureAfterEdit(t *testing.T) {
 	}
 	if final.LastError != "" {
 		t.Fatalf("旧失败被丢弃时不应写入 last_error，实际 %q", final.LastError)
+	}
+}
+
+// TestRefreshRace_FailureStaleSentinels 覆盖「下载/解析失败分支 + 各类并发编辑」：
+// 上游返回 HTML（触发 SUB_CONTENT_UNSUPPORTED → recordRefreshFailure CAS）时，
+// Profile 修改、停用、删除都必须返回 REFRESH_STALE 且保留 ErrSubscriptionStale
+// sentinel——不能降级成普通失败或静默吞掉。
+func TestRefreshRace_FailureStaleSentinels(t *testing.T) {
+	tests := []struct {
+		name       string
+		editAction func(t *testing.T, server *Server, subID string)
+	}{
+		{
+			name: "Profile修改",
+			editAction: func(t *testing.T, server *Server, subID string) {
+				t.Helper()
+				resp := doRequestWithBody(server, http.MethodPatch, "/api/v1/subscriptions/"+subID,
+					`{"requestProfile":"clash"}`)
+				if resp.Code != http.StatusOK {
+					t.Fatalf("修改 Profile 应 200，实际 %d：%s", resp.Code, resp.Body.String())
+				}
+			},
+		},
+		{
+			name: "停用",
+			editAction: func(t *testing.T, server *Server, subID string) {
+				t.Helper()
+				resp := doRequestWithBody(server, http.MethodPatch, "/api/v1/subscriptions/"+subID,
+					`{"enabled":false}`)
+				if resp.Code != http.StatusOK {
+					t.Fatalf("停用应 200，实际 %d：%s", resp.Code, resp.Body.String())
+				}
+			},
+		},
+		{
+			name: "删除",
+			editAction: func(t *testing.T, server *Server, subID string) {
+				t.Helper()
+				resp := doRequestWithBody(server, http.MethodDelete, "/api/v1/subscriptions/"+subID, "")
+				if resp.Code != http.StatusNoContent {
+					t.Fatalf("删除应 204，实际 %d：%s", resp.Code, resp.Body.String())
+				}
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			st := openSettingsStore(t)
+			source := newSlowRefreshSource(t, refreshRaceNodeOne)
+			server := refreshDiffServer(t, st, source.server.URL, &recordingExecutor{})
+
+			// 允许初始创建下载成功内容。
+			source.release()
+			created := doRequestWithBody(server, http.MethodPost, "/api/v1/subscriptions",
+				`{"name":"失败stale-`+tt.name+`","kind":"url","url":"`+source.server.URL+`"}`)
+			if created.Code != http.StatusCreated {
+				t.Fatalf("创建订阅应 201，实际 %d：%s", created.Code, created.Body.String())
+			}
+			var sub struct {
+				Subscription store.Subscription `json:"subscription"`
+			}
+			if err := json.Unmarshal(created.Body.Bytes(), &sub); err != nil {
+				t.Fatalf("解析订阅失败: %v", err)
+			}
+			subID := sub.Subscription.ID
+
+			// 刷新时上游返回 HTML → SUB_CONTENT_UNSUPPORTED → recordRefreshFailure。
+			source.setPayload("<html>login page</html>")
+			source.resetBarrier()
+
+			refreshDone := make(chan error, 1)
+			go func() {
+				refreshDone <- server.RefreshSubscription(context.Background(), subID)
+			}()
+			source.waitEntered()
+
+			tt.editAction(t, server, subID)
+
+			source.release()
+			var refreshErr error
+			select {
+			case refreshErr = <-refreshDone:
+			case <-time.After(5 * time.Second):
+				t.Fatal("等待刷新完成超时")
+			}
+
+			if refreshErr == nil {
+				t.Fatal("刷新应返回错误")
+			}
+			if !errors.Is(refreshErr, store.ErrSubscriptionStale) {
+				t.Fatalf("失败路径 + %s 应保持 ErrSubscriptionStale sentinel，实际: %v", tt.name, refreshErr)
+			}
+			var refreshHTTP *refreshError
+			if !errors.As(refreshErr, &refreshHTTP) {
+				t.Fatalf("返回错误应是 refreshError，实际 %T %v", refreshErr, refreshErr)
+			}
+			if refreshHTTP.code != "REFRESH_STALE" {
+				t.Fatalf("错误码应为 REFRESH_STALE，实际 %q", refreshHTTP.code)
+			}
+		})
 	}
 }
 

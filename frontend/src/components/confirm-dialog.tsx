@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import type { KeyboardEvent, ReactNode } from 'react'
+import { flushSync } from 'react-dom'
 import { Button, IconClose } from '@ipcheck/ui'
+import { restoreFocusAfterClose } from '../app/focus-target'
 
 /**
  * 产品内受控确认对话框（PRD 5.1.6 的导出 / 授权 / 令牌重置确认，交互基线取
@@ -40,20 +42,14 @@ export interface ConfirmDialogProps {
 /** 纯展示的受控确认框：打开即渲染，关闭由调用方卸载（状态不残留）。 */
 export function ConfirmDialog({ options, onConfirm, onCancel }: ConfirmDialogProps) {
   const panelRef = useRef<HTMLDivElement>(null)
-  const restoreRef = useRef<HTMLElement | null>(null)
   const titleId = useId()
   const descriptionId = useId()
 
   useEffect(() => {
-    // 记录触发元素，关闭时把焦点还回去（PRD 5.3.1（4）：焦点归还触发按钮）。
-    const active = document.activeElement
-    restoreRef.current = active instanceof HTMLElement ? active : null
     // 初始焦点落在「取消」：危险动作不能是默认回车目标。
+    // 关闭后的焦点恢复由 useConfirmDialog.settle 统一处理（flushSync 提交后
+    // 再 restoreFocusAfterClose），这里只负责打开时的初始聚焦。
     panelRef.current?.querySelector<HTMLElement>('[data-autofocus]')?.focus()
-    return () => {
-      const node = restoreRef.current
-      if (node?.isConnected) node.focus()
-    }
   }, [])
 
   const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
@@ -129,6 +125,8 @@ export function ConfirmDialog({ options, onConfirm, onCancel }: ConfirmDialogPro
 interface PendingConfirm {
   options: ConfirmDialogOptions
   resolve: (confirmed: boolean) => void
+  /** 打开确认框时的 document.activeElement——关闭后回焦目标。 */
+  trigger: HTMLElement | null
 }
 
 export interface ConfirmDialogController {
@@ -145,9 +143,16 @@ export function useConfirmDialog(): ConfirmDialogController {
   const settle = useCallback((confirmed: boolean) => {
     const current = pendingRef.current
     pendingRef.current = null
-    setPending(null)
     // 先清状态再结算，避免 Promise 回调里的同步分支再打开新确认框时被误清。
-    current?.resolve(confirmed)
+    if (current) {
+      // flushSync 把确认框卸载同步提交完（含模态层注销），再把焦点归还触发按钮；
+      // 触发按钮已卸载/不可聚焦时退到主内容区，不落在 body 上。
+      flushSync(() => setPending(null))
+      current.resolve(confirmed)
+      restoreFocusAfterClose(current.trigger)
+      return
+    }
+    setPending(null)
   }, [])
 
   const confirm = useCallback((options: ConfirmDialogOptions) => {
@@ -156,7 +161,11 @@ export function useConfirmDialog(): ConfirmDialogController {
     const previous = pendingRef.current
     if (previous) previous.resolve(false)
     return new Promise<boolean>((resolve) => {
-      const next: PendingConfirm = { options, resolve }
+      // 记录当前焦点元素作为关闭后的回焦目标——此时确认框还没渲染，
+      // activeElement 就是用户刚操作的触发控件。
+      const active = document.activeElement
+      const trigger = active instanceof HTMLElement && active !== document.body ? active : null
+      const next: PendingConfirm = { options, resolve, trigger }
       pendingRef.current = next
       setPending(next)
     })

@@ -156,6 +156,59 @@ describe('设置接真实引擎', () => {
     expect((put?.body as AppSettings).scoring.aiMax).toBe(40)
   })
 
+  it('运行参数：自定义 mihomo 路径存在时点"恢复默认路径"按钮，输入框变为默认值，保存 PUT 带默认路径', async () => {
+    // 初始设置包含自定义路径
+    const initialSettings = defaultSettings({ run: { ...defaultSettings().run, mihomoPath: '/custom/mihomo' } })
+    let current = settingsResponse(initialSettings)
+    const handle = mockApi(
+      [
+        { method: 'GET', path: SETTINGS_PATH, respond: () => json(current) },
+        {
+          method: 'PUT',
+          path: SETTINGS_PATH,
+          respond: (request) => {
+            current = settingsResponse(request.body as AppSettings)
+            return json(current)
+          },
+        },
+      ],
+      m5Meta(),
+    )
+    installBridge()
+    renderRoute('/settings/runtime')
+
+    // 验证输入框显示自定义路径
+    const mihomoInput = (await screen.findByLabelText('mihomo 路径')) as HTMLInputElement
+    expect(mihomoInput.value).toBe('/custom/mihomo')
+
+    // 验证"恢复默认路径"按钮存在且有正确的 aria-label
+    const restoreButton = screen.getByRole('button', { name: '恢复默认 mihomo 路径' })
+    expect(restoreButton).toBeTruthy()
+
+    // 验证说明文字存在
+    expect(screen.getByText(/路径存在但完整性校验失败会阻止检查/)).toBeTruthy()
+    expect(screen.getByText(/使用"恢复默认路径"清除误配/)).toBeTruthy()
+    expect(screen.getByText(/不存在的路径会按启动逻辑使用数据目录中的默认内核路径/)).toBeTruthy()
+
+    // 点击"恢复默认路径"按钮
+    fireEvent.click(restoreButton)
+
+    // 验证输入框变为默认值
+    await waitFor(() => expect(mihomoInput.value).toBe('/opt/homebrew/bin/mihomo'))
+
+    // 验证显示成功消息
+    expect(await screen.findByText('已恢复默认路径')).toBeTruthy()
+
+    // 保存设置
+    fireEvent.click(screen.getByRole('button', { name: '保存' }))
+    expect(await screen.findByText('运行参数已保存')).toBeTruthy()
+
+    // 验证 PUT 请求包含默认路径
+    const put = handle.calls.find((call) => call.method === 'PUT' && call.url.pathname === SETTINGS_PATH)
+    expect(put).toBeTruthy()
+    expect((put?.body as AppSettings).run.mihomoPath).toBe('/opt/homebrew/bin/mihomo')
+  })
+
   it('权重合计不为 100 时保存被禁用并提示，改回 100 后门槛与权重各写一次', async () => {
     let current = settingsResponse(defaultSettings())
     const handle = mockApi(

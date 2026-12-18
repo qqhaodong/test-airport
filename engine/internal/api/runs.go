@@ -678,12 +678,18 @@ func (s *Server) handleRetryRun(w http.ResponseWriter, r *http.Request) {
 // 只推事件不推全量状态，前端因此不会把「旧任务的结果」当成当前结果。
 func (s *Server) handleRunEvents(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")
-	from := 0
-	if raw := r.Header.Get("Last-Event-ID"); raw != "" {
-		from = atoiDefault(raw, 0)
+	from := -1 // 哨兵值
+	// Last-Event-ID 请求头优先；查询参数 lastEventId 仅在请求头缺失或非法时兜底。
+	// 负数或非法值按 0 处理（重放全部历史），不报错也不 panic。
+	if headerRaw := r.Header.Get("Last-Event-ID"); headerRaw != "" {
+		from = nonNegativeAtoi(headerRaw, -1)
 	}
-	if raw := r.URL.Query().Get("lastEventId"); raw != "" {
-		from = atoiDefault(raw, from)
+	if from < 0 { // 请求头缺失或非法
+		if queryRaw := r.URL.Query().Get("lastEventId"); queryRaw != "" {
+			from = nonNegativeAtoi(queryRaw, 0)
+		} else {
+			from = 0
+		}
 	}
 	events, cancel, err := s.runs.Subscribe(id, from)
 	if err != nil {

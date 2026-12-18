@@ -220,3 +220,141 @@ func TestPatchMissingSubscriptionDoesNotWriteProfile(t *testing.T) {
 		t.Fatalf("404 不得留下孤立请求配置（subscription_profile:%s），实际 err=%v", missingID, err)
 	}
 }
+
+// TestPasteFileSubscriptionViewOmitsRequestProfile 验证 paste/file 类型的订阅视图
+// 省略 requestProfile/networkMode/customUA 字段（omitempty），因为它们没有网络请求。
+func TestPasteFileSubscriptionViewOmitsRequestProfile(t *testing.T) {
+	server := newStoreServer(t, nil)
+
+	// 导入 paste 类型订阅
+	pasteBodyBytes, _ := json.Marshal(map[string]string{
+		"kind":    "paste",
+		"name":    "粘贴订阅",
+		"content": fixtureSubscription(),
+	})
+	recorder := doJSON(server, http.MethodPost, "/api/v1/subscriptions", testToken, string(pasteBodyBytes))
+	if recorder.Code != http.StatusCreated {
+		t.Fatalf("paste 导入应 201，实际 %d：%s", recorder.Code, recorder.Body.String())
+	}
+
+	// 验证导入响应中 subscription 不含 requestProfile/networkMode/customUA
+	var importPayload map[string]any
+	if err := json.Unmarshal(recorder.Body.Bytes(), &importPayload); err != nil {
+		t.Fatalf("解析导入响应失败: %v", err)
+	}
+	subscription := importPayload["subscription"].(map[string]any)
+	if _, ok := subscription["requestProfile"]; ok {
+		t.Fatalf("paste 导入响应不应包含 requestProfile: %+v", subscription)
+	}
+	if _, ok := subscription["networkMode"]; ok {
+		t.Fatalf("paste 导入响应不应包含 networkMode: %+v", subscription)
+	}
+	if _, ok := subscription["customUA"]; ok {
+		t.Fatalf("paste 导入响应不应包含 customUA: %+v", subscription)
+	}
+
+	// 导入 file 类型订阅
+	fileBodyBytes, _ := json.Marshal(map[string]string{
+		"kind":    "file",
+		"name":    "文件订阅",
+		"content": fixtureSubscription(),
+	})
+	recorder = doJSON(server, http.MethodPost, "/api/v1/subscriptions", testToken, string(fileBodyBytes))
+	if recorder.Code != http.StatusCreated {
+		t.Fatalf("file 导入应 201，实际 %d：%s", recorder.Code, recorder.Body.String())
+	}
+
+	var filePayload map[string]any
+	if err := json.Unmarshal(recorder.Body.Bytes(), &filePayload); err != nil {
+		t.Fatalf("解析 file 导入响应失败: %v", err)
+	}
+	fileSubscription := filePayload["subscription"].(map[string]any)
+	if _, ok := fileSubscription["requestProfile"]; ok {
+		t.Fatalf("file 导入响应不应包含 requestProfile: %+v", fileSubscription)
+	}
+	if _, ok := fileSubscription["networkMode"]; ok {
+		t.Fatalf("file 导入响应不应包含 networkMode: %+v", fileSubscription)
+	}
+	if _, ok := fileSubscription["customUA"]; ok {
+		t.Fatalf("file 导入响应不应包含 customUA: %+v", fileSubscription)
+	}
+
+	// 验证列表接口：paste/file 订阅不含请求配置字段，url 订阅包含
+	listRecorder := doRequest(server, http.MethodGet, "/api/v1/subscriptions", "127.0.0.1:8787", testToken)
+	var list struct {
+		Items []map[string]any `json:"items"`
+	}
+	if err := json.Unmarshal(listRecorder.Body.Bytes(), &list); err != nil {
+		t.Fatalf("解析列表失败: %v", err)
+	}
+
+	for _, item := range list.Items {
+		kind := item["kind"].(string)
+		if kind == "paste" || kind == "file" {
+			if _, ok := item["requestProfile"]; ok {
+				t.Fatalf("%s 订阅列表项不应包含 requestProfile: %+v", kind, item)
+			}
+			if _, ok := item["networkMode"]; ok {
+				t.Fatalf("%s 订阅列表项不应包含 networkMode: %+v", kind, item)
+			}
+			if _, ok := item["customUA"]; ok {
+				t.Fatalf("%s 订阅列表项不应包含 customUA: %+v", kind, item)
+			}
+		}
+	}
+
+	// 导入一个 URL 订阅验证它包含请求配置字段
+	source := newProfileSource(t)
+	urlPayload := importWithURL(t, server, source.server.URL, "")
+	urlSubscription := urlPayload["subscription"].(map[string]any)
+	if _, ok := urlSubscription["requestProfile"]; !ok {
+		t.Fatalf("url 导入响应应包含 requestProfile: %+v", urlSubscription)
+	}
+	if _, ok := urlSubscription["networkMode"]; !ok {
+		t.Fatalf("url 导入响应应包含 networkMode: %+v", urlSubscription)
+	}
+}
+
+// TestPasteFileSubscriptionPatchOmitsRequestProfile 验证 PATCH 更新 paste/file 订阅时
+// 响应中不包含 requestProfile/networkMode/customUA。
+func TestPasteFileSubscriptionPatchOmitsRequestProfile(t *testing.T) {
+	server := newStoreServer(t, nil)
+
+	// 导入 paste 类型订阅
+	pasteBodyBytes, _ := json.Marshal(map[string]string{
+		"kind":    "paste",
+		"name":    "粘贴订阅",
+		"content": fixtureSubscription(),
+	})
+	recorder := doJSON(server, http.MethodPost, "/api/v1/subscriptions", testToken, string(pasteBodyBytes))
+	if recorder.Code != http.StatusCreated {
+		t.Fatalf("paste 导入应 201，实际 %d", recorder.Code)
+	}
+	var importPayload map[string]any
+	if err := json.Unmarshal(recorder.Body.Bytes(), &importPayload); err != nil {
+		t.Fatalf("解析导入响应失败: %v", err)
+	}
+	subscription := importPayload["subscription"].(map[string]any)
+	id := subscription["id"].(string)
+
+	// PATCH 更新名称
+	patchRecorder := doJSON(server, http.MethodPatch, "/api/v1/subscriptions/"+id, testToken,
+		`{"name":"更新后的粘贴订阅"}`)
+	if patchRecorder.Code != http.StatusOK {
+		t.Fatalf("PATCH 应 200，实际 %d：%s", patchRecorder.Code, patchRecorder.Body.String())
+	}
+
+	var patchPayload map[string]any
+	if err := json.Unmarshal(patchRecorder.Body.Bytes(), &patchPayload); err != nil {
+		t.Fatalf("解析 PATCH 响应失败: %v", err)
+	}
+	if _, ok := patchPayload["requestProfile"]; ok {
+		t.Fatalf("paste PATCH 响应不应包含 requestProfile: %+v", patchPayload)
+	}
+	if _, ok := patchPayload["networkMode"]; ok {
+		t.Fatalf("paste PATCH 响应不应包含 networkMode: %+v", patchPayload)
+	}
+	if _, ok := patchPayload["customUA"]; ok {
+		t.Fatalf("paste PATCH 响应不应包含 customUA: %+v", patchPayload)
+	}
+}

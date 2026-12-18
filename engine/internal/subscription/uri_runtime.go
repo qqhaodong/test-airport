@@ -254,11 +254,39 @@ func vlessConfigFromURI(raw string) (nodeconfig.RuntimeConfig, []ConfigProblem) 
 
 	cfg.VLESS = &nodeconfig.VLESSOptions{UUID: uuid, Flow: query.Get("flow")}
 
+	// UDP 支持：允许 0/1/true/false。
+	udp, udpProblems := queryBoolValue(query, "udp")
+	problems = append(problems, udpProblems...)
+	cfg.VLESS.UDP = udp
+
+	// headerType/quicSecurity：允许空或 none，非默认值报 unsupported。
+	headerType := strings.ToLower(strings.TrimSpace(query.Get("headerType")))
+	if headerType != "" && headerType != "none" {
+		problems = append(problems, ConfigProblem{Diagnostic: nodeconfig.Diagnostic{Field: "headerType", Code: nodeconfig.CodeUnsupported, Message: "headerType 不在第一轮支持范围内"}})
+	}
+	quicSecurity := strings.ToLower(strings.TrimSpace(query.Get("quicSecurity")))
+	if quicSecurity != "" && quicSecurity != "none" {
+		problems = append(problems, ConfigProblem{Diagnostic: nodeconfig.Diagnostic{Field: "quicSecurity", Code: nodeconfig.CodeUnsupported, Message: "quicSecurity 不在第一轮支持范围内"}})
+	}
+
+	// serviceName：允许空值（gRPC 服务名），非空仍按现有 gRPC 不支持逻辑报错。
+	serviceName := strings.TrimSpace(query.Get("serviceName"))
+	if serviceName != "" {
+		problems = append(problems, ConfigProblem{Diagnostic: nodeconfig.Diagnostic{Field: "serviceName", Code: nodeconfig.CodeUnsupported, Message: "gRPC 服务名不在第一轮支持范围内"}})
+	}
+
+	// pcs：允许空值（TCP 分片），非空报 unsupported。
+	pcs := strings.TrimSpace(query.Get("pcs"))
+	if pcs != "" {
+		problems = append(problems, ConfigProblem{Diagnostic: nodeconfig.Diagnostic{Field: "pcs", Code: nodeconfig.CodeUnsupported, Message: "pcs 不在第一轮支持范围内"}})
+	}
+
 	allowed := fieldSet(
 		"encryption", "security", "sni", "fp", "alpn", "flow", "pbk", "sid",
 		"support-x25519mlkem768",
 		"type", "host", "path", "allowInsecure", "insecure",
 		"pinnedPeerCertificateChainSha256",
+		"udp", "headerType", "quicSecurity", "serviceName", "pcs",
 	)
 	problems = append(problems, unknownQueryProblems(query, allowed)...)
 	return cfg, problems
@@ -473,9 +501,20 @@ func vmessConfigFromURI(raw string) (nodeconfig.RuntimeConfig, []ConfigProblem) 
 		Cipher:  stringValue(payload["scy"]),
 	}
 
+	// UDP 支持：允许 0/1/true/false。
+	udpText := stringValue(payload["udp"])
+	if udpText != "" {
+		udp, err := strconv.ParseBool(strings.ToLower(strings.TrimSpace(udpText)))
+		if err == nil {
+			cfg.VMess.UDP = udp
+		} else {
+			problems = append(problems, ConfigProblem{Diagnostic: nodeconfig.Diagnostic{Field: "udp", Code: nodeconfig.CodeInvalid, Message: "应为布尔值"}})
+		}
+	}
+
 	allowed := fieldSet(
 		"v", "ps", "add", "port", "id", "aid", "scy", "net", "type", "host",
-		"path", "tls", "sni", "alpn", "fp", "allowInsecure", "insecure",
+		"path", "tls", "sni", "alpn", "fp", "allowInsecure", "insecure", "udp",
 	)
 	for _, key := range sortedKeys(payload) {
 		if _, ok := allowed[key]; ok {

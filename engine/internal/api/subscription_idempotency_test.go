@@ -46,8 +46,14 @@ func seedLegacyURLImportSnapshot(t *testing.T, st *store.Store, key, requestHash
 		`{}`,
 		func(updated store.Subscription, nodes []store.Node) ([]byte, error) {
 			updated.URL = snapshotURL
+			// 使用 subscriptionView 以包含请求配置字段（或省略 paste/file 的）
+			view := subscriptionView{
+				Subscription:   sanitizeSubscription(updated),
+				NetworkMode:    "system",
+				RequestProfile: "clash",
+			}
 			return json.Marshal(importResponse{
-				Subscription: updated,
+				Subscription: view,
 				Imported:     len(nodes),
 				Nodes:        nodes,
 				Source:       map[string]string{"kind": "url", "url": snapshotURL},

@@ -8,7 +8,7 @@
  *
  * 真实性边界（逐条钉死）：
  *   1. 引擎是 `pnpm build:engine` 产出的**生产构建二进制**（不是 go run、不是 fake executor）；
- *   2. 节点来自本地自建夹具订阅，检查任务由 POST /api/v1/runs 真实创建；
+ *   2. 节点来自脚本内置的合成订阅正文（paste），检查任务由 POST /api/v1/runs 真实创建；
  *   3. 取消是 POST /api/v1/runs/{真实运行中 id}/cancel，不是「取消不存在的任务」；
  *   4. 终态由 GET /api/v1/runs/{id} 与真实 SSE 的 finished 事件双向核实；
  *   5. fake kernel 只监听回环，**绝不出去连 CONNECT 的目标**，因此全程不访问
@@ -38,6 +38,18 @@ const FIXTURE_SOURCE = path.join(ROOT, 'scripts/evidence/fixtures/fake-mihomo-ca
 const TOKEN = `m2cancel-${Math.random().toString(36).slice(2, 10)}`
 const SECRET = 'm2-cancel-fixture-secret-9b3'
 const NODE_COUNT = 2
+// 夹具清单仍绑定生产锁里的资产名/压缩摘要；只有 binarySha256 指向本脚本的
+// 本地 fake kernel。这样 -dev + IPCHECK_TEST_KERNEL 的校验路径不会被绕过。
+const KERNEL_ASSET = process.platform === 'darwin'
+  ? (process.arch === 'arm64'
+    ? 'mihomo-darwin-arm64-v1.19.14.gz'
+    : 'mihomo-darwin-amd64-v1.19.14.gz')
+  : 'mihomo-linux-amd64-v1.19.14.gz'
+const KERNEL_ASSET_SHA256 = process.platform === 'darwin'
+  ? (process.arch === 'arm64'
+    ? '5cfff7d4a41edc9b7eabaf9a5e26976626bafef78e77c76034dbbca6489cfd34'
+    : 'c92c230c4d7371058dac8fd4e756e9d151ae209bc7d8231e4713b535c9535fce')
+  : '54219a6f20e9d4e47378be6e33a66ce52cb450f58ee572d02bde7dcfd9679944'
 
 const cases = []
 let failures = 0
@@ -258,6 +270,22 @@ async function main() {
   await writeFile(modeFile, 'hang', 'utf8')
   await copyFile(FIXTURE_SOURCE, kernelBinary)
   await chmod(kernelBinary, 0o700)
+  const fixtureBytes = await readFile(kernelBinary)
+  await writeFile(
+    `${kernelBinary}.manifest.json`,
+    `${JSON.stringify({
+      version: '1.19.14',
+      goos: process.platform,
+      goarch: process.arch === 'arm64' ? 'arm64' : 'amd64',
+      asset: KERNEL_ASSET,
+      assetSha256: KERNEL_ASSET_SHA256,
+      assetCompressedSha256: KERNEL_ASSET_SHA256,
+      binarySha256: createHash('sha256').update(fixtureBytes).digest('hex'),
+      source: 'test-fixture',
+      installedAt: new Date().toISOString(),
+    }, null, 2)}\n`,
+    'utf8',
+  )
 
   // 1) 生产构建（与桌面壳使用的产物完全同一个脚本 / 同一个路径）
   let buildLog = ''
@@ -308,11 +336,14 @@ async function main() {
 
   try {
     const startedAt = Date.now()
-    engine = spawn(engineBinary, ['--data-dir', dataDir], {
+    // fake kernel 只能通过 -dev + IPCHECK_TEST_KERNEL 显式进入测试夹具路径；
+    // 生产默认仍会因缺少官方 manifest 进入只读模式（不绕过该安全门）。
+    engine = spawn(engineBinary, ['-dev', '--data-dir', dataDir], {
       env: {
         ...process.env,
         IPCHECK_TOKEN: TOKEN,
         IPCHECK_LOG_LEVEL: 'info',
+        IPCHECK_TEST_KERNEL: '1',
         IPCHECK_MIHOMO_BINARY: kernelBinary,
         IPCHECK_FAKE_MODE_FILE: modeFile,
       },
@@ -327,11 +358,17 @@ async function main() {
     raw.handshake = info
     check('生产引擎启动并写出握手文件', Boolean(info.port && info.pid), `${base} pid=${info.pid}`)
 
+    // 生产 SSRF 门拒绝回环订阅 URL；这里用同一份合成正文走 paste 导入，
+    // 仍由真实 API 解析/落库，不修改或绕过产品的订阅安全策略。
     const imported = await api(base, 'POST', '/api/v1/subscriptions', {
-      kind: 'url', name: 'M2 取消夹具订阅', url: `${fixture.base}/sub`,
+      kind: 'paste', name: '取消夹具订阅', content: PAYLOAD,
     })
     raw.import = { status: imported.status, body: imported.text }
-    check('夹具订阅导入 2 个节点', imported.status === 201 && imported.json?.imported === NODE_COUNT, `imported=${imported.json?.imported}`)
+    check(
+      '夹具订阅导入 2 个节点',
+      imported.status === 201 && imported.json?.imported === NODE_COUNT,
+      `status=${imported.status} imported=${imported.json?.imported} body=${imported.text.slice(0, 300)}`,
+    )
 
     const nodes = await api(base, 'GET', '/api/v1/nodes?limit=50')
     raw.nodes = { status: nodes.status, body: nodes.text }
@@ -358,7 +395,20 @@ async function main() {
 
     const busy = await api(base, 'POST', '/api/v1/runs', { nodeIds, speedTest: false })
     raw.busy = { status: busy.status, body: busy.text }
-    check('运行中第二个任务被 409 CHECKS_BUSY 拒绝', busy.status === 409 && busy.json?.error?.code === 'CHECKS_BUSY', `status=${busy.status}`)
+    check(
+      '运行中第二个任务进入队列并返回排队位置 1',
+      busy.status === 202 && busy.json?.status === 'queued' && busy.json?.queuePosition === 1,
+      `status=${busy.status} job=${busy.json?.status} queue=${busy.json?.queuePosition}`,
+    )
+    const busyRunId = busy.json?.id
+    if (!busyRunId) throw new Error('没有拿到排队任务号')
+    const cancelQueued = await api(base, 'POST', `/api/v1/runs/${encodeURIComponent(busyRunId)}/cancel`)
+    raw.cancelQueued = { status: cancelQueued.status, body: cancelQueued.text }
+    check(
+      '排队任务可直接取消并落 canceled，不能偷偷开跑',
+      cancelQueued.status === 202 && cancelQueued.json?.status === 'canceled',
+      `status=${cancelQueued.status} job=${cancelQueued.json?.status}`,
+    )
 
     // 内核日志必须证明确有独立内核进程 + 挂住的 CONNECT，且没有外连动作
     const kernelLogPath = path.join(dataDir, 'logs', 'kernel.log')
@@ -483,9 +533,9 @@ async function main() {
       'cd 仓库根目录 && pnpm evidence:m2-cancel',
       '脚本在临时目录写入 mode.txt=hang、复制 scripts/evidence/fixtures/fake-mihomo-cancel.py 并 chmod 0700',
       '以 IPCHECK_TOKEN / IPCHECK_MIHOMO_BINARY / IPCHECK_FAKE_MODE_FILE 启动生产引擎二进制（--data-dir 指向临时目录）',
-      'POST /api/v1/subscriptions 导入本地 /sub 夹具；GET /api/v1/nodes 取节点 id',
+      'POST /api/v1/subscriptions 用 paste 导入脚本内置合成正文；GET /api/v1/nodes 取节点 id',
       'POST /api/v1/runs 创建真实任务；GET 确认 status=running、completed=0；同时挂真实 SSE',
-      'POST /api/v1/runs（第二次）应得 409 CHECKS_BUSY',
+      'POST /api/v1/runs（第二次）应入队并返回 queuePosition=1；再取消该排队任务应得到 canceled',
       'POST /api/v1/runs/{id}/cancel；SSE 应收到 finished 且 job.status=canceled；GET 终态应为 canceled',
       '把 mode.txt 改为 reject；POST /api/v1/runs 应得 202 且新任务跑到 done',
       '核对内核日志里的 pid/端口均不可再 signal/连接，runtime/ 为空，日志与响应零凭据明文',

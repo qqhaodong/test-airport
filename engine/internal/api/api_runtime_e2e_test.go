@@ -160,7 +160,7 @@ func TestRuntimeConfigEndToEndSynthetic(t *testing.T) {
 	if err := kernel.CheckConfigSyntax(hyConfig); err != nil {
 		t.Fatalf("hysteria2 内核配置应通过离线语法检查: %v", err)
 	}
-	for _, want := range []string{"ports: 20000-20100", "obfs: salamander", "servername: hy.example.com"} {
+	for _, want := range []string{"ports: 20000-20100", "obfs: salamander", "sni: hy.example.com"} {
 		if !strings.Contains(hyConfig, want) {
 			t.Fatalf("hysteria2 内核配置缺少 %q:\n%s", want, hyConfig)
 		}

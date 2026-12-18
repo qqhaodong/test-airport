@@ -7,6 +7,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -14,6 +15,11 @@ import (
 
 	"ipcheck/engine/internal/probe"
 )
+
+// newTestExecutor 创建一个用于测试的 Executor，使用本地代理。
+func newTestExecutor(t *testing.T, targets Targets) *ListenerExecutor {
+	return NewExecutor(staticListener{endpoint: Endpoint{Kind: "http", Addr: newLocalProxy(t)}}, targets)
+}
 
 // blockingExecutor 在第 N 个节点上阻塞，直到 ctx 取消或放行——用来验证单任务与取消。
 type blockingExecutor struct {
@@ -705,5 +711,703 @@ func TestPrepareJobIsSkippedWhileJobIsRunning(t *testing.T) {
 	waitStatus(t, runner, second.ID, StatusDone)
 	if listener.prepares != 2 {
 		t.Fatalf("排队任务开跑前应重装一次端口池，实际 %d 次", listener.prepares)
+	}
+}
+
+// TestExitIPEndpointFallback 多端点回退测试：验证按顺序尝试 ExitIP → ExitIPSecondary → ExitIPTertiary。
+func TestExitIPEndpointFallback(t *testing.T) {
+	// 记录每个端点的请求次数
+	var primaryRequests, secondaryRequests, tertiaryRequests int32
+
+	target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/ip-primary":
+			atomic.AddInt32(&primaryRequests, 1)
+			// primary 失败：返回 500
+			w.WriteHeader(http.StatusInternalServerError)
+			_, _ = w.Write([]byte("primary error"))
+		case "/ip-secondary":
+			atomic.AddInt32(&secondaryRequests, 1)
+			// secondary 成功：返回 IP
+			_, _ = w.Write([]byte(`{"ip":"203.0.113.20"}`))
+		case "/ip-tertiary":
+			atomic.AddInt32(&tertiaryRequests, 1)
+			// tertiary 成功（但不应该被调用，因为 secondary 已成功）
+			_, _ = w.Write([]byte("203.0.113.30"))
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer target.Close()
+
+	executor := NewExecutor(staticListener{endpoint: Endpoint{Kind: "http", Addr: newLocalProxy(t)}}, Targets{
+		ExitIP:          target.URL + "/ip-primary",
+		ExitIPSecondary: target.URL + "/ip-secondary",
+		ExitIPTertiary:  target.URL + "/ip-tertiary",
+		Timeout:         2 * time.Second,
+	})
+
+	result := executor.Run(context.Background(), NodeRef{ID: "n1", Name: "节点一", Protocol: "ss"}, Options{})
+
+	// 验证：primary 失败，secondary 成功，tertiary 不被调用
+	if atomic.LoadInt32(&primaryRequests) != 1 {
+		t.Errorf("primary 请求次数应为 1，实际 %d", primaryRequests)
+	}
+	if atomic.LoadInt32(&secondaryRequests) != 1 {
+		t.Errorf("secondary 请求次数应为 1，实际 %d", secondaryRequests)
+	}
+	if atomic.LoadInt32(&tertiaryRequests) != 0 {
+		t.Errorf("tertiary 不应被调用，实际 %d 次", tertiaryRequests)
+	}
+
+	// 验证：结果来自 secondary，status 为 ok
+	if result.ExitIP == nil || result.ExitIP.Status != "ok" {
+		t.Fatalf("ExitIP 证据应为 ok: %+v", result.ExitIP)
+	}
+	if result.ExitIP.IP != "203.0.113.20" {
+		t.Errorf("ExitIP 应来自 secondary (203.0.113.20)，实际 %s", result.ExitIP.IP)
+	}
+}
+
+// TestExitIPEndpointFallbackAllFail 全部失败时的测试：返回最后一个失败的 Evidence，detail 注明尝试次数。
+func TestExitIPEndpointFallbackAllFail(t *testing.T) {
+	target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// 所有端点都失败
+		w.WriteHeader(http.StatusInternalServerError)
+		_, _ = w.Write([]byte("all endpoints fail"))
+	}))
+	defer target.Close()
+
+	executor := NewExecutor(staticListener{endpoint: Endpoint{Kind: "http", Addr: newLocalProxy(t)}}, Targets{
+		ExitIP:          target.URL + "/fail1",
+		ExitIPSecondary: target.URL + "/fail2",
+		ExitIPTertiary:  target.URL + "/fail3",
+		Timeout:         2 * time.Second,
+	})
+
+	result := executor.Run(context.Background(), NodeRef{ID: "n1", Name: "节点一", Protocol: "ss"}, Options{})
+
+	// 验证：所有端点都失败，返回最后一个失败的 Evidence
+	if result.ExitIP == nil || result.ExitIP.Status != "unknown" {
+		t.Fatalf("ExitIP 证据应为 unknown: %+v", result.ExitIP)
+	}
+	if result.ExitIP.Detail == "" {
+		t.Error("Detail 不应为空")
+	}
+	// 验证 detail 中包含尝试次数信息
+	if !strings.Contains(result.ExitIP.Detail, "已尝试 3 个出口 IP 端点") {
+		t.Errorf("Detail 应注明已尝试 3 个端点，实际: %s", result.ExitIP.Detail)
+	}
+}
+
+// TestExitIPEndpointFallbackPrimaryOnly 只有 primary 端点时的测试：不应尝试 secondary/tertiary。
+func TestExitIPEndpointFallbackPrimaryOnly(t *testing.T) {
+	var secondaryRequests, tertiaryRequests int32
+
+	target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/ip-primary":
+			// primary 成功
+			_, _ = w.Write([]byte(`{"ip":"203.0.113.40"}`))
+		case "/ip-secondary":
+			atomic.AddInt32(&secondaryRequests, 1)
+			_, _ = w.Write([]byte(`{"ip":"203.0.113.50"}`))
+		case "/ip-tertiary":
+			atomic.AddInt32(&tertiaryRequests, 1)
+			_, _ = w.Write([]byte("203.0.113.60"))
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer target.Close()
+
+	executor := NewExecutor(staticListener{endpoint: Endpoint{Kind: "http", Addr: newLocalProxy(t)}}, Targets{
+		ExitIP:          target.URL + "/ip-primary",
+		ExitIPSecondary: target.URL + "/ip-secondary",
+		ExitIPTertiary:  target.URL + "/ip-tertiary",
+		Timeout:         2 * time.Second,
+	})
+
+	result := executor.Run(context.Background(), NodeRef{ID: "n1", Name: "节点一", Protocol: "ss"}, Options{})
+
+	// 验证：primary 成功后不再尝试 secondary/tertiary
+	if atomic.LoadInt32(&secondaryRequests) != 0 {
+		t.Errorf("secondary 不应被调用，实际 %d 次", secondaryRequests)
+	}
+	if atomic.LoadInt32(&tertiaryRequests) != 0 {
+		t.Errorf("tertiary 不应被调用，实际 %d 次", tertiaryRequests)
+	}
+
+	// 验证：结果来自 primary
+	if result.ExitIP == nil || result.ExitIP.Status != "ok" {
+		t.Fatalf("ExitIP 证据应为 ok: %+v", result.ExitIP)
+	}
+	if result.ExitIP.IP != "203.0.113.40" {
+		t.Errorf("ExitIP 应来自 primary (203.0.113.40)，实际 %s", result.ExitIP.IP)
+	}
+}
+
+// TestExitIPEndpointFallbackTertiaryOnly 只有 tertiary 端点成功的测试。
+func TestExitIPEndpointFallbackTertiaryOnly(t *testing.T) {
+	var primaryRequests, secondaryRequests int32
+
+	target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/ip-primary":
+			atomic.AddInt32(&primaryRequests, 1)
+			w.WriteHeader(http.StatusInternalServerError)
+			_, _ = w.Write([]byte("primary fail"))
+		case "/ip-secondary":
+			atomic.AddInt32(&secondaryRequests, 1)
+			// secondary 返回无法解析的内容
+			_, _ = w.Write([]byte("not an ip"))
+		case "/ip-tertiary":
+			// tertiary 成功：纯文本 IP
+			_, _ = w.Write([]byte("203.0.113.70"))
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer target.Close()
+
+	executor := NewExecutor(staticListener{endpoint: Endpoint{Kind: "http", Addr: newLocalProxy(t)}}, Targets{
+		ExitIP:          target.URL + "/ip-primary",
+		ExitIPSecondary: target.URL + "/ip-secondary",
+		ExitIPTertiary:  target.URL + "/ip-tertiary",
+		Timeout:         2 * time.Second,
+	})
+
+	result := executor.Run(context.Background(), NodeRef{ID: "n1", Name: "节点一", Protocol: "ss"}, Options{})
+
+	// 验证：primary 和 secondary 都失败，tertiary 成功
+	if atomic.LoadInt32(&primaryRequests) != 1 {
+		t.Errorf("primary 请求次数应为 1，实际 %d", primaryRequests)
+	}
+	if atomic.LoadInt32(&secondaryRequests) != 1 {
+		t.Errorf("secondary 请求次数应为 1，实际 %d", secondaryRequests)
+	}
+
+	// 验证：结果来自 tertiary
+	if result.ExitIP == nil || result.ExitIP.Status != "ok" {
+		t.Fatalf("ExitIP 证据应为 ok: %+v", result.ExitIP)
+	}
+	if result.ExitIP.IP != "203.0.113.70" {
+		t.Errorf("ExitIP 应来自 tertiary (203.0.113.70)，实际 %s", result.ExitIP.IP)
+	}
+}
+
+// TestExitIPEndpointDedup 验证相同 URL 端点只查询一次，不重复计数。
+func TestExitIPEndpointDedup(t *testing.T) {
+	var requestCount int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		atomic.AddInt32(&requestCount, 1)
+		w.Write([]byte("203.0.113.80"))
+	}))
+	defer server.Close()
+
+	executor := newTestExecutor(t, Targets{
+		ExitIP:          server.URL,
+		ExitIPSecondary: server.URL, // 相同 URL，应去重
+		ExitIPTertiary:  server.URL, // 相同 URL，应去重
+		Latency:         probe.Endpoint{URL: "http://127.0.0.1:1"},
+		Speed:           "http://127.0.0.1:1",
+		Timeout:         time.Second,
+	})
+
+	result := executor.Run(context.Background(), NodeRef{ID: "n1", Protocol: "ss"}, Options{Purity: true})
+
+	// 验证：相同 URL 只查询一次
+	if atomic.LoadInt32(&requestCount) != 1 {
+		t.Errorf("相同 URL 应只查询 1 次，实际 %d 次", requestCount)
+	}
+
+	// 验证：ExitIP 成功
+	if result.ExitIP == nil || result.ExitIP.Status != "ok" {
+		t.Fatalf("ExitIP 应为 ok: %+v", result.ExitIP)
+	}
+
+	// 验证：Purity 因为只有 1 个唯一来源，应该是 unknown
+	if result.Purity == nil || result.Purity.Status != "unknown" {
+		t.Fatalf("Purity 应为 unknown（只有 1 个唯一来源）: %+v", result.Purity)
+	}
+}
+
+// TestPurityFromExitsTwoSources 验证 Purity 使用两个不同来源的成功结果。
+func TestPurityFromExitsTwoSources(t *testing.T) {
+	// 创建两个返回相同 IP 的服务器
+	var server1Requests, server2Requests int32
+	server1 := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		atomic.AddInt32(&server1Requests, 1)
+		w.Write([]byte("203.0.113.90"))
+	}))
+	defer server1.Close()
+	server2 := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		atomic.AddInt32(&server2Requests, 1)
+		w.Write([]byte("203.0.113.90")) // 相同 IP
+	}))
+	defer server2.Close()
+
+	executor := newTestExecutor(t, Targets{
+		ExitIP:          server1.URL,
+		ExitIPSecondary: server2.URL,
+		ExitIPTertiary:  "http://127.0.0.1:1", // 不应被调用
+		Latency:         probe.Endpoint{URL: "http://127.0.0.1:1"},
+		Speed:           "http://127.0.0.1:1",
+		Timeout:         time.Second,
+	})
+
+	result := executor.Run(context.Background(), NodeRef{ID: "n1", Protocol: "ss"}, Options{Purity: true})
+
+	// 验证：两个服务器都被调用
+	if atomic.LoadInt32(&server1Requests) != 1 {
+		t.Errorf("server1 应被调用 1 次，实际 %d", server1Requests)
+	}
+	if atomic.LoadInt32(&server2Requests) != 1 {
+		t.Errorf("server2 应被调用 1 次，实际 %d", server2Requests)
+	}
+
+	// 验证：ExitIP 成功
+	if result.ExitIP == nil || result.ExitIP.Status != "ok" {
+		t.Fatalf("ExitIP 应为 ok: %+v", result.ExitIP)
+	}
+
+	// 验证：Purity 成功（两个来源 IP 一致，无 HeaderEcho）
+	if result.Purity == nil || result.Purity.Status != "ok" {
+		t.Fatalf("Purity 应为 ok（两个来源 IP 一致）: %+v", result.Purity)
+	}
+	if result.Purity.IP != "203.0.113.90" {
+		t.Errorf("Purity IP 应为 203.0.113.90，实际 %s", result.Purity.IP)
+	}
+}
+
+// TestPurityFromExitsDifferentIPs 验证两个来源 IP 不一致时返回 restricted，且不请求第三个。
+func TestPurityFromExitsDifferentIPs(t *testing.T) {
+	var server1Requests, server2Requests, server3Requests int32
+	server1 := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		atomic.AddInt32(&server1Requests, 1)
+		w.Write([]byte("203.0.113.100"))
+	}))
+	defer server1.Close()
+	server2 := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		atomic.AddInt32(&server2Requests, 1)
+		w.Write([]byte("203.0.113.101")) // 不同 IP
+	}))
+	defer server2.Close()
+	server3 := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		atomic.AddInt32(&server3Requests, 1)
+		w.Write([]byte("203.0.113.100")) // 与 server1 相同，但不应被调用
+	}))
+	defer server3.Close()
+
+	executor := newTestExecutor(t, Targets{
+		ExitIP:          server1.URL,
+		ExitIPSecondary: server2.URL,
+		ExitIPTertiary:  server3.URL, // 有两个成功来源后不应被调用
+		Latency:         probe.Endpoint{URL: "http://127.0.0.1:1"},
+		Speed:           "http://127.0.0.1:1",
+		Timeout:         time.Second,
+	})
+
+	result := executor.Run(context.Background(), NodeRef{ID: "n1", Protocol: "ss"}, Options{Purity: true})
+
+	// 验证：server1 和 server2 被调用，server3 不被调用
+	if atomic.LoadInt32(&server1Requests) != 1 {
+		t.Errorf("server1 应被调用 1 次，实际 %d", server1Requests)
+	}
+	if atomic.LoadInt32(&server2Requests) != 1 {
+		t.Errorf("server2 应被调用 1 次，实际 %d", server2Requests)
+	}
+	if atomic.LoadInt32(&server3Requests) != 0 {
+		t.Errorf("server3 不应被调用（已有两个成功来源），实际 %d", server3Requests)
+	}
+
+	// 验证：Purity 返回 restricted（IP 不一致）
+	if result.Purity == nil || result.Purity.Status != "restricted" {
+		t.Fatalf("Purity 应为 restricted（IP 不一致）: %+v", result.Purity)
+	}
+	if result.Purity.IP != "203.0.113.100" {
+		t.Errorf("Purity IP 应为第一个来源的 IP 203.0.113.100，实际 %s", result.Purity.IP)
+	}
+}
+
+// TestPurityFromExitsSingleSuccess 验证只有一个成功来源时 Purity 返回 unknown。
+func TestPurityFromExitsSingleSuccess(t *testing.T) {
+	var server1Requests, server2Requests int32
+	server1 := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		atomic.AddInt32(&server1Requests, 1)
+		w.Write([]byte("203.0.113.110"))
+	}))
+	defer server1.Close()
+	server2 := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		atomic.AddInt32(&server2Requests, 1)
+		w.WriteHeader(http.StatusInternalServerError) // 失败
+	}))
+	defer server2.Close()
+
+	executor := newTestExecutor(t, Targets{
+		ExitIP:          server1.URL,
+		ExitIPSecondary: server2.URL,
+		Latency:         probe.Endpoint{URL: "http://127.0.0.1:1"},
+		Speed:           "http://127.0.0.1:1",
+		Timeout:         time.Second,
+	})
+
+	result := executor.Run(context.Background(), NodeRef{ID: "n1", Protocol: "ss"}, Options{Purity: true})
+
+	// 验证：两个服务器都被调用
+	if atomic.LoadInt32(&server1Requests) != 1 {
+		t.Errorf("server1 应被调用 1 次，实际 %d", server1Requests)
+	}
+	if atomic.LoadInt32(&server2Requests) != 1 {
+		t.Errorf("server2 应被调用 1 次，实际 %d", server2Requests)
+	}
+
+	// 验证：ExitIP 成功
+	if result.ExitIP == nil || result.ExitIP.Status != "ok" {
+		t.Fatalf("ExitIP 应为 ok: %+v", result.ExitIP)
+	}
+
+	// 验证：Purity 返回 unknown（只有 1 个成功来源）
+	if result.Purity == nil || result.Purity.Status != "unknown" {
+		t.Fatalf("Purity 应为 unknown（只有 1 个成功来源）: %+v", result.Purity)
+	}
+	if !strings.Contains(result.Purity.Detail, "仅获取到 1 个出口 IP 来源") {
+		t.Errorf("Purity Detail 应说明只有 1 个来源，实际 %q", result.Purity.Detail)
+	}
+}
+
+// TestPurityCancellation 验证 ctx 取消时立即停止后续请求。
+func TestPurityCancellation(t *testing.T) {
+	var server1Requests, server2Requests int32
+	server1 := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		atomic.AddInt32(&server1Requests, 1)
+		// 模拟慢请求
+		time.Sleep(100 * time.Millisecond)
+		w.Write([]byte("203.0.113.120"))
+	}))
+	defer server1.Close()
+	server2 := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		atomic.AddInt32(&server2Requests, 1)
+		w.Write([]byte("203.0.113.121"))
+	}))
+	defer server2.Close()
+
+	executor := newTestExecutor(t, Targets{
+		ExitIP:          server1.URL,
+		ExitIPSecondary: server2.URL,
+		Latency:         probe.Endpoint{URL: "http://127.0.0.1:1"},
+		Speed:           "http://127.0.0.1:1",
+		Timeout:         time.Second,
+	})
+
+	ctx, cancel := context.WithCancel(context.Background())
+	// 在 server1 响应后取消
+	go func() {
+		time.Sleep(50 * time.Millisecond)
+		cancel()
+	}()
+
+	executor.Run(ctx, NodeRef{ID: "n1", Protocol: "ss"}, Options{Purity: true})
+
+	// 验证：server1 被调用，server2 可能不被调用（取决于取消时机）
+	if atomic.LoadInt32(&server1Requests) != 1 {
+		t.Errorf("server1 应被调用 1 次，实际 %d", server1Requests)
+	}
+	// server2 的调用次数取决于取消时机，不做严格断言
+}
+
+// TestPurityFromExitsPrimaryFailsSecondaryTertiarySucceed 验证主端点失败、备用与第三端点均成功且 IP 相同时 Purity=ok。
+func TestPurityFromExitsPrimaryFailsSecondaryTertiarySucceed(t *testing.T) {
+	var server1Requests, server2Requests, server3Requests int32
+	server1 := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		atomic.AddInt32(&server1Requests, 1)
+		w.WriteHeader(http.StatusInternalServerError) // 失败
+	}))
+	defer server1.Close()
+	server2 := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		atomic.AddInt32(&server2Requests, 1)
+		w.Write([]byte("203.0.113.130"))
+	}))
+	defer server2.Close()
+	server3 := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		atomic.AddInt32(&server3Requests, 1)
+		w.Write([]byte("203.0.113.130")) // 与 server2 相同 IP
+	}))
+	defer server3.Close()
+
+	executor := newTestExecutor(t, Targets{
+		ExitIP:          server1.URL,
+		ExitIPSecondary: server2.URL,
+		ExitIPTertiary:  server3.URL,
+		Latency:         probe.Endpoint{URL: "http://127.0.0.1:1"},
+		Speed:           "http://127.0.0.1:1",
+		Timeout:         time.Second,
+	})
+
+	result := executor.Run(context.Background(), NodeRef{ID: "n1", Protocol: "ss"}, Options{Purity: true})
+
+	// 验证：三个服务器都被调用
+	if atomic.LoadInt32(&server1Requests) != 1 {
+		t.Errorf("server1 应被调用 1 次，实际 %d", server1Requests)
+	}
+	if atomic.LoadInt32(&server2Requests) != 1 {
+		t.Errorf("server2 应被调用 1 次，实际 %d", server2Requests)
+	}
+	if atomic.LoadInt32(&server3Requests) != 1 {
+		t.Errorf("server3 应被调用 1 次，实际 %d", server3Requests)
+	}
+
+	// 验证：ExitIP 来自 server2（第一个成功的）
+	if result.ExitIP == nil || result.ExitIP.Status != "ok" {
+		t.Fatalf("ExitIP 应为 ok: %+v", result.ExitIP)
+	}
+	if result.ExitIP.IP != "203.0.113.130" {
+		t.Errorf("ExitIP 应来自 server2 (203.0.113.130)，实际 %s", result.ExitIP.IP)
+	}
+
+	// 验证：Purity 成功（两个来源 IP 一致）
+	if result.Purity == nil || result.Purity.Status != "ok" {
+		t.Fatalf("Purity 应为 ok（两个来源 IP 一致）: %+v", result.Purity)
+	}
+	if result.Purity.IP != "203.0.113.130" {
+		t.Errorf("Purity IP 应为 203.0.113.130，实际 %s", result.Purity.IP)
+	}
+}
+
+// TestPurityFromExitsPrimarySecondaryFailTertiarySucceeds 验证主端点和备用均失败、仅第三端点成功时 Purity=unknown。
+func TestPurityFromExitsPrimarySecondaryFailTertiarySucceeds(t *testing.T) {
+	var server1Requests, server2Requests, server3Requests int32
+	server1 := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		atomic.AddInt32(&server1Requests, 1)
+		w.WriteHeader(http.StatusInternalServerError) // 失败
+	}))
+	defer server1.Close()
+	server2 := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		atomic.AddInt32(&server2Requests, 1)
+		w.WriteHeader(http.StatusInternalServerError) // 失败
+	}))
+	defer server2.Close()
+	server3 := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		atomic.AddInt32(&server3Requests, 1)
+		w.Write([]byte("203.0.113.140"))
+	}))
+	defer server3.Close()
+
+	executor := newTestExecutor(t, Targets{
+		ExitIP:          server1.URL,
+		ExitIPSecondary: server2.URL,
+		ExitIPTertiary:  server3.URL,
+		Latency:         probe.Endpoint{URL: "http://127.0.0.1:1"},
+		Speed:           "http://127.0.0.1:1",
+		Timeout:         time.Second,
+	})
+
+	result := executor.Run(context.Background(), NodeRef{ID: "n1", Protocol: "ss"}, Options{Purity: true})
+
+	// 验证：三个服务器都被调用
+	if atomic.LoadInt32(&server1Requests) != 1 {
+		t.Errorf("server1 应被调用 1 次，实际 %d", server1Requests)
+	}
+	if atomic.LoadInt32(&server2Requests) != 1 {
+		t.Errorf("server2 应被调用 1 次，实际 %d", server2Requests)
+	}
+	if atomic.LoadInt32(&server3Requests) != 1 {
+		t.Errorf("server3 应被调用 1 次，实际 %d", server3Requests)
+	}
+
+	// 验证：ExitIP 来自 server3（唯一成功的）
+	if result.ExitIP == nil || result.ExitIP.Status != "ok" {
+		t.Fatalf("ExitIP 应为 ok: %+v", result.ExitIP)
+	}
+	if result.ExitIP.IP != "203.0.113.140" {
+		t.Errorf("ExitIP 应来自 server3 (203.0.113.140)，实际 %s", result.ExitIP.IP)
+	}
+
+	// 验证：Purity 返回 unknown（只有 1 个成功来源）
+	if result.Purity == nil || result.Purity.Status != "unknown" {
+		t.Fatalf("Purity 应为 unknown（只有 1 个成功来源）: %+v", result.Purity)
+	}
+	if !strings.Contains(result.Purity.Detail, "仅获取到 1 个出口 IP 来源") {
+		t.Errorf("Purity Detail 应说明只有 1 个来源，实际 %q", result.Purity.Detail)
+	}
+}
+
+// TestGoogleLatency204 验证 Google 延迟探针接受 204 No Content（无正文）。
+func TestGoogleLatency204(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusNoContent) // 204，无正文
+	}))
+	defer server.Close()
+
+	executor := newTestExecutor(t, Targets{
+		Latency: probe.Endpoint{
+			Name:       "google",
+			URL:        server.URL,
+			OKStatuses: []int{204, 200},
+			Markers: []probe.Marker{
+				{Status: probe.StatusBlocked, HTTPStatus: []int{403, 429, 503}, Detail: "连通性探测被拒绝"},
+			},
+		},
+		Timeout: time.Second,
+	})
+
+	result := executor.Run(context.Background(), NodeRef{ID: "n1", Protocol: "ss"}, Options{})
+
+	// 验证：Google 延迟探针返回 ok
+	if result.Google == nil || result.Google.Status != "ok" {
+		t.Fatalf("Google 延迟探针应为 ok（204 无正文）: %+v", result.Google)
+	}
+	if result.Google.LatencyMS <= 0 {
+		t.Errorf("Google 延迟探针应记录正耗时，实际 %d", result.Google.LatencyMS)
+	}
+}
+
+// TestGoogleLatency200Empty 验证 Google 延迟探针接受 200 OK（空正文）。
+func TestGoogleLatency200Empty(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK) // 200，空正文
+	}))
+	defer server.Close()
+
+	executor := newTestExecutor(t, Targets{
+		Latency: probe.Endpoint{
+			Name:       "google",
+			URL:        server.URL,
+			OKStatuses: []int{204, 200},
+			Markers: []probe.Marker{
+				{Status: probe.StatusBlocked, HTTPStatus: []int{403, 429, 503}, Detail: "连通性探测被拒绝"},
+			},
+		},
+		Timeout: time.Second,
+	})
+
+	result := executor.Run(context.Background(), NodeRef{ID: "n1", Protocol: "ss"}, Options{})
+
+	// 验证：Google 延迟探针返回 ok
+	if result.Google == nil || result.Google.Status != "ok" {
+		t.Fatalf("Google 延迟探针应为 ok（200 空正文）: %+v", result.Google)
+	}
+	if result.Google.LatencyMS <= 0 {
+		t.Errorf("Google 延迟探针应记录正耗时，实际 %d", result.Google.LatencyMS)
+	}
+}
+
+// TestGoogleLatency200HTML 验证 Google 延迟探针拒绝 200 有 HTML 正文。
+func TestGoogleLatency200HTML(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+		w.Write([]byte("<html><body>Login Page</body></html>"))
+	}))
+	defer server.Close()
+
+	executor := newTestExecutor(t, Targets{
+		Latency: probe.Endpoint{
+			Name:       "google",
+			URL:        server.URL,
+			OKStatuses: []int{204, 200},
+			Markers: []probe.Marker{
+				{Status: probe.StatusBlocked, HTTPStatus: []int{403, 429, 503}, Detail: "连通性探测被拒绝"},
+			},
+		},
+		Timeout: time.Second,
+	})
+
+	result := executor.Run(context.Background(), NodeRef{ID: "n1", Protocol: "ss"}, Options{})
+
+	// 验证：Google 延迟探针返回 unknown（200 有 HTML 正文）
+	if result.Google == nil || result.Google.Status != "unknown" {
+		t.Fatalf("Google 延迟探针应为 unknown（200 有 HTML 正文）: %+v", result.Google)
+	}
+	if !strings.Contains(result.Google.Detail, "HTML") {
+		t.Errorf("Google 延迟探针 Detail 应提到 HTML，实际 %q", result.Google.Detail)
+	}
+}
+
+// TestGoogleLatency200BrandPage 验证 Google 延迟探针拒绝 200 有品牌页正文。
+func TestGoogleLatency200BrandPage(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+		w.Write([]byte("Google Search - Sign in to continue"))
+	}))
+	defer server.Close()
+
+	executor := newTestExecutor(t, Targets{
+		Latency: probe.Endpoint{
+			Name:       "google",
+			URL:        server.URL,
+			OKStatuses: []int{204, 200},
+			Markers: []probe.Marker{
+				{Status: probe.StatusBlocked, HTTPStatus: []int{403, 429, 503}, Detail: "连通性探测被拒绝"},
+			},
+		},
+		Timeout: time.Second,
+	})
+
+	result := executor.Run(context.Background(), NodeRef{ID: "n1", Protocol: "ss"}, Options{})
+
+	// 验证：Google 延迟探针返回 unknown（200 有品牌页正文）
+	if result.Google == nil || result.Google.Status != "unknown" {
+		t.Fatalf("Google 延迟探针应为 unknown（200 有品牌页正文）: %+v", result.Google)
+	}
+}
+
+// TestGoogleLatency403 验证 Google 延迟探针拒绝 403。
+func TestGoogleLatency403(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusForbidden) // 403
+	}))
+	defer server.Close()
+
+	executor := newTestExecutor(t, Targets{
+		Latency: probe.Endpoint{
+			Name:       "google",
+			URL:        server.URL,
+			OKStatuses: []int{204, 200},
+			Markers: []probe.Marker{
+				{Status: probe.StatusBlocked, HTTPStatus: []int{403, 429, 503}, Detail: "连通性探测被拒绝"},
+			},
+		},
+		Timeout: time.Second,
+	})
+
+	result := executor.Run(context.Background(), NodeRef{ID: "n1", Protocol: "ss"}, Options{})
+
+	// 验证：Google 延迟探针返回 blocked（403 命中 Marker）
+	if result.Google == nil || result.Google.Status != "blocked" {
+		t.Fatalf("Google 延迟探针应为 blocked（403）: %+v", result.Google)
+	}
+	if result.Google.Detail != "连通性探测被拒绝" {
+		t.Errorf("Google 延迟探针 Detail 应为连通性探测被拒绝，实际 %q", result.Google.Detail)
+	}
+}
+
+// TestGoogleLatencyRedirect 验证 Google 延迟探针拒绝 3xx 重定向。
+func TestGoogleLatencyRedirect(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusFound) // 302
+		w.Header().Set("Location", "/login")
+	}))
+	defer server.Close()
+
+	executor := newTestExecutor(t, Targets{
+		Latency: probe.Endpoint{
+			Name:       "google",
+			URL:        server.URL,
+			OKStatuses: []int{204, 200},
+			Markers: []probe.Marker{
+				{Status: probe.StatusBlocked, HTTPStatus: []int{403, 429, 503}, Detail: "连通性探测被拒绝"},
+			},
+		},
+		Timeout: time.Second,
+	})
+
+	result := executor.Run(context.Background(), NodeRef{ID: "n1", Protocol: "ss"}, Options{})
+
+	// 验证：Google 延迟探针返回 unknown（3xx 重定向）
+	if result.Google == nil || result.Google.Status != "unknown" {
+		t.Fatalf("Google 延迟探针应为 unknown（3xx 重定向）: %+v", result.Google)
+	}
+	if !strings.Contains(result.Google.Detail, "重定向") {
+		t.Errorf("Google 延迟探针 Detail 应提到重定向，实际 %q", result.Google.Detail)
 	}
 }

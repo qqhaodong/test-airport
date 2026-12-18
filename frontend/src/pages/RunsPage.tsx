@@ -438,8 +438,6 @@ export function RunsPage() {
   const reportRunView = reportRun && stream.job?.id === reportRun.id ? stream.job : reportRun
   // 引擎侧已保证运行中 results 是 []；这里再兜一层，兼容旧引擎/畸形 SSE 发来的
   // `results: null`，避免 job.results.length 直接抛 TypeError 让整页白屏。
-  // 引擎侧已保证运行中 results 是 []；这里再兜一层，兼容旧引擎/畸形 SSE 发来的
-  // `results: null`，避免 job.results.length 直接抛 TypeError 让整页白屏。
   const results = useMemo(
     () => (job && Array.isArray(job.results) ? job.results : []),
     [job],

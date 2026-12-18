@@ -476,6 +476,11 @@ export function SettingsPage() {
               engineMode: config?.engineMode ?? 'managed',
               version: meta?.version ?? '',
             }}
+            onRestoreDefaults={() => {
+              if (!data) return
+              patch('run', { mihomoPath: data.defaults.run.mihomoPath })
+              setMessage('已恢复默认路径')
+            }}
           />
           {relevantPending.length > 0 && (
             <p className="app-note-inline app-note-inline--warn">
