@@ -1,0 +1,429 @@
+{
+  "method": "Electron app:// with sandbox defaults; synthetic loopback fixture; CDP real input; DOM read-only during formal checks",
+  "mode": "fresh profile and GUI first-run",
+  "startedAt": "2026-12-01T18:54:47.046Z",
+  "profile": "ipcheck-ui-profile-Bhl2z5",
+  "files": {
+    "desktop/dist/main/index.cjs": "7ced9ffa94cd96327432fa811c98a226cbcf5287c82111e9a3ce158b65402cca",
+    "desktop/dist/preload/index.cjs": "1d24e517faff4b5fa6eece65568487f2b20471a4291324abd0782e6b78786539",
+    "frontend/dist/index.html": "08ea5dac21e3663eee868dcb2ecd7d3cf3dd2c57f7b8b024ecc16cd186f0e6c1",
+    "frontend/dist/assets/index-BkqBHHOz.js": "b15c9c260e5c6d0142581e8063f642b7e373fb4ac606bb8b32b3289725a04e19",
+    "frontend/dist/assets/index-C3_F-3Ce.css": "1809fbfafa5ac8b7678283afbc34699c5dda9d99e9c63f9ae90a85481d5f858c"
+  },
+  "notes": {
+    "nativeDefault": {
+      "bounds": {
+        "x": 512,
+        "y": 47,
+        "width": 1280,
+        "height": 800
+      },
+      "content": {
+        "x": 520,
+        "y": 104,
+        "width": 1264,
+        "height": 735
+      },
+      "minimum": [
+        1024,
+        680
+      ],
+      "platform": "win32",
+      "electron": "45.2.2",
+      "sandboxDefault": true,
+      "scaleFactor": 1,
+      "workArea": {
+        "width": 2304,
+        "height": 894
+      }
+    },
+    "exit": {
+      "code": 0,
+      "signal": null
+    }
+  },
+  "shots": {
+    "cold-retry-t01-trends-cold-500.png": {
+      "path": "/trends",
+      "query": "",
+      "theme": "dark",
+      "guideState": "completed",
+      "viewport": [
+        1008,
+        615,
+        1
+      ],
+      "scroll": 0,
+      "root": {
+        "x": 0,
+        "y": 0,
+        "w": 1008,
+        "h": 615,
+        "scrollWidth": 1008,
+        "clientWidth": 1008,
+        "scrollHeight": 615,
+        "clientHeight": 615
+      },
+      "main": {
+        "x": 224,
+        "y": 52,
+        "w": 784,
+        "h": 563,
+        "scrollWidth": 784,
+        "clientWidth": 784,
+        "scrollHeight": 563,
+        "clientHeight": 563
+      },
+      "pane": {
+        "x": 224,
+        "y": 52,
+        "w": 784,
+        "h": 345,
+        "scrollWidth": 784,
+        "clientWidth": 784,
+        "scrollHeight": 345,
+        "clientHeight": 345
+      },
+      "headings": [
+        "趋势分析",
+        "对比节点",
+        "还没有可对比的节点"
+      ],
+      "dialogs": [],
+      "guideOverlay": false,
+      "navActive": "趋势分析",
+      "visibleNav": true,
+      "bodyText": "跳到主要内容\n趋势分析\n自动\n浅色\n深色\nIPCheck\n节点体检台\n概览\n节点管理\n检查任务\n趋势分析\n节点推荐\n配置导出\n设置\n新建检查\n引擎已就绪\n0.1.0-fixture\n\nwindows · amd64 · 本地回环\n\n趋势分析\n7 天\n14 天\n30 天\n对比节点\n最近 7 天 · 最多对比 4 个\n去节点管理\n还没有可对比的节点\n\n导入节点并完成至少一次检查后，才能在这里选择对比对象。\n\n查看节点",
+      "focus": {
+        "tag": "A",
+        "name": "趋势分析",
+        "cls": "app-nav__item is-active",
+        "inTopModal": false,
+        "inGuide": false,
+        "focusVisible": false
+      },
+      "table": null,
+      "columns": [],
+      "firstRowAction": null
+    },
+    "cold-retry-t02-trends-after-return.png": {
+      "path": "/trends",
+      "query": "",
+      "theme": "dark",
+      "guideState": "completed",
+      "viewport": [
+        1008,
+        615,
+        1
+      ],
+      "scroll": 0,
+      "root": {
+        "x": 0,
+        "y": 0,
+        "w": 1008,
+        "h": 615,
+        "scrollWidth": 1008,
+        "clientWidth": 1008,
+        "scrollHeight": 1314,
+        "clientHeight": 615
+      },
+      "main": {
+        "x": 224,
+        "y": 52,
+        "w": 784,
+        "h": 563,
+        "scrollWidth": 769,
+        "clientWidth": 769,
+        "scrollHeight": 1487,
+        "clientHeight": 563
+      },
+      "pane": {
+        "x": 224,
+        "y": 52,
+        "w": 769,
+        "h": 1487,
+        "scrollWidth": 769,
+        "clientWidth": 769,
+        "scrollHeight": 1487,
+        "clientHeight": 1487
+      },
+      "headings": [
+        "趋势分析",
+        "对比节点",
+        "Google 延迟趋势",
+        "纯净分趋势",
+        "下载速度对比",
+        "可用性热力图"
+      ],
+      "dialogs": [],
+      "guideOverlay": false,
+      "navActive": "趋势分析",
+      "visibleNav": true,
+      "bodyText": "跳到主要内容\n趋势分析\n自动\n浅色\n深色\nIPCheck\n节点体检台\n概览\n节点管理\n检查任务\n趋势分析\n节点推荐\n配置导出\n设置\n新建检查\n引擎已就绪\n0.1.0-fixture\n\nwindows · amd64 · 本地回环\n\n趋势分析\n7 天\n14 天\n30 天\n对比节点\n最近 7 天 · 最多对比 4 个\n去节点管理\n香港 01 · 超长中文节点名称用于核对最小窗口中的截断和查看详情能力\n4 条记录\n日本 02 · 东京\n4 条记录\n美国 03 · 西雅图\n4 条记录\n新加坡 04 · 转接\n4 条记录\n中国台湾 05 · 测试\n4 条记录\n德国 06 · 测试\n4 条记录\n\n已选 4 / 4；清空选择后图表回到空态。\n\nGoogle 延迟趋势\n0\n150\n300\n门槛 300ms\n11-26\n11-29\n12-01\n12-02\n香港 01 ·…\n日本 02 ·…\n美国 03 ·…\n新加坡 04 …\n香港 01 · 超长中文节点名称用于核对最小窗口中的截断和查看详情能力\n日本 02 · 东京\n美国 03 · 西雅图\n新加坡 04 · 转接\nGoogle 延迟趋势折线图。香港 01 · 超长中文节点名称用于核对最小窗口中的截断和查看详情能力：4 个点，62–116ms；日本 02 · 东京：4 个点，85–139ms；美国 03 · 西雅图：4 个点，108–162ms；新加坡 04 · 转接：4 个点，131–185ms\n纯净分趋势\n含当前门槛参考线\n0\n46\n92\n门槛 70分\n11-26\n11-29\n12-01\n12-02\n香港 01 ·…\n日本 02 ·…\n美国 03 ·…\n新加坡 04 …\n香港 01 · 超长中文节点名称用于核对最小窗口中的截断和查看详情能力\n日本 02 · 东京\n美国 03 · 西雅图\n新加坡 04 · 转接\n纯净分趋势折线图。香港 01 · 超长中文节点名称用于核对最小窗口中的截断和查看详情能力：4 个点，92–92分；日本 02 · 东京：4 个点，87–87分；美国 03 · 西雅图：4 个点，82–82分；新加坡 04 · 转接：4 个点，77–77分\n\nlimited 记录的分数是上限（未测维度只扣分不加分）。\n\n下载速度对比\n香港 01 ·…\n38.3 Mbps\n日本 02 ·…\n37.3 Mbps\n美国 03 ·…\n36.3 Mbps\n新加坡 04 …\n35.3 Mbps\n下载速度对比条形图。香港 01 · 超长中文节点名称用于核对最小窗口中的截断和查看详情能力：38.3Mbps；日本 02 · 东京：37.3Mbps；美国 03 · 西雅图：36.3Mbps；新加坡 04 · 转接：35.3Mbps\n可用性热力图\n\n2026-11 起 · 共 4 天（列头为当日）\n\n26\n29\n01\n02\n香港 01 ·…\n日本 02 ·…\n美国 03 ·…\n新加坡 04 …\n正常\n受限\n不可用\n无法判定\n无记录\n可用性热力图。香港 01 · 超长中文节点名称用于核对最小窗口中的截断和查看详情能力：正常 4，受限 0，不可用 0，无法判定 0，无记录 0；日本 02 · 东京：正常 4，受限 0，不可用 0，无法判定 0，无记录 0；美国 03 · 西雅图：正常 4，受限 0，不可用 0，无法判定 0，无记录 0；新加坡 04 · 转接：正常 4，受限 0，不可用 0，无法判定 0，无记录 0",
+      "focus": {
+        "tag": "A",
+        "name": "趋势分析",
+        "cls": "app-nav__item is-active",
+        "inTopModal": false,
+        "inGuide": false,
+        "focusVisible": false
+      },
+      "table": null,
+      "columns": [],
+      "firstRowAction": null
+    }
+  },
+  "checks": [
+    {
+      "id": "trends-no-cached-history",
+      "status": "observed",
+      "info": {
+        "emptyCopy": true,
+        "errorCopy": false,
+        "chartOnError": false
+      }
+    }
+  ],
+  "errors": [],
+  "outboundBlocked": [],
+  "launchFlags": [
+    "--inspect=127.0.0.1:<ephemeral>",
+    "--remote-debugging-address=127.0.0.1",
+    "--remote-debugging-port=0",
+    "--disable-background-networking",
+    "--no-proxy-server",
+    "."
+  ],
+  "trace": [
+    {
+      "at": "2026-12-01T18:54:48.262Z",
+      "method": "GET",
+      "path": "/api/v1/distribution",
+      "status": 200
+    },
+    {
+      "at": "2026-12-01T18:54:48.263Z",
+      "method": "GET",
+      "path": "/api/v1/runs",
+      "status": 500
+    },
+    {
+      "at": "2026-12-01T18:54:48.589Z",
+      "method": "GET",
+      "path": "/api/v1/meta",
+      "status": 200
+    },
+    {
+      "at": "2026-12-01T18:54:48.623Z",
+      "method": "GET",
+      "path": "/api/v1/nodes/latest-results",
+      "status": 200
+    },
+    {
+      "at": "2026-12-01T18:54:48.624Z",
+      "method": "GET",
+      "path": "/api/v1/nodes",
+      "status": 200
+    },
+    {
+      "at": "2026-12-01T18:54:48.625Z",
+      "method": "GET",
+      "path": "/api/v1/recommendations",
+      "status": 200
+    },
+    {
+      "at": "2026-12-01T18:54:48.626Z",
+      "method": "GET",
+      "path": "/api/v1/runs",
+      "status": 500
+    },
+    {
+      "at": "2026-12-01T18:54:48.626Z",
+      "method": "GET",
+      "path": "/api/v1/nodes",
+      "status": 200
+    },
+    {
+      "at": "2026-12-01T18:54:48.877Z",
+      "method": "POST",
+      "path": "/api/v1/subscriptions",
+      "input": {
+        "kind": "url",
+        "scenario": "accepted"
+      },
+      "status": 201
+    },
+    {
+      "at": "2026-12-01T18:54:48.909Z",
+      "method": "GET",
+      "path": "/api/v1/nodes",
+      "status": 200
+    },
+    {
+      "at": "2026-12-01T18:54:48.910Z",
+      "method": "GET",
+      "path": "/api/v1/meta",
+      "status": 200
+    },
+    {
+      "at": "2026-12-01T18:54:48.910Z",
+      "method": "GET",
+      "path": "/api/v1/nodes",
+      "status": 200
+    },
+    {
+      "at": "2026-12-01T18:54:48.919Z",
+      "method": "POST",
+      "path": "/api/v1/runs",
+      "input": {
+        "scope": {
+          "kind": "all"
+        },
+        "checkItems": [
+          "ai",
+          "streaming",
+          "purity"
+        ],
+        "speedTest": false,
+        "runMode": "incremental",
+        "hasRequestId": true
+      },
+      "status": 202
+    },
+    {
+      "at": "2026-12-01T18:54:48.976Z",
+      "method": "GET",
+      "path": "/api/v1/runs/qa-run-1/events",
+      "status": 200
+    },
+    {
+      "at": "2026-12-01T18:54:53.213Z",
+      "method": "GET",
+      "path": "/api/v1/runs",
+      "status": 500
+    },
+    {
+      "at": "2026-12-01T18:54:53.214Z",
+      "method": "GET",
+      "path": "/api/v1/distribution",
+      "status": 200
+    },
+    {
+      "at": "2026-12-01T18:54:58.212Z",
+      "method": "GET",
+      "path": "/api/v1/runs",
+      "status": 500
+    },
+    {
+      "at": "2026-12-01T18:54:58.213Z",
+      "method": "GET",
+      "path": "/api/v1/distribution",
+      "status": 200
+    },
+    {
+      "at": "2026-12-01T18:55:03.219Z",
+      "method": "GET",
+      "path": "/api/v1/runs",
+      "status": 500
+    },
+    {
+      "at": "2026-12-01T18:55:03.220Z",
+      "method": "GET",
+      "path": "/api/v1/distribution",
+      "status": 200
+    },
+    {
+      "at": "2026-12-01T18:55:03.926Z",
+      "method": "GET",
+      "path": "/api/v1/meta",
+      "status": 200
+    },
+    {
+      "at": "2026-12-01T18:55:05.160Z",
+      "event": "run-finished",
+      "id": "qa-run-1",
+      "status": "done",
+      "completed": 6
+    },
+    {
+      "at": "2026-12-01T18:55:05.193Z",
+      "method": "GET",
+      "path": "/api/v1/recommendations",
+      "status": 200
+    },
+    {
+      "at": "2026-12-01T18:55:05.593Z",
+      "method": "GET",
+      "path": "/api/v1/runs",
+      "status": 500
+    },
+    {
+      "at": "2026-12-01T18:55:06.234Z",
+      "method": "GET",
+      "path": "/api/v1/runs",
+      "status": 200
+    },
+    {
+      "at": "2026-12-01T18:55:06.237Z",
+      "method": "GET",
+      "path": "/api/v1/subscriptions",
+      "status": 200
+    },
+    {
+      "at": "2026-12-01T18:55:06.237Z",
+      "method": "GET",
+      "path": "/api/v1/nodes",
+      "status": 200
+    },
+    {
+      "at": "2026-12-01T18:55:06.237Z",
+      "method": "GET",
+      "path": "/api/v1/nodes/latest-results",
+      "status": 200
+    },
+    {
+      "at": "2026-12-01T18:55:06.238Z",
+      "method": "GET",
+      "path": "/api/v1/recommendations",
+      "status": 200
+    },
+    {
+      "at": "2026-12-01T18:55:06.492Z",
+      "method": "GET",
+      "path": "/api/v1/runs",
+      "status": 200
+    },
+    {
+      "at": "2026-12-01T18:55:06.504Z",
+      "method": "GET",
+      "path": "/api/v1/recommendations",
+      "status": 200
+    },
+    {
+      "at": "2026-12-01T18:55:06.504Z",
+      "method": "GET",
+      "path": "/api/v1/recommendations",
+      "status": 200
+    },
+    {
+      "at": "2026-12-01T18:55:06.505Z",
+      "method": "GET",
+      "path": "/api/v1/recommendations",
+      "status": 200
+    },
+    {
+      "at": "2026-12-01T18:55:06.747Z",
+      "method": "GET",
+      "path": "/api/v1/runs",
+      "status": 200
+    },
+    {
+      "at": "2026-12-01T18:55:06.748Z",
+      "method": "GET",
+      "path": "/api/v1/distribution",
+      "status": 200
+    }
+  ],
+  "stderr": "Debugger listening on ws://127.0.0.1:<ephemeral>/<redacted>\r\nFor help, see: https://nodejs.org/learn/getting-started/debugging\r\n\r\nDevTools listening on ws://127.0.0.1:<ephemeral>/<redacted>\r\nDebugger attached.\r\nDebugger ending on ws://127.0.0.1:<ephemeral>/<redacted>\r\nFor help, see: https://nodejs.org/learn/getting-started/debugging\r\n",
+  "finishedAt": "2026-12-01T18:55:07.314Z"
+}

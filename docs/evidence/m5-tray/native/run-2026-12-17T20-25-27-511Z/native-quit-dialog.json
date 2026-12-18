@@ -1,0 +1,39 @@
+{
+  "capturedAt": "2026-12-17T20:25:31.663Z",
+  "appPid": 28268,
+  "platform": "darwin",
+  "arch": "arm64",
+  "appVersion": "0.1.0",
+  "electronArgs": [
+    "--no-sandbox",
+    "--disable-gpu"
+  ],
+  "runBeforeDialog": {
+    "id": "run_1797539133538466000_1",
+    "total": 4000,
+    "completed": 0
+  },
+  "runKnownBeforeDialog": true,
+  "seeded": 12000,
+  "runId": "run_1797539133538466000_1",
+  "runDir": "/Users/quhao/Documents/Github/qqhaodong-test-airport/Developer-0.1/docs/evidence/m5-tray/native/run-2026-12-17T20-25-27-511Z",
+  "screenshot": "/Users/quhao/Documents/Github/qqhaodong-test-airport/Developer-0.1/docs/evidence/m5-tray/native/run-2026-12-17T20-25-27-511Z/quit-dialog.png",
+  "screenshotBytes": 1529135,
+  "screenshotPreview": "/Users/quhao/Documents/Github/qqhaodong-test-airport/Developer-0.1/docs/evidence/m5-tray/native/run-2026-12-17T20-25-27-511Z/quit-dialog-preview.jpg",
+  "shotAfterMs": 6000,
+  "stillPendingAfterMs": 5000,
+  "stillPending": true,
+  "stillPendingRule": "stillPending = !appGone && !settledExists；appGone = 包装进程退出(exitCode/signalCode) || 实际应用进程 appPid 已死（持续核验），见 scripts/lib/tray-probe.mjs",
+  "appPidDiedDuringProbe": false,
+  "settled": null,
+  "canDriveNativeControls": false,
+  "appPidObserved": 28268,
+  "appPidAliveDuringProbe": true,
+  "appExitCode": null,
+  "appExitSignal": "SIGKILL",
+  "appForceQuitByEvidence": true,
+  "enginePid": 28272,
+  "engineCleanupAfterForceQuit": "exited",
+  "engineVerifiedGoneAfterCleanup": true,
+  "limitation": "本机 AXIsProcessTrusted=false、System Events 自动化被拒（-10004），无法合成点击或按键；「点第几枚按钮」只能由 response 注入，不能声称点过。截屏、存活探测与报告由外层取证脚本完成（真模态冻结应用主进程的 JS 循环）；无人点按钮，应用由取证脚本 SIGKILL 强制收尾，sidecar 按握手 pid 显式回收——这是取证强制清理，不是优雅退出（优雅退出见按钮2/运行中退出两轮证据）。"
+}

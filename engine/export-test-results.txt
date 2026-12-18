@@ -1,0 +1,107 @@
+﻿=== RUN   TestBuildRuntimeNodePlaceholderKeepsFields
+--- PASS: TestBuildRuntimeNodePlaceholderKeepsFields (0.02s)
+=== RUN   TestBuildRuntimeNodeRealCredentials
+--- PASS: TestBuildRuntimeNodeRealCredentials (0.00s)
+=== RUN   TestBuildLegacyNodeUnchanged
+--- PASS: TestBuildLegacyNodeUnchanged (0.00s)
+=== RUN   TestBuildRuntimeSummaryMismatchRejected
+--- PASS: TestBuildRuntimeSummaryMismatchRejected (0.00s)
+=== RUN   TestBuildRuntimeHysteria2PortsAndObfs
+--- PASS: TestBuildRuntimeHysteria2PortsAndObfs (0.00s)
+=== RUN   TestBuildRuntimeCollisionNamesVerifierCompatible
+--- PASS: TestBuildRuntimeCollisionNamesVerifierCompatible (0.00s)
+=== RUN   TestBuildRuntimeSpecialNamesVerifierCompatible
+--- PASS: TestBuildRuntimeSpecialNamesVerifierCompatible (0.00s)
+=== RUN   TestKernelAndExportNameScalarsAgree
+--- PASS: TestKernelAndExportNameScalarsAgree (0.00s)
+=== RUN   TestBuildDefaultsToPlaceholderCredentials
+--- PASS: TestBuildDefaultsToPlaceholderCredentials (0.00s)
+=== RUN   TestBuildWritesRealCredentialsOnlyWhenAsked
+--- PASS: TestBuildWritesRealCredentialsOnlyWhenAsked (0.00s)
+=== RUN   TestBuildTemplates
+--- PASS: TestBuildTemplates (0.00s)
+=== RUN   TestBuildRejectsBadInput
+--- PASS: TestBuildRejectsBadInput (0.00s)
+=== RUN   TestValidateCatchesBrokenConfig
+--- PASS: TestValidateCatchesBrokenConfig (0.00s)
+=== RUN   TestBuildDeduplicatesNames
+--- PASS: TestBuildDeduplicatesNames (0.00s)
+=== RUN   TestBuildKeepsFinalNamesGloballyUnique
+=== RUN   TestBuildKeepsFinalNamesGloballyUnique/原名含编号（审查原例）
+=== RUN   TestBuildKeepsFinalNamesGloballyUnique/多层碰撞
+=== RUN   TestBuildKeepsFinalNamesGloballyUnique/编号在前
+=== RUN   TestBuildKeepsFinalNamesGloballyUnique/空白名与真实名撞车
+=== RUN   TestBuildKeepsFinalNamesGloballyUnique/首尾空白折叠
+=== RUN   TestBuildKeepsFinalNamesGloballyUnique/纯空白名互撞
+=== RUN   TestBuildKeepsFinalNamesGloballyUnique/编号与原始名三层
+=== RUN   TestBuildKeepsFinalNamesGloballyUnique/名称本身含空白加井号（必须加引号才能往返）
+=== RUN   TestBuildKeepsFinalNamesGloballyUnique/原名就叫香港_#2_且不撞车
+--- PASS: TestBuildKeepsFinalNamesGloballyUnique (0.00s)
+    --- PASS: TestBuildKeepsFinalNamesGloballyUnique/原名含编号（审查原例） (0.00s)
+    --- PASS: TestBuildKeepsFinalNamesGloballyUnique/多层碰撞 (0.00s)
+    --- PASS: TestBuildKeepsFinalNamesGloballyUnique/编号在前 (0.00s)
+    --- PASS: TestBuildKeepsFinalNamesGloballyUnique/空白名与真实名撞车 (0.00s)
+    --- PASS: TestBuildKeepsFinalNamesGloballyUnique/首尾空白折叠 (0.00s)
+    --- PASS: TestBuildKeepsFinalNamesGloballyUnique/纯空白名互撞 (0.00s)
+    --- PASS: TestBuildKeepsFinalNamesGloballyUnique/编号与原始名三层 (0.00s)
+    --- PASS: TestBuildKeepsFinalNamesGloballyUnique/名称本身含空白加井号（必须加引号才能往返） (0.00s)
+    --- PASS: TestBuildKeepsFinalNamesGloballyUnique/原名就叫香港_#2_且不撞车 (0.00s)
+=== RUN   TestValidateRejectsDuplicateFinalNames
+--- PASS: TestValidateRejectsDuplicateFinalNames (0.00s)
+=== RUN   TestValidateExtractsNamesPerYAMLScalarSemantics
+--- PASS: TestValidateExtractsNamesPerYAMLScalarSemantics (0.00s)
+=== RUN   TestWriteFileUses0600
+--- PASS: TestWriteFileUses0600 (0.03s)
+=== RUN   TestWriteFileTightensExistingDirectoryPermissions
+--- PASS: TestWriteFileTightensExistingDirectoryPermissions (0.03s)
+=== RUN   TestWriteFilePreservesExistingFiles
+--- PASS: TestWriteFilePreservesExistingFiles (0.08s)
+=== RUN   TestWriteFileNoMinuteLevelOverwrite
+--- PASS: TestWriteFileNoMinuteLevelOverwrite (0.09s)
+=== RUN   TestWriteFileConcurrentUniqueness
+--- PASS: TestWriteFileConcurrentUniqueness (0.68s)
+=== RUN   TestWriteFileFixedNameNoOverwrite
+--- PASS: TestWriteFileFixedNameNoOverwrite (0.08s)
+=== RUN   TestWriteFileRejectsReparsePoints
+    export_test.go:640: 创建 junction 失败（可能需要特殊权限）: exit status 1
+        The filename, directory name, or volume label syntax is incorrect.
+--- SKIP: TestWriteFileRejectsReparsePoints (0.11s)
+=== RUN   TestWriteFileRejectsAncestorSymlinks
+    export_test.go:658: 符号链接创建在 Windows 上需要特殊权限
+--- SKIP: TestWriteFileRejectsAncestorSymlinks (0.00s)
+=== RUN   TestWriteFileCleanupFailureReported
+--- PASS: TestWriteFileCleanupFailureReported (0.05s)
+=== RUN   TestWriteFilePreservesUnsafeFilePermissions
+--- PASS: TestWriteFilePreservesUnsafeFilePermissions (0.01s)
+=== RUN   TestBuildEmitsYAMLThatRealParserReadsBackForAllTemplates
+=== RUN   TestBuildEmitsYAMLThatRealParserReadsBackForAllTemplates/minimal
+=== RUN   TestBuildEmitsYAMLThatRealParserReadsBackForAllTemplates/full
+=== RUN   TestBuildEmitsYAMLThatRealParserReadsBackForAllTemplates/proxies
+--- PASS: TestBuildEmitsYAMLThatRealParserReadsBackForAllTemplates (0.01s)
+    --- PASS: TestBuildEmitsYAMLThatRealParserReadsBackForAllTemplates/minimal (0.01s)
+    --- PASS: TestBuildEmitsYAMLThatRealParserReadsBackForAllTemplates/full (0.00s)
+    --- PASS: TestBuildEmitsYAMLThatRealParserReadsBackForAllTemplates/proxies (0.00s)
+=== RUN   TestBuildYAMLScalarStaysStringForAmbiguousValues
+--- PASS: TestBuildYAMLScalarStaysStringForAmbiguousValues (0.00s)
+=== RUN   TestValidateRejectsInvalidYAML
+--- PASS: TestValidateRejectsInvalidYAML (0.00s)
+=== RUN   TestWindowsACLRejectsTamperedPermissions
+--- PASS: TestWindowsACLRejectsTamperedPermissions (0.01s)
+=== RUN   TestWindowsACLProtectedFlagRequired
+--- PASS: TestWindowsACLProtectedFlagRequired (0.00s)
+=== RUN   TestWindowsACLWriteBeforeSecure
+--- PASS: TestWindowsACLWriteBeforeSecure (0.02s)
+=== RUN   TestWindowsACLRejectsNullDACL
+--- PASS: TestWindowsACLRejectsNullDACL (0.00s)
+=== RUN   TestWindowsACLRejectsOtherLocalUserSID
+--- PASS: TestWindowsACLRejectsOtherLocalUserSID (0.00s)
+=== RUN   TestWindowsACLRejectsNonAllowACEType
+    fs_windows_test.go:239: DENY/AUDIT ACE 的构造需要底层 API，留作后续完善
+--- SKIP: TestWindowsACLRejectsNonAllowACEType (0.00s)
+=== RUN   TestWindowsACLRejectsEmptyProtectedDACL
+    fs_windows_test.go:256: 空 DACL 的构造需要底层 ACL 字节操作，当前 API 不支持
+--- SKIP: TestWindowsACLRejectsEmptyProtectedDACL (0.00s)
+=== RUN   TestWindowsACLRejectsInsufficientPermissions
+--- PASS: TestWindowsACLRejectsInsufficientPermissions (0.03s)
+PASS
+ok  	ipcheck/engine/internal/export	3.539s

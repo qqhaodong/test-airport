@@ -1,0 +1,4426 @@
+* {
+  box-sizing: border-box;
+}
+
+/* z-index 层级系统
+ * 10 - toolbar（工具栏）
+ * 50 - banner（通知横幅）
+ * 80 - drawer（详情抽屉）
+ * 90 - context-menu（右键菜单）
+ * 100 - overlay（对话框背景）
+ * 110 - sheet（对话框面板）
+ * 120 - toast（浮动通知）
+ * 300 - guide（引导覆盖层）
+ */
+:root {
+  --z-toolbar: 10;
+  --z-banner: 50;
+  --z-drawer: 80;
+  --z-context-menu: 90;
+  --z-overlay: 100;
+  --z-sheet: 110;
+  --z-toast: 120;
+  --z-guide: 300;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  overflow: hidden;
+  font-family: var(--font-ui);
+  font-size: var(--text-body);
+  line-height: var(--leading-normal);
+  color: var(--color-text-primary);
+  background: var(--color-bg-window);
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+  color: inherit;
+}
+
+button {
+  -webkit-app-region: no-drag;
+}
+
+a {
+  /* 深色主题下 accent 作为文字对比不足，链接统一走 --color-link。 */
+  color: var(--color-link);
+  text-decoration: none;
+}
+
+a:hover {
+  text-decoration: underline;
+}
+
+::selection {
+  background: var(--color-accent-soft);
+}
+
+:focus-visible {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: 2px;
+}
+
+.mono {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.app-shell {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  background: var(--color-bg-window);
+}
+
+.app-skip-link {
+  position: absolute;
+  top: -40px;
+  left: 12px;
+  z-index: var(--z-toast);
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: var(--color-bg-card);
+  border: 1px solid var(--color-border-hairline);
+  box-shadow: var(--shadow-sheet);
+  font-size: var(--text-caption);
+}
+
+.app-skip-link:focus {
+  top: 8px;
+}
+
+/* ---------- Toolbar ---------- */
+.app-titlebar {
+  position: relative;
+  z-index: var(--z-toolbar);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  height: var(--layout-toolbar);
+  flex: 0 0 var(--layout-toolbar);
+  padding: 0 12px;
+  background: var(--color-bg-toolbar);
+  /* 0.5pt 分割线（Antigravity 外壳基线；retina 下为真实发丝线） */
+  border-bottom: 0.5px solid var(--color-border-hairline);
+  box-shadow: var(--shadow-toolbar);
+  backdrop-filter: blur(24px) saturate(180%);
+  -webkit-backdrop-filter: blur(24px) saturate(180%);
+  -webkit-app-region: drag;
+  user-select: none;
+}
+
+.app-titlebar--mac {
+  padding-left: var(--layout-traffic-light-gutter);
+}
+
+.app-titlebar__drag {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+  flex: 1;
+}
+
+.app-titlebar__title {
+  font-family: var(--font-display);
+  font-size: var(--text-section);
+  font-weight: var(--weight-semibold);
+  letter-spacing: var(--tracking-tight);
+  white-space: nowrap;
+}
+
+.app-titlebar__actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+  -webkit-app-region: no-drag;
+}
+
+.app-icon-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--color-text-secondary);
+  cursor: pointer;
+}
+
+.app-icon-button:hover {
+  background: var(--color-bg-hover);
+  color: var(--color-text-primary);
+}
+
+.app-icon-button:focus-visible {
+  outline: none;
+  box-shadow: var(--shadow-focus);
+}
+
+/* ---------- Layout ---------- */
+.app-body {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+
+.app-sidebar {
+  display: flex;
+  flex-direction: column;
+  width: var(--layout-sidebar);
+  flex: 0 0 var(--layout-sidebar);
+  padding: 16px 12px 12px;
+  background: var(--color-bg-sidebar);
+  border-right: 0.5px solid var(--color-border-hairline);
+  backdrop-filter: blur(28px) saturate(180%);
+  -webkit-backdrop-filter: blur(28px) saturate(180%);
+  user-select: none;
+}
+
+.app-brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 8px;
+}
+
+.app-brand__mark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  color: #fff;
+  background: linear-gradient(160deg, var(--color-accent), var(--color-accent-strong));
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.18), inset 0 1px 0 rgba(255, 255, 255, 0.25);
+}
+
+.app-brand__text {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.15;
+}
+
+.app-brand__name {
+  font-size: var(--text-body);
+  font-weight: var(--weight-bold);
+  letter-spacing: var(--tracking-tight);
+}
+
+.app-brand__sub {
+  font-size: var(--text-micro);
+  color: var(--color-text-secondary);
+}
+
+.app-nav {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-top: 18px;
+}
+
+.app-nav__item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 32px;
+  padding: 0 10px;
+  border-radius: 8px;
+  color: var(--color-text-secondary);
+  font-size: var(--text-body);
+  font-weight: var(--weight-medium);
+  text-decoration: none;
+  transition:
+    background-color var(--motion-fast) var(--ease-standard),
+    color var(--motion-fast) var(--ease-standard);
+}
+
+.app-nav__item:hover {
+  background: var(--color-bg-hover);
+  color: var(--color-text-primary);
+  text-decoration: none;
+}
+
+.app-nav__item:focus-visible {
+  outline: none;
+  box-shadow: var(--shadow-focus);
+}
+
+.app-nav__item.is-active {
+  background: var(--color-bg-selected);
+  color: var(--color-text-primary);
+  box-shadow: inset 0 0 0 1px var(--color-border-hairline);
+}
+
+.app-nav__item.is-active svg {
+  color: var(--color-accent);
+}
+
+.app-nav__label {
+  flex: 1;
+  min-width: 0;
+}
+
+.app-nav__dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: transparent;
+}
+
+.app-nav__item.is-active .app-nav__dot {
+  background: var(--color-accent);
+}
+
+.app-sidebar__footer {
+  margin-top: auto;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.app-engine-card {
+  padding: 10px 12px;
+  border: 0.5px solid var(--color-border-hairline);
+  border-radius: var(--radius-card);
+  background: color-mix(in srgb, var(--color-bg-card) 82%, transparent);
+}
+
+.app-engine-card__row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 2px 6px;
+  font-size: var(--text-body-sm);
+  font-weight: var(--weight-medium);
+}
+
+.app-engine-card__dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--status-skip-ink);
+  flex-shrink: 0;
+}
+
+.app-engine-card[data-status='ready'] .app-engine-card__dot {
+  background: var(--color-success);
+  box-shadow: 0 0 0 2px var(--status-ok-soft);
+}
+
+.app-engine-card[data-status='ready'] .app-engine-card__label {
+  color: var(--status-ok-ink);
+}
+
+.app-engine-card[data-status='starting'] .app-engine-card__dot,
+.app-engine-card[data-status='restarting'] .app-engine-card__dot {
+  background: var(--color-warning);
+  animation: app-pulse 1.2s ease-in-out infinite;
+}
+
+.app-engine-card[data-status='starting'] .app-engine-card__label,
+.app-engine-card[data-status='restarting'] .app-engine-card__label {
+  color: var(--status-warn-ink);
+}
+
+.app-engine-card[data-status='unavailable'] .app-engine-card__dot {
+  background: var(--color-danger);
+}
+
+.app-engine-card[data-status='unavailable'] .app-engine-card__label {
+  color: var(--status-error-ink);
+}
+
+.app-engine-card__label {
+  flex: 1 1 auto;
+  min-width: 0;
+  white-space: nowrap;
+}
+
+.app-engine-card__version {
+  flex: 0 0 auto;
+  font-size: var(--text-caption);
+  color: var(--color-text-secondary);
+}
+
+.app-engine-card__meta {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  margin: 4px 0 0;
+  font-size: var(--text-caption);
+  line-height: 1.45;
+  color: var(--color-text-secondary);
+  word-break: break-word;
+}
+
+.app-link-button {
+  margin-top: 6px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--color-link);
+  font-size: var(--text-caption);
+  font-weight: var(--weight-medium);
+  cursor: pointer;
+}
+
+.app-link-button:hover {
+  text-decoration: underline;
+}
+
+.app-link-button:focus-visible {
+  outline: none;
+  box-shadow: var(--shadow-focus);
+  border-radius: 4px;
+}
+
+@keyframes app-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.35;
+  }
+}
+
+.app-main {
+  flex: 1;
+  min-width: 0;
+  overflow-y: auto;
+  background: var(--color-bg-window);
+}
+
+.app-canvas {
+  width: 100%;
+  max-width: var(--layout-content-max);
+  margin: 0 auto;
+  padding: var(--space-4) var(--layout-content-pad) var(--space-5);
+}
+
+.app-global-banner {
+  margin-bottom: 16px;
+}
+
+.app-engine-recovery-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.app-engine-recovery-actions > span {
+  color: var(--color-text-secondary);
+  font-size: var(--text-caption);
+}
+
+/* ---------- Page scaffolding ---------- */
+.app-page {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.app-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--space-4);
+}
+
+.app-two-col {
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
+  gap: var(--space-4);
+  align-items: start;
+}
+
+.app-two-col--even {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.app-two-col--stretch,
+.app-card-grid {
+  align-items: stretch;
+}
+
+@supports (grid-template-rows: subgrid) {
+  .app-card-grid > .ui-card {
+    display: grid;
+    grid-row: span 2;
+    grid-template-rows: subgrid;
+    row-gap: 0;
+  }
+}
+
+.app-card-grid > .ui-card > .ui-card__body {
+  display: flex;
+  flex-direction: column;
+}
+
+.app-card-grid > .ui-card > .ui-card__body > .ui-empty:only-child {
+  flex: 1;
+  justify-content: flex-start;
+}
+
+.app-card-grid > .ui-card > .ui-card__body > .ui-empty:only-child > .ui-empty__actions {
+  margin-top: auto;
+  padding-top: 10px;
+}
+
+.app-card-grid .ui-card__title,
+.app-card-grid .ui-empty__description {
+  overflow-wrap: anywhere;
+}
+
+.app-chart-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-4);
+}
+
+.app-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.app-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.app-spacer {
+  flex: 1;
+}
+
+.app-muted {
+  margin: 0;
+  font-size: var(--text-body-sm);
+  line-height: var(--leading-relaxed);
+  color: var(--color-text-secondary);
+}
+
+.app-facts {
+  display: grid;
+  grid-template-columns: 88px minmax(0, 1fr);
+  gap: 8px 12px;
+  margin: 0;
+  font-size: var(--text-body-sm);
+}
+
+.app-facts dt {
+  color: var(--color-text-secondary);
+  font-size: var(--text-body-sm);
+}
+
+.app-facts dd {
+  margin: 0;
+  min-width: 0;
+  color: var(--color-text-primary);
+  word-break: break-word;
+}
+
+.app-code {
+  display: inline-block;
+  max-width: 100%;
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: var(--color-bg-inset);
+  border: 1px solid var(--color-border-hairline);
+  font-family: var(--font-mono);
+  font-size: var(--text-micro);
+  color: var(--color-text-primary);
+  word-break: break-all;
+}
+
+.app-divider {
+  height: 1px;
+  background: var(--color-border-hairline);
+  border: 0;
+  margin: 10px 0;
+}
+
+/* ---------- Filters and tables ---------- */
+.app-filterbar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.app-search {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: var(--control-height);
+  padding: 0 8px;
+  border: 1px solid var(--color-border-control);
+  border-radius: var(--radius-control);
+  background: var(--color-bg-card);
+  color: var(--color-text-tertiary);
+  min-width: 240px;
+}
+
+.app-search input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  outline: none;
+  background: transparent;
+  font-size: var(--text-body-sm);
+  color: var(--color-text-primary);
+}
+
+.app-search input::placeholder {
+  color: var(--color-text-tertiary);
+}
+
+.app-select {
+  height: var(--control-height);
+  padding: 0 8px;
+  border: 1px solid var(--color-border-control);
+  border-radius: var(--radius-control);
+  background: var(--color-bg-card);
+  color: var(--color-text-primary);
+  font-size: var(--text-body-sm);
+}
+
+.app-search:has(input:disabled),
+.app-select:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.app-filter-count {
+  margin-left: auto;
+  font-size: var(--text-caption);
+  color: var(--color-text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.app-table {
+  border: 1px solid var(--color-border-hairline);
+  border-radius: 10px;
+  overflow: hidden;
+  background: var(--color-bg-card);
+}
+
+.app-table__head,
+.app-table__row {
+  display: grid;
+  grid-template-columns: var(--app-table-cols, 1fr);
+  align-items: center;
+  gap: 10px;
+  padding: 0 12px;
+}
+
+.app-table__head {
+  height: var(--table-head-height);
+  background: var(--color-bg-inset);
+  border-bottom: 1px solid var(--color-border-hairline);
+  font-size: var(--text-micro);
+  font-weight: var(--weight-medium);
+  color: var(--color-text-secondary);
+}
+
+.app-table__row {
+  height: var(--row-height);
+  border-bottom: 1px solid var(--color-border-hairline);
+  font-size: var(--text-body-sm);
+}
+
+.app-table__row:last-child {
+  border-bottom: 0;
+}
+
+.app-table__row:hover {
+  background: var(--color-bg-hover);
+}
+
+.app-table__empty {
+  padding: 6px;
+}
+
+/* 检查结果表：节点/判定/出口 IP/纯度/AI/流媒体/耗时/证据（8 列） */
+.app-table--results {
+  --app-table-cols: 104px 60px 140px 52px 64px 72px 60px 56px;
+}
+
+/* 运行历史表：编号/状态/开始时间/触发方式/范围/检查项/完成/测速/耗时/操作（10 列）。
+   旧模板只有 6 列，10 个单元格会生成隐式行并把操作按钮挤到卡片外（无法点击）。 */
+.app-table--history {
+  --app-table-cols: 96px 56px 124px 72px minmax(90px, 1fr) 92px 52px 44px 56px 148px;
+  overflow-x: auto;
+}
+
+/* Qoder v4 第1项：操作列固定在右边缘。
+   10 列在 768px 宽下总宽超过容器，操作按钮原本落在横向滚动区之外——
+   用户（以及真实指针取证）点不到「查看报告」，这就是「滚动容器内按钮不可达」。
+   把最后一列粘住后横向滚动时操作始终可见；行高改成最小高度，
+   按钮也不会再被固定行高裁切。 */
+.app-table--history > .app-table__head,
+.app-table--history > .app-table__row {
+  min-width: 920px;
+}
+
+.app-table--history > .app-table__row {
+  height: auto;
+  min-height: var(--row-height);
+  padding-top: 4px;
+  padding-bottom: 4px;
+}
+
+.app-table--history .app-cell-actions,
+.app-table--history .app-table__cell--actions {
+  position: sticky;
+  right: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 2px;
+  align-self: stretch;
+  background: var(--color-bg-card);
+  box-shadow: -10px 0 12px -10px rgb(0 0 0 / 28%);
+}
+
+.app-table--history > .app-table__head .app-table__cell--actions {
+  background: var(--color-bg-inset);
+}
+
+.app-table--history > .app-table__row:hover .app-cell-actions {
+  background-color: var(--color-bg-card);
+  background-image: linear-gradient(var(--color-bg-hover), var(--color-bg-hover));
+}
+
+.app-table--history > .app-table__row.is-selected .app-cell-actions,
+.app-table--history > .app-table__row.is-selected:hover .app-cell-actions {
+  background: var(--color-bg-selected);
+}
+
+.app-table--recommend {
+  --app-table-cols: 56px minmax(0, 1.4fr) 56px 76px 72px 72px 72px 64px;
+}
+
+/* 导出历史 / 拉取记录的列定义见 M1 段（--exports / --pulls）。 */
+
+/* ---------- Settings / forms ---------- */
+.app-settings-tabs {
+  overflow-x: auto;
+  padding-bottom: 1px;
+}
+
+.app-form-grid {
+  display: grid;
+  grid-template-columns: 150px minmax(0, 1fr);
+  gap: 12px 16px;
+  align-items: center;
+}
+
+.app-form-label {
+  font-size: var(--text-body-sm);
+  color: var(--color-text-secondary);
+}
+
+.app-form-value {
+  font-size: var(--text-body-sm);
+  color: var(--color-text-primary);
+  min-width: 0;
+  word-break: break-word;
+}
+
+.app-endpoint-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 2px;
+  border-bottom: 1px solid var(--color-border-hairline);
+}
+
+.app-endpoint-row:last-child {
+  border-bottom: 0;
+}
+
+.app-endpoint-row__name {
+  flex: 1;
+  min-width: 0;
+  font-size: var(--text-body-sm);
+  font-weight: var(--weight-medium);
+}
+
+.app-endpoint-row__meta {
+  font-size: var(--text-caption);
+  color: var(--color-text-secondary);
+}
+
+.app-dev-note {
+  margin: 0;
+  font-size: var(--text-caption);
+  line-height: var(--leading-normal);
+  color: var(--color-text-secondary);
+}
+
+.app-tag {
+  display: inline-flex;
+  align-items: center;
+  height: 18px;
+  padding: 0 6px;
+  border-radius: 5px;
+  background: var(--color-bg-inset);
+  border: 1px solid var(--color-border-hairline);
+  font-size: var(--text-micro);
+  color: var(--color-text-secondary);
+}
+
+.app-threshold {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: var(--text-caption);
+}
+
+.app-chart-body {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 168px;
+}
+
+/* ---------- M1：订阅导入与节点总账 ---------- */
+/* 表7：勾选 / 节点 / 协议 / 出口 IP / Google / AI 可用 / 纯净分 / 速度 / 状态 / 操作 = 10 列。
+   旧值只有 6 轨，多出的 4 个单元格落进隐式行，把「纯净分/速度/状态/操作」表头和
+   「详情」按钮压进了上一行——这里按真实列数重写。 */
+.app-table--nodes {
+  --app-table-cols: 32px minmax(190px, 1.6fr) 76px minmax(104px, 1fr) 68px 128px 92px 76px 76px 104px;
+  /* 10 列：协议列从 56px 增加到 76px 以容纳 Hysteria2 等长协议名，避免与出口 IP 列重叠。
+   * 最后一列（操作）104px，避免「详情」按钮被截断。
+   * 合计（含 8px 列间距与 24px 内边距）= 1044px：1280 窗口放得下；更窄时表格在自身内部横向滚动，
+   * 列一个都不收起，操作列 sticky 在右缘始终可点（见下）。AI 列 128px 刚好放下三枚徽标。 */
+  --app-table-min: 1044px;
+  overflow-x: auto;
+}
+
+.app-table--nodes > .app-table__head,
+.app-table--nodes .app-table__group-block > .app-table__row {
+  min-width: var(--app-table-min);
+  gap: 8px;
+}
+
+/* 分组头占满可视宽度并固定在左侧：横向滚动时「拉取 / 检查本组」不会被推出视野。 */
+.app-table--nodes .app-table__group-head {
+  position: sticky;
+  left: 0;
+  box-sizing: border-box;
+}
+
+/* 操作列（表头与行单元格）固定在可视区右边缘：窄窗需要内部横向滚动时，
+   「重新体检 / 详情」仍然完整可见可点（同 `.app-table--history` 的既有做法）。 */
+.app-table--nodes .app-cell-actions {
+  position: sticky;
+  right: 0;
+  z-index: 1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 2px;
+  align-self: stretch;
+  padding: 0 8px;
+  background: var(--color-bg-card);
+  box-shadow: -10px 0 12px -10px rgb(0 0 0 / 28%);
+}
+
+.app-table--nodes > .app-table__head .app-cell-actions {
+  background: var(--color-bg-inset);
+  justify-content: flex-end;
+}
+
+.app-table--nodes > .app-table__group-block > .app-table__row:hover .app-cell-actions {
+  background-color: var(--color-bg-card);
+  background-image: linear-gradient(var(--color-bg-hover), var(--color-bg-hover));
+}
+
+.app-table--nodes > .app-table__group-block > .app-table__row.is-selected .app-cell-actions,
+.app-table--nodes > .app-table__group-block > .app-table__row.is-selected:hover .app-cell-actions {
+  background: var(--color-bg-selected);
+}
+
+/* AI 可用：三枚徽标固定同一行（列宽 100px 放得下），不换行、不压相邻列。 */
+.app-table--nodes .app-ai-badges {
+  flex-wrap: nowrap;
+}
+
+/* 状态列在 stale 行有两枚胶囊：允许换行，两枚都完整可见，不压到操作列。 */
+.app-table--nodes [role='row'] > [role='cell']:nth-child(9) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 4px;
+}
+
+/* 节点列：名称（主）与接入点（次）两级；名称单行截断，完整内容在 title 里。 */
+.app-table--nodes [role='row'] > [role='cell']:nth-child(2) {
+  min-width: 0;
+}
+
+/* 表30：订阅 / 来源 / 节点 / 更新频率 / 下次更新 / 状态 / 上次更新 / 操作 = 8 列。 */
+.app-table--subs {
+  --app-table-cols: minmax(160px, 1.4fr) 64px 44px 96px 132px 76px 118px 172px;
+}
+
+/* 导出历史 7 列（编号/时间/模板/节点数/凭据/校验/操作）与拉取记录 5 列是两张表，
+   原先共用一套 6 轨列定义，导致历史表徽标溢出、操作列丢失。
+ *
+ * P2 修复（2026-11-21）：15px 正文下按**实测内容宽度**重排，不是凭观感调。
+ *   - 校验列：`yyyy/mm/dd hh:mm:ss` 徽标实测占 176px（glyph 13.8 + gap 4 + 文本 146.2
+ *     + 内边距），原 120px 轨道让徽标右边缘越过单元格 56px，直接压在操作列的
+ *     「查看 / 重新生成」按钮上（实测 cell.right 936 > 校验列轨道右界 880）——这是
+ *     真实的重叠，不是截图观感。宽窗把该列补到 176px，徽标回到一行。
+ *   - 时间列：同一串时间实测 146.2px，132px 下会折成两行，故宽窗给 152px。
+ *   - ≤1120：可用轨道只有 716px（1024×680 实测），176px 放不进去，于是保留 120px
+ *     轨道并让徽标**两行显示**（行高随内容增长），而不是让徽标溢出压住按钮。
+ *     同时把模板/凭据各收 4/8px 换来 4px 余量，避免 8px 的隐性溢出。
+ * 列宽合计核算：宽窗 96+152+76+56+72+176+88 = 716 + 6×10 间隙 + 24 内边距 = 800
+ * （1121 窗口实测可用 813）；≤1120：96+132+72+56+64+120+88 = 628 + 84 = 712 ≤ 716。 */
+.app-table--exports {
+  --app-table-cols: 96px 152px 76px 56px 72px 176px 88px;
+}
+
+@media (max-width: 1120px) {
+  .app-table--exports {
+    --app-table-cols: 96px 132px 72px 56px 64px 120px 88px;
+  }
+
+  /* 窄窗：徽标允许折行，不再溢出到操作列；高度自适应，行高由内容撑开。 */
+  .app-table--exports .ui-status {
+    height: auto;
+    min-height: 20px;
+    padding-top: 3px;
+    padding-bottom: 3px;
+    white-space: normal;
+  }
+
+  .app-table--exports .ui-status__label {
+    white-space: normal;
+  }
+
+  .app-table--exports .ui-status__glyph {
+    margin-top: 4px;
+    align-self: flex-start;
+  }
+}
+
+.app-table--pulls {
+  --app-table-cols: 132px minmax(0, 1fr) 128px 88px minmax(120px, 1fr);
+}
+
+.app-table--subs .app-table__row {
+  height: auto;
+  min-height: var(--row-height);
+  padding: 6px 12px;
+}
+
+.app-table__row--clickable {
+  cursor: pointer;
+}
+
+.app-table__row--clickable:focus-visible {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: -2px;
+}
+
+.app-table__row.is-selected {
+  background: var(--color-bg-selected);
+}
+
+.app-table__loading {
+  padding: 4px 12px;
+  font-size: var(--text-micro);
+  color: var(--color-text-secondary);
+  background: var(--color-bg-inset);
+  border-bottom: 1px solid var(--color-border-hairline);
+}
+
+.app-cell-ellipsis {
+  display: block;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.app-cell-strong {
+  display: block;
+  font-weight: var(--weight-medium);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.app-cell-sub {
+  display: block;
+  font-size: var(--text-micro);
+  color: var(--color-text-tertiary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ---------- 对话框与表单控件 ---------- */
+.app-dialog {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-overlay);
+  display: grid;
+  place-items: center;
+  padding: var(--space-5);
+}
+
+.app-dialog__backdrop {
+  position: absolute;
+  inset: 0;
+  background: var(--color-bg-overlay);
+}
+
+.app-dialog__panel {
+  position: relative;
+  z-index: var(--z-sheet);
+  display: flex;
+  flex-direction: column;
+  width: min(580px, 100%);
+  max-height: min(80vh, 760px);
+  overflow: hidden;
+  background: var(--color-bg-card);
+  border: 1px solid var(--color-border-hairline);
+  border-radius: var(--radius-sheet);
+  box-shadow: var(--shadow-sheet);
+}
+
+.app-dialog__head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-4) var(--space-4) var(--space-3);
+  border-bottom: 1px solid var(--color-border-hairline);
+}
+
+.app-dialog__title {
+  margin: 0;
+  font-size: var(--text-section);
+  font-weight: var(--weight-semibold);
+  color: var(--color-text-primary);
+}
+
+.app-dialog__subtitle {
+  margin: var(--space-1) 0 0;
+  font-size: var(--text-caption);
+  line-height: var(--leading-relaxed);
+  color: var(--color-text-secondary);
+}
+
+.app-dialog__body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  overflow: auto;
+}
+
+.app-dialog__foot {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-4);
+  border-top: 1px solid var(--color-border-hairline);
+  background: var(--color-bg-inset);
+}
+
+.app-dialog__form {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+/* 编辑订阅：标签在控件上方，单列排布；勾选项并排，保存/取消固定在底栏。 */
+.app-edit-form {
+  gap: var(--space-3);
+}
+.app-dialog__panel--edit .app-dialog__title {
+  font-size: 18px;
+  font-weight: var(--weight-bold);
+  letter-spacing: 0.2px;
+}
+.app-dialog__panel--edit .app-dialog__head {
+  padding-bottom: var(--space-3);
+  border-bottom: none;
+}
+.app-edit-form .app-field__label {
+  font-size: var(--text-micro);
+  font-weight: var(--weight-medium);
+  color: var(--color-text-secondary);
+}
+.app-edit-form .app-input {
+  font-size: var(--text-body-sm);
+  color: var(--color-text-primary);
+}
+.app-edit-form__hint {
+  font-size: var(--text-micro);
+  color: var(--color-text-tertiary);
+}
+.app-edit-form__checks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-4);
+}
+
+.app-dialog__result-title {
+  margin: 0;
+  font-size: var(--text-body);
+  font-weight: var(--weight-medium);
+  color: var(--color-text-primary);
+}
+
+.app-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.app-field__label {
+  font-size: var(--text-caption);
+  color: var(--color-text-secondary);
+}
+
+.app-input,
+.app-textarea {
+  width: 100%;
+  height: var(--control-height-lg);
+  padding: 0 8px;
+  border: 1px solid var(--color-border-control);
+  border-radius: var(--radius-control);
+  background: var(--color-bg-card);
+  color: var(--color-text-primary);
+  font-family: inherit;
+  font-size: var(--text-body-sm);
+}
+
+.app-input--inline {
+  width: 168px;
+  height: var(--control-height);
+}
+
+.app-textarea {
+  height: auto;
+  padding: 8px;
+  resize: vertical;
+  font-family: var(--font-mono);
+  line-height: var(--leading-normal);
+}
+
+.app-input:focus,
+.app-textarea:focus {
+  outline: none;
+  border-color: var(--color-accent);
+  box-shadow: var(--shadow-focus);
+}
+
+.app-input:disabled,
+.app-textarea:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.app-inline-error {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 8px 10px;
+  border-radius: var(--radius-inset);
+  background: var(--status-error-soft);
+  color: var(--status-error-ink);
+  font-size: var(--text-caption);
+  line-height: var(--leading-relaxed);
+}
+
+.app-issue-list {
+  margin: 0;
+  padding-left: 18px;
+  font-size: var(--text-caption);
+  line-height: var(--leading-relaxed);
+  color: var(--color-text-secondary);
+}
+
+/* ---------- Responsive (768 起，不重排为移动端) ---------- */
+@media (max-width: 1120px) {
+  .app-kpi-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .app-two-col,
+  .app-two-col--even,
+  .app-chart-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 900px) {
+  .app-titlebar__subtitle {
+    display: none;
+  }
+
+  /* 6 项 KPI 在窄窗口继续两列，不要退化成一条竖龙（滚一屏才看完）。 */
+  .app-kpi-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+  }
+}
+
+/* ------------------------------------------------------------------ *
+ * M3：趋势图表 / 检查报告 / 首检引导
+ * ------------------------------------------------------------------ */
+
+.app-chart {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.app-chart__svg {
+  display: block;
+  border-radius: 8px;
+  background: var(--color-bg-inset);
+}
+
+.app-chart__summary {
+  font-size: var(--text-caption);
+  color: var(--color-text-caption);
+  line-height: 1.5;
+}
+
+.app-chart__end-label {
+  paint-order: stroke;
+  stroke: var(--color-bg-inset);
+  stroke-width: 3px;
+}
+
+.app-chart-empty {
+  padding: 24px 12px;
+  text-align: center;
+  font-size: var(--text-body-sm);
+  color: var(--color-text-tertiary);
+  background: var(--color-bg-inset);
+  border-radius: 8px;
+}
+
+.app-bar-chart {
+  list-style: none;
+  margin: 0;
+  padding: 8px 4px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.app-bar-chart__row {
+  display: grid;
+  grid-template-columns: 96px minmax(0, 1fr) 84px;
+  gap: 8px;
+  align-items: center;
+  font-size: var(--text-body-sm);
+}
+
+.app-bar-chart__label {
+  color: var(--color-text-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.app-bar-chart__track {
+  height: 12px;
+  border-radius: 999px;
+  background: var(--color-bg-inset-strong);
+  overflow: hidden;
+}
+
+.app-bar-chart__fill {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: var(--color-accent);
+}
+
+.app-bar-chart__value {
+  font-family: var(--font-mono);
+  font-size: var(--text-caption);
+  color: var(--color-text-primary);
+  text-align: right;
+}
+
+.app-bar-chart__unmeasured {
+  grid-column: 2 / 4;
+  color: var(--color-text-tertiary);
+  font-size: var(--text-caption);
+}
+
+.app-heatmap {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  overflow-x: auto;
+}
+
+.app-heatmap__head,
+.app-heatmap__row {
+  display: grid;
+  grid-template-columns: 96px repeat(auto-fit, 22px);
+  gap: 4px;
+  align-items: center;
+}
+
+.app-heatmap__date,
+.app-heatmap__label,
+.app-heatmap__corner {
+  font-size: var(--text-micro);
+  color: var(--color-text-caption);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.app-heatmap__cell {
+  width: 18px;
+  height: 18px;
+  border-radius: 4px;
+  background: var(--color-bg-inset-strong);
+  display: inline-block;
+}
+
+.app-heatmap__cell[data-level='blank'] {
+  background: transparent;
+  border: 1px dashed var(--color-border-hairline);
+}
+
+.app-heatmap__legend {
+  list-style: none;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin: 8px 0 0;
+  padding: 0;
+  font-size: var(--text-caption);
+  color: var(--color-text-caption);
+}
+
+.app-heatmap__legend li {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+/* 检查报告 */
+
+.app-report-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.app-report-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: var(--color-bg-inset);
+  font-size: var(--text-caption);
+  color: var(--color-text-secondary);
+}
+
+.app-report-chip__count {
+  font-family: var(--font-mono);
+  color: var(--color-text-primary);
+}
+
+.app-report-node-detail {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 10px;
+  padding: 10px 0 2px;
+}
+
+.app-report-section {
+  border-top: 1px solid var(--color-border-hairline);
+  padding-top: 8px;
+}
+
+/* 中断运行说明（Task 6）：报告顶部一条提示，和普通正文区分开，
+   但不借用错误红色——中断不是失败，是「跑了一半不能续」。 */
+.app-report-notice {
+  margin: 0 0 10px;
+  padding: 8px 10px;
+  border-left: 3px solid var(--color-warning);
+  background: var(--color-bg-inset);
+  color: var(--color-text-secondary);
+  font-size: var(--text-body-sm);
+  line-height: 1.6;
+}
+
+.app-report-section h4 {
+  margin: 0 0 6px;
+  font-size: var(--text-caption);
+  color: var(--color-text-caption);
+  font-weight: 600;
+}
+
+.app-report-service-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: var(--text-body-sm);
+}
+
+.app-report-service-list li {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.app-report-raw {
+  font-family: var(--font-mono);
+  font-size: var(--text-caption);
+  color: var(--color-text-secondary);
+  word-break: break-all;
+}
+
+/* ---------- 首检引导：全窗容器（导入 → 检查 → 系统） ----------
+ * 引导打开时它就是整个窗口：窗口底色（不透明）盖住标题区、侧栏、主面板与状态条，
+ * 背景四块同时被壳层设为 inert。z-index 高于 toast，背景里的任何浮层都透不上来。
+ * 顶部留一条与原标题栏等高的拖拽区，标题栏被盖住后窗口仍能拖动；容器其余部分
+ * no-drag，避免原标题栏的拖拽区穿透到引导上吞掉点击。
+ * 面板居中、最高到可用高度：标题与步骤条、底部按钮固定，中间内容区自己滚动，
+ * 1024×680 小窗或文件很多时只滚内容，按钮始终在可视区内。
+ * 字号沿用壳层 15px 基线（见「11pt 文本基线（壳层）」），辅助说明 13px。 */
+.app-guide-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-guide);
+  display: flex;
+  flex-direction: column;
+  background: var(--color-bg-window);
+  color: var(--color-text-primary);
+  -webkit-app-region: no-drag;
+}
+
+.app-guide-overlay__drag {
+  flex: 0 0 var(--layout-toolbar);
+  -webkit-app-region: drag;
+}
+
+.app-guide-overlay__center {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 var(--space-5) var(--space-5);
+  overflow: auto;
+}
+
+.app-guide {
+  display: flex;
+  flex-direction: column;
+  width: min(640px, 100%);
+  max-height: 100%;
+  background: var(--color-bg-card);
+  border: 1px solid var(--color-border-hairline);
+  border-radius: var(--radius-sheet);
+  box-shadow: var(--shadow-card);
+  overflow: hidden;
+}
+
+.app-guide__head {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+  padding: var(--space-6) var(--space-6) var(--space-4);
+}
+
+.app-guide__title {
+  margin: 0;
+  text-align: center;
+  font-size: 28px;
+  line-height: 1.25;
+  font-weight: var(--weight-semibold);
+  color: var(--color-text-primary);
+}
+
+/* 标题是切换步骤（以及切到范围确认屏）后的脚本聚焦落点（tabIndex=-1）：不画焦点环，读屏照常播报。 */
+.app-guide__title:focus,
+.app-guide-scope-info__title:focus {
+  outline: none;
+}
+
+.app-guide__body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding: var(--space-1) var(--space-6) var(--space-5);
+}
+
+.app-guide__footer {
+  flex: none;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-4) var(--space-6) var(--space-5);
+  border-top: 1px solid var(--color-border-hairline);
+}
+
+/* 导入方式：三枚平铺按钮等分整行，按钮与下方输入区同宽。 */
+.app-guide-tabs {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-2);
+  margin-bottom: var(--space-4);
+}
+
+.app-guide-tabs .ant-btn {
+  height: 40px;
+  font-size: var(--text-body-sm);
+  font-weight: var(--weight-medium);
+}
+
+.app-guide-tabs .ant-btn[aria-selected='true'] {
+  color: var(--color-link);
+  box-shadow: inset 0 -2px 0 var(--color-link);
+}
+
+.app-guide-tabs .ant-btn:focus-visible {
+  outline: 2px solid var(--focus-ink);
+  outline-offset: 1px;
+}
+
+.app-guide__steps .ant-steps-item-finish .ant-steps-item-icon,
+.app-guide__steps .ant-steps-item-finish .ant-steps-item-icon .anticon {
+  color: var(--color-link);
+}
+
+.app-guide .ant-spin .ant-spin-dot-item {
+  background-color: var(--color-link);
+}
+
+.app-guide-import,
+.app-guide-pane,
+.app-guide-check {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+/* 范围确认屏（UI-S02） */
+.app-guide-scope {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.app-guide-scope-info {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-4);
+  border-radius: 8px;
+  background: var(--color-bg-inset);
+}
+
+.app-guide-scope-info__title {
+  margin: 0;
+  font-size: var(--text-lead);
+  font-weight: 600;
+  color: var(--color-text-primary);
+}
+
+.app-guide-scope-details {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: var(--space-3) var(--space-4);
+  margin: 0;
+}
+
+.app-guide-scope-details > div {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.app-guide-scope-details dt {
+  font-size: var(--text-body-sm);
+  color: var(--color-text-tertiary);
+}
+
+.app-guide-scope-details dd {
+  margin: 0;
+  font-size: var(--text-body);
+  font-weight: 500;
+  color: var(--color-text-primary);
+}
+
+.app-guide-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.app-guide-row {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.app-guide-row__main {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.app-guide-row__input {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.app-guide-row__problem {
+  margin: 0;
+  font-size: var(--text-caption);
+  color: var(--status-error-ink);
+}
+
+.app-guide-file-pick {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.app-guide-file__name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: var(--weight-medium);
+}
+
+.app-guide-file__size {
+  flex: none;
+  font-size: var(--text-caption);
+  font-variant-numeric: tabular-nums;
+  color: var(--color-text-secondary);
+}
+
+.app-guide-hint {
+  margin: 0;
+  font-size: var(--text-caption);
+  line-height: 1.5;
+  color: var(--color-text-secondary);
+}
+
+.app-guide-empty {
+  margin: 0;
+  padding: var(--space-4);
+  text-align: center;
+  font-size: var(--text-caption);
+  color: var(--color-text-secondary);
+  border: 1px dashed var(--color-border-hairline);
+  border-radius: var(--radius-inset);
+}
+
+.app-guide-item-state {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  font-size: var(--text-caption);
+  color: var(--color-text-secondary);
+}
+
+.app-guide-item-state.is-success {
+  color: var(--status-ok-ink);
+}
+
+.app-guide-item-failure {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-inset);
+  background: var(--status-error-soft);
+}
+
+.app-guide-item-failure p {
+  margin: 0;
+  line-height: 1.5;
+}
+
+.app-guide-item-failure__title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: var(--weight-semibold);
+  color: var(--status-error-ink);
+}
+
+.app-guide-item-failure__reason,
+.app-guide-item-failure__detail {
+  font-size: var(--text-caption);
+  color: var(--color-text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.app-guide-notice {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-inset);
+  font-size: var(--text-body-sm);
+  line-height: 1.5;
+}
+
+.app-guide-notice.is-error {
+  background: var(--status-error-soft);
+  color: var(--status-error-ink);
+}
+
+.app-guide-notice > svg {
+  flex: none;
+  margin-top: 3px;
+}
+
+/* 检查进行中：居中加载动画 + 状态文案；事件流回报后才出现「已完成 / 总数」。 */
+.app-guide-progress,
+.app-guide-problem,
+.app-guide-system {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-3);
+  min-height: 200px;
+  padding: var(--space-5) 0;
+  text-align: center;
+}
+
+.app-guide-progress__status,
+.app-guide-problem__reason,
+.app-guide-system__lead {
+  margin: 0;
+  max-width: 46ch;
+  line-height: 1.5;
+  color: var(--color-text-primary);
+}
+
+.app-guide-progress__count {
+  display: block;
+  margin-top: var(--space-1);
+  font-size: var(--text-section);
+  font-weight: var(--weight-semibold);
+  font-variant-numeric: tabular-nums;
+}
+
+.app-guide-problem__icon {
+  color: var(--status-warn-ink);
+}
+
+.app-guide-problem__detail {
+  margin: 0;
+  max-width: 52ch;
+  font-size: var(--text-caption);
+  color: var(--color-text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.app-guide-system__icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 48px;
+  height: 48px;
+  border-radius: 999px;
+  background: var(--status-ok-soft);
+  color: var(--status-ok-ink);
+}
+
+.app-guide-summary {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--space-2);
+  width: 100%;
+  margin: 0;
+}
+
+.app-guide-summary > div {
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-inset);
+  background: var(--color-bg-inset);
+}
+
+.app-guide-summary dt {
+  font-size: var(--text-caption);
+  color: var(--color-text-secondary);
+}
+
+.app-guide-summary dd {
+  margin: 0;
+  font-size: 22px;
+  font-weight: var(--weight-semibold);
+  font-variant-numeric: tabular-nums;
+}
+
+/* 中止确认：卡内第二层对话框（引导自身的层叠上下文之内）。 */
+.app-guide-confirm {
+  position: fixed;
+  inset: 0;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  padding: var(--space-5);
+}
+
+.app-guide-confirm__backdrop {
+  position: absolute;
+  inset: 0;
+  background: var(--color-bg-overlay);
+}
+
+.app-guide-confirm__panel {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  width: min(440px, 100%);
+  padding: var(--space-5);
+  background: var(--color-bg-card);
+  border: 1px solid var(--color-border-hairline);
+  border-radius: var(--radius-sheet);
+  box-shadow: var(--shadow-sheet);
+}
+
+.app-guide-confirm__title {
+  margin: 0;
+  font-size: var(--text-section);
+  font-weight: var(--weight-semibold);
+}
+
+.app-guide-confirm__desc {
+  margin: 0;
+  line-height: 1.6;
+  color: var(--color-text-secondary);
+}
+
+.app-guide-confirm__actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-2);
+}
+
+.app-entry-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 16px;
+  border-radius: 12px;
+  background: var(--color-accent-soft);
+  border: 1px solid var(--color-focus-ring);
+}
+
+.app-entry-bar__text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.app-entry-bar__title {
+  font-size: var(--text-card-title);
+  font-weight: 600;
+  color: var(--color-text-primary);
+}
+
+.app-entry-bar__hint {
+  font-size: var(--text-caption);
+  color: var(--color-text-secondary);
+}
+
+/* ------------------------------------------------------------------ *
+ * M4：推荐拆解、导出台与分发表
+ * 全部用主题变量，明暗主题下都保持可读（与 M3 图表同一套 token）。
+ * ------------------------------------------------------------------ */
+
+.app-recommend-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
+  gap: 12px;
+}
+
+.app-recommend-grid .ui-card.is-highlighted {
+  border-color: var(--color-accent);
+  box-shadow: 0 0 0 1px var(--color-accent-soft);
+}
+
+.app-recommend-actions {
+  margin-top: auto;
+  padding-top: var(--space-3);
+}
+
+/* 综合分：卡片里的核心指标，用 metric 档，不再与卡片标题同一字号。 */
+.app-score {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: var(--text-metric);
+  font-weight: var(--weight-semibold);
+  line-height: var(--leading-metric);
+  color: var(--color-text-primary);
+}
+
+.app-score small {
+  margin-left: 2px;
+  font-family: var(--font-ui);
+  font-size: var(--text-body-sm);
+  font-weight: var(--weight-regular);
+  color: var(--color-text-secondary);
+}
+
+/* 四维评分：2×2 网格，每格 = 名称 + 分值 / 进度条 / 判定摘要。 */
+.app-dimension-list {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px 20px;
+  margin: 4px 0 12px;
+}
+
+.app-dimension {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 4px 8px;
+  align-items: baseline;
+  font-size: var(--text-body-sm);
+}
+
+.app-dimension__track {
+  grid-column: 1 / -1;
+  grid-row: 2;
+}
+
+.app-dimension__fill[data-health='good'] {
+  background: var(--data-good);
+}
+.app-dimension__fill[data-health='fair'] {
+  background: var(--data-fair);
+}
+.app-dimension__fill[data-health='poor'] {
+  background: var(--data-poor);
+}
+
+/* 当前门槛：单行信息条，窄窗口自然换行；解释文案放在 title 里按需查看。 */
+.app-threshold-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 16px;
+  margin: 0;
+  padding: 8px 14px;
+  border: 0.5px solid var(--color-border-hairline);
+  border-radius: var(--radius-card);
+  background: var(--color-bg-inset);
+  font-size: var(--text-body-sm);
+  color: var(--color-text-secondary);
+}
+
+.app-threshold-bar__label {
+  font-weight: var(--weight-semibold);
+  color: var(--color-text-primary);
+}
+
+/* 按需展开的明细（推荐卡的纯净度拆解）。 */
+.app-fold {
+  margin-top: 4px;
+}
+
+.app-fold > summary {
+  cursor: pointer;
+  font-size: var(--text-body-sm);
+  color: var(--color-link);
+  list-style: none;
+  padding: 4px 0;
+}
+
+.app-fold > summary::-webkit-details-marker {
+  display: none;
+}
+
+.app-fold > summary::before {
+  content: '▸ ';
+}
+
+.app-fold[open] > summary::before {
+  content: '▾ ';
+}
+
+.app-fold[open] > summary {
+  margin-bottom: 8px;
+}
+
+.app-dimension__label {
+  color: var(--color-text-secondary);
+}
+
+.app-dimension__track {
+  position: relative;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--color-bg-inset-strong);
+  overflow: hidden;
+}
+
+.app-dimension__fill {
+  position: absolute;
+  inset: 0 auto 0 0;
+  background: var(--color-accent);
+  border-radius: inherit;
+}
+
+.app-dimension__score {
+  font-variant-numeric: tabular-nums;
+  color: var(--color-text-primary);
+}
+
+.app-dimension__detail {
+  grid-column: 1 / -1;
+  color: var(--color-text-secondary);
+  line-height: 1.5;
+}
+
+/* 纯净度拆解（Word 表9）：顶部纯净分/评级/IP 类型，中部六维，底部最终得分。 */
+.app-purity {
+  display: grid;
+  gap: 8px;
+  margin: 6px 0 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--color-border-hairline);
+  border-radius: 8px;
+  background: var(--color-bg-inset);
+}
+
+.app-purity__head {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.app-purity__score {
+  font-size: 22px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--color-text-primary);
+}
+
+.app-purity__unit {
+  font-size: var(--text-micro);
+}
+
+.app-purity__list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 4px;
+}
+
+.app-purity__row {
+  display: grid;
+  grid-template-columns: 1fr auto 44px;
+  gap: 8px;
+  align-items: center;
+  font-size: 12px;
+}
+
+.app-purity__label {
+  color: var(--color-text-secondary);
+}
+
+.app-purity__state {
+  color: var(--color-text-secondary);
+}
+
+.app-purity__state.is-unmeasured {
+  font-style: italic;
+}
+
+.app-purity__deduct {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  color: var(--color-text-primary);
+}
+
+.app-purity__reasons {
+  margin: 0;
+  padding-left: 18px;
+  display: grid;
+  gap: 2px;
+  font-size: 12px;
+  color: var(--color-text-secondary);
+}
+
+.app-purity__total {
+  display: flex;
+  justify-content: space-between;
+  padding-top: 6px;
+  border-top: 1px solid var(--color-border-hairline);
+  font-size: 12px;
+  color: var(--color-text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.app-reason-list {
+  margin: 0;
+  padding-left: 18px;
+  display: grid;
+  gap: 10px;
+}
+
+.app-reason-list ul {
+  margin: 4px 0 0;
+  padding-left: 18px;
+  color: var(--color-text-secondary);
+  font-size: 12px;
+}
+
+.app-pick-list {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+  max-height: 320px;
+  overflow: auto;
+}
+
+.app-pick-list li {
+  padding: 6px 8px;
+  border: 1px solid var(--color-border-hairline);
+  border-radius: 8px;
+  background: var(--color-bg-card);
+}
+
+.app-code-block {
+  margin: 10px 0;
+  padding: 12px 14px;
+  max-height: 420px;
+  overflow: auto;
+  border: 1px solid var(--color-border-hairline);
+  border-radius: 10px;
+  background: var(--color-bg-inset);
+  color: var(--color-text-primary);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 1.55;
+  white-space: pre;
+  tab-size: 2;
+}
+
+.app-note-inline {
+  margin: 6px 0 0;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+/* ---------- M5：设置五 Tab、定时任务、备份 ---------- */
+.app-subhead {
+  margin: 0 0 8px;
+  font-size: var(--text-body-sm);
+  font-weight: var(--weight-medium);
+  color: var(--color-text-secondary);
+}
+
+.app-inline-field {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.app-inline-field__suffix {
+  font-size: var(--text-caption);
+  color: var(--color-text-secondary);
+  white-space: nowrap;
+}
+
+.app-danger-text {
+  color: var(--status-error-ink);
+}
+
+.app-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: var(--color-accent-strong);
+  cursor: pointer;
+}
+
+.app-link:hover {
+  text-decoration: underline;
+}
+
+.app-note-inline--warn {
+  color: var(--status-warn-ink);
+}
+
+.app-note-inline--danger {
+  color: var(--status-error-ink);
+}
+
+/* 统计卡（缓存与数据 Tab） */
+.app-stat-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.app-stat-card {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 12px;
+  border: 1px solid var(--color-border-hairline);
+  border-radius: 10px;
+  background: var(--color-bg-inset);
+  min-width: 0;
+}
+
+.app-stat-card__label {
+  font-size: var(--text-micro);
+  color: var(--color-text-secondary);
+}
+
+.app-stat-card__value {
+  font-size: var(--text-card-title);
+  color: var(--color-text-primary);
+  font-variant-numeric: tabular-nums;
+  word-break: break-all;
+}
+
+/* 端点表的表头与输入列 */
+.app-endpoint-row--head {
+  font-size: var(--text-micro);
+  color: var(--color-text-secondary);
+}
+
+.app-endpoint-row__input {
+  flex: 1.4;
+  min-width: 0;
+}
+
+/* 开关（局域网访问） */
+.app-switch {
+  position: relative;
+  width: 34px;
+  height: 20px;
+  padding: 0;
+  border: 1px solid var(--color-border-control);
+  border-radius: var(--radius-pill);
+  background: var(--color-bg-inset-strong);
+  cursor: pointer;
+  transition: background var(--motion-fast) var(--ease-standard);
+}
+
+.app-switch__knob {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--color-bg-card);
+  box-shadow: var(--shadow-card);
+  transition: transform var(--motion-fast) var(--ease-standard);
+}
+
+.app-switch.is-on {
+  background: var(--color-accent);
+  border-color: var(--color-accent);
+}
+
+.app-switch.is-on .app-switch__knob {
+  transform: translateX(14px);
+}
+
+.app-switch:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+/* 二次确认块：不用系统 confirm，焦点与文案都可测 */
+.app-confirm {
+  margin-top: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--status-warn-ink);
+  border-radius: 10px;
+  background: var(--status-warn-soft);
+}
+
+.app-confirm__title {
+  margin: 0 0 6px;
+  font-size: var(--text-body-sm);
+  font-weight: var(--weight-medium);
+  color: var(--color-text-primary);
+}
+
+/* 定时任务列表 */
+.app-schedule-list {
+  list-style: none;
+  margin: 10px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+
+.app-schedule-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--color-border-hairline);
+  border-radius: 10px;
+  background: var(--color-bg-card);
+}
+
+.app-schedule-row__main {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  flex: 1;
+  min-width: 0;
+}
+
+.app-schedule-row__name {
+  font-size: var(--text-body-sm);
+  font-weight: var(--weight-medium);
+  color: var(--color-text-primary);
+}
+
+.app-schedule-row__meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: var(--text-caption);
+  color: var(--color-text-secondary);
+}
+
+.app-schedule-row__actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.app-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: var(--text-caption);
+  color: var(--color-text-secondary);
+  cursor: pointer;
+}
+
+.app-check input {
+  width: 14px;
+  height: 14px;
+  accent-color: var(--color-accent);
+}
+
+@media (max-width: 1120px) {
+  .app-stat-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* 检查任务：运行语义（Word 表14 的检查项 / 运行模式 / 测速体积） */
+.app-run-semantics {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 20px;
+  align-items: flex-end;
+  margin-bottom: 12px;
+  padding-bottom: 12px;
+  border-bottom: 0.5px solid var(--color-border-hairline);
+}
+
+.app-run-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 132px;
+  font-size: var(--text-caption);
+  color: var(--color-text-secondary);
+}
+
+.app-run-field legend {
+  padding: 0;
+  margin-bottom: 6px;
+  font-size: var(--text-caption);
+  color: var(--color-text-secondary);
+}
+
+.app-run-field select {
+  height: 28px;
+  padding: 0 8px;
+  border-radius: 6px;
+  border: 1px solid var(--color-border-hairline);
+  background: var(--color-bg-window);
+  color: var(--color-text-primary);
+  font-size: var(--text-caption);
+}
+
+.app-run-field .app-check-option {
+  min-height: 22px;
+}
+
+.app-run-hint {
+  margin: 8px 0 0;
+  font-size: var(--text-caption);
+  color: var(--color-text-secondary);
+}
+
+/* 出口漂移标签（Word 表7）：橙色，与普通灰标签区分。
+ * 【Task D / 独立 UI-UX 复审同一判据补修】`--color-warning`(#ff9500) 当文字色在
+ * 浅色卡/inset 上只有 2.20:1 / 1.93:1，改用按主题提供的 `--status-warn-ink`
+ * （浅 #944f00 → 白卡 6.22:1、inset 5.47:1；深 #fbbf24 → 8.33:1），
+ * 橙色语义由色相本身保持，不新增/不改任何 token。 */
+.app-tag--drift {
+  margin-left: 6px;
+  color: var(--status-warn-ink, #944f00);
+  border-color: currentColor;
+}
+
+/* 表30：任务行「⋯」菜单与互斥说明状态行 */
+.app-schedule-menu {
+  position: relative;
+  display: inline-flex;
+}
+
+.app-schedule-menu__list {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 4px);
+  z-index: 20;
+  min-width: 132px;
+  padding: 4px;
+  border-radius: 8px;
+  border: 1px solid var(--color-border-hairline);
+  background: var(--color-bg-window);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 12%);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.app-schedule-menu__list button {
+  text-align: left;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--color-text-primary);
+  font-size: var(--text-caption);
+  cursor: pointer;
+}
+
+.app-schedule-menu__list button:hover {
+  background: var(--color-bg-inset);
+}
+
+.app-schedule-menu__list hr {
+  width: 100%;
+  margin: 2px 0;
+  border: 0;
+  border-top: 1px solid var(--color-border-hairline);
+}
+
+/* 【Task D / Qoder B1】危险色当**文字色**：`--color-danger` 的生效值是浅 #ff3b30 /
+ * 深 #ff453a（tokens.css），当文字用实测浅色白卡 3.55:1、inset(#f0f0f4) 3.12:1，
+ * 深色卡 4.42:1、inset(#2c2c30) 4.08:1，**全部低于 AA 4.5:1**。改用按主题提供的
+ * `--status-error-ink`（浅 #c91b1b / 深 #ff7875）：浅色白卡 5.74:1、inset 5.05:1，
+ * 深色卡 5.88:1、inset 5.43:1。
+ * 注意：行内 fallback 只是 CSS 兜底，**不是生效值**——不能拿 #b42318 / #b91c1c 之类
+ * 去算对比度（那正是上一轮误判 is-bad「无需改动」的原因）。本次只改文字色，
+ * 危险填充、状态点、图表系列仍用 `--color-danger`，语义不变。 */
+.app-schedule-menu__danger {
+  color: var(--status-error-ink, #c91b1b);
+}
+
+.app-schedule-status-lines {
+  margin: 6px 0 0;
+  padding-left: 18px;
+  font-size: var(--text-caption);
+  color: var(--color-text-secondary);
+}
+
+/* ============ f623 ③：节点管理表6-11 新增组件 ============ */
+
+/* 表6 批量操作条：勾选后出现的「已选择 N 个节点」信息条 */
+.app-batchbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 14px;
+  border: 1px solid var(--color-border-hairline);
+  border-radius: 10px;
+  background: var(--color-bg-inset);
+}
+
+/* 表7 列头排序按钮 */
+.app-table__sort {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border: none;
+  background: none;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+  padding: 0;
+}
+.app-table__sort-arrow {
+  font-size: 10px;
+  opacity: 0.7;
+}
+
+/* 概览「最近检查运行记录」：编号 / 触发方式 / 通过率 / 耗时 / 详情。 */
+.app-table--recent {
+  --app-table-cols: minmax(0, 1.6fr) 110px 120px 90px 48px;
+}
+
+/* 卡片底部的口径脚注：只放必须披露的计算口径，一行，次要色。 */
+.app-card-foot {
+  margin: 12px 0 0;
+  font-size: var(--text-caption);
+  line-height: var(--leading-normal);
+  color: var(--color-text-secondary);
+}
+
+/* 节点页：筛选条 / 批量条 / 表格同属一个区块，区块内部统一 12px 节奏。 */
+.app-nodes-section {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+/* 表7 订阅分组头 */
+.app-table__group-block {
+  display: contents;
+}
+.app-table__group-head {
+  /* 分组块是 display:contents，分组头直接落在表格网格里，必须横跨全部列。 */
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 12px;
+  background: var(--color-bg-inset);
+  border-top: 1px solid var(--color-border-hairline);
+  border-bottom: 1px solid var(--color-border-hairline);
+}
+.app-table__group-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  border: none;
+  background: none;
+  font: inherit;
+  font-weight: 600;
+  color: inherit;
+  cursor: pointer;
+  padding: 0;
+  text-align: left;
+}
+.app-table__group-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: var(--color-accent);
+  flex: none;
+}
+.app-table__group-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.app-table__group-count,
+.app-table__group-time {
+  flex: none;
+  white-space: nowrap;
+  font-weight: 400;
+}
+
+/* 表7 节点单元格：旗帜 + 名称 + 接入点两行式 */
+.app-node-name {
+  font-size: var(--text-body);
+  font-weight: var(--weight-semibold);
+  color: var(--color-text-primary);
+}
+.app-node-endpoint {
+  display: block;
+  margin-top: 2px;
+  font-size: var(--text-caption);
+  font-weight: var(--weight-regular);
+  color: var(--color-text-tertiary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* 表7 AI 三徽标：可用点亮、受限警示、其余灰显 */
+.app-ai-badges {
+  display: inline-flex;
+  gap: 4px;
+  white-space: nowrap;
+}
+.app-ai-badge {
+  font-size: var(--text-caption);
+  line-height: 1;
+  padding: 3px 5px;
+  border-radius: 4px;
+  border: 1px solid currentColor;
+}
+/* 【Task D / 独立 UI-UX 复审阻断项】文字色改用按主题提供的 `-ink` 语义色。
+ * 这两个徽标是「无底色 + currentColor 边框」的纯文字徽标，`.app-ai-badge` 自身没有
+ * 背景，实际落到 `.app-table` 行的 `--color-bg-inset`（浅 #f0f0f4 / 深 #2c2c30）或
+ * 白卡上。原先直接拿 `--color-success` / `--color-warning`（浅色 #28cd41 / #ff9500）
+ * 当文字色，这两支是给填充块与状态点用的高亮色，当文字放在浅色 inset 上实测只有
+ * **1.87:1 / 1.93:1**，远低于 4.5:1。改为 tokens 里已按浅/深主题生成的
+ * `--status-ok-ink` / `--status-warn-ink`（浅 #1a7431 / #944f00，深 #4ade80 /
+ * #fbbf24）：浅色 inset 5.15:1 / 5.47:1（白卡 5.86 / 6.22），深色 inset 7.98:1 /
+ * 8.33:1（卡 8.65 / 9.03）。**只换文字色**——`--color-success` / `--color-warning`
+ * 在填充块、状态点、图表系列上的原语义保持不变。 */
+.app-ai-badge.is-ok {
+  color: var(--status-ok-ink, #1a7431);
+}
+.app-ai-badge.is-warn {
+  color: var(--status-warn-ink, #944f00);
+}
+.app-ai-badge.is-muted {
+  color: var(--color-text-tertiary);
+}
+
+/* 表7 纯净分小型进度条 */
+.app-purity-bar {
+  display: inline-block;
+  vertical-align: middle;
+  width: 56px;
+  height: 4px;
+  border-radius: 999px;
+  background: var(--color-bg-inset-strong);
+  margin-right: 8px;
+  overflow: hidden;
+}
+.app-purity-bar > span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--data-neutral);
+}
+
+/* 表7 状态三态标签（同上阻断项：文字色改 `-ink`，对比度见上方徽标注释） */
+.app-tag.is-ok {
+  color: var(--status-ok-ink, #1a7431);
+  border-color: currentColor;
+}
+.app-tag.is-warn {
+  color: var(--status-warn-ink, #944f00);
+  border-color: currentColor;
+}
+.app-tag.is-muted {
+  color: var(--color-text-tertiary);
+  border-color: currentColor;
+}
+
+/* 表10 右键菜单 */
+.app-context-menu {
+  position: fixed;
+  z-index: 90;
+  min-width: 168px;
+  padding: 4px;
+  border: 1px solid var(--color-border-strong);
+  border-radius: 10px;
+  background: var(--color-bg-card);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.18);
+  outline: none;
+}
+.app-context-menu__item {
+  display: block;
+  width: 100%;
+  border: none;
+  background: none;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  padding: 8px 10px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+.app-context-menu__item:hover:not(:disabled),
+.app-context-menu__item:focus-visible {
+  background: var(--color-bg-hover);
+  outline: none;
+}
+.app-context-menu__item:disabled {
+  color: var(--color-text-tertiary);
+  cursor: not-allowed;
+}
+.app-context-menu__divider {
+  border: none;
+  border-top: 1px solid var(--color-border-hairline);
+  margin: 4px 6px;
+}
+
+/* 复制成功等轻提示 */
+.app-toast {
+  position: fixed;
+  left: 50%;
+  bottom: 28px;
+  transform: translateX(-50%);
+  z-index: 120;
+  padding: 8px 14px;
+  border-radius: 999px;
+  background: var(--color-text-primary);
+  color: var(--color-text-inverse);
+  font-size: var(--text-caption);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.24);
+}
+
+/* 详情抽屉（表8/表9 四 Tab） */
+.app-drawer {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  display: flex;
+  justify-content: flex-end;
+  pointer-events: none;
+}
+.app-drawer__backdrop {
+  position: absolute;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.32);
+  pointer-events: auto;
+}
+.app-drawer__panel {
+  position: relative;
+  width: min(520px, 92vw);
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  background: var(--color-bg-card);
+  border-left: 1px solid var(--color-border-strong);
+  box-shadow: -12px 0 32px rgba(0, 0, 0, 0.14);
+  pointer-events: auto;
+  overflow: hidden;
+}
+.app-drawer__head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 16px 18px 8px;
+}
+.app-drawer__title {
+  margin: 0;
+  font-size: 16px;
+}
+.app-drawer__subtitle {
+  margin: 4px 0 0;
+  font-size: var(--text-caption);
+  color: var(--color-text-secondary);
+}
+.app-drawer__tabs {
+  display: flex;
+  gap: 4px;
+  padding: 0 18px;
+  border-bottom: 1px solid var(--color-border-hairline);
+}
+.app-drawer__tab {
+  border: none;
+  background: none;
+  font: inherit;
+  color: var(--color-text-secondary);
+  padding: 8px 10px;
+  cursor: pointer;
+  border-bottom: 2px solid transparent;
+}
+.app-drawer__tab.is-active {
+  color: var(--color-text-primary);
+  font-weight: 600;
+  border-bottom-color: var(--color-accent);
+}
+.app-drawer__tab:focus-visible {
+  outline: 2px solid var(--focus-ink);
+  outline-offset: -2px;
+  border-radius: 6px;
+}
+.app-drawer__body {
+  flex: 1;
+  overflow-y: auto;
+  padding: 14px 18px 24px;
+}
+.app-drawer__group {
+  margin: 14px 0 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--color-text-secondary);
+}
+.app-drawer__group:first-child {
+  margin-top: 0;
+}
+
+.node-detail-recheck-status,
+.node-detail-recheck-unknown,
+.node-detail-recheck-error {
+  margin-bottom: 8px;
+  padding: 8px 16px;
+  border: 1px solid var(--color-border-strong);
+  border-radius: 4px;
+  background: var(--color-bg-inset);
+  color: var(--color-text-primary);
+}
+
+.node-detail-recheck-unknown {
+  background: var(--status-warn-soft);
+  color: var(--status-warn-ink);
+}
+
+.node-detail-recheck-error {
+  color: var(--status-error-ink);
+}
+
+.node-detail-recheck-action {
+  margin: 0 16px 8px;
+  color: var(--status-warn-ink);
+  text-decoration: underline;
+}
+
+/* 表8/表9 键值行 */
+.app-fact-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 6px 0;
+  border-bottom: 1px dashed var(--color-border-hairline);
+}
+.app-fact-row__label {
+  color: var(--color-text-secondary);
+  flex: none;
+}
+/* 【Task D / 独立 UI-UX 复审同一判据补修】事实行的 ok/warn 值也是纯文字（节点详情
+ * 抽屉），`--color-success` / `--color-warning` 当文字色在浅色卡上是 2.12:1 / 2.20:1、
+ * 在 inset 上 1.87:1 / 1.93:1，同属低于 4.5:1 的文字用途；改用 `-ink` 后浅色
+ * 5.86/6.22（白卡）、5.15/5.47（inset），深色 7.98/8.33（inset）。
+ * is-bad 见下方独立规则：它原先用 `--color-danger` 作文字色，生效值是浅 #ff3b30 /
+ * 深 #ff453a（**不是** CSS fallback #b91c1c），实测 3.55/3.12 与 4.42/4.08，同样不达标，
+ * 已一并改为 `--status-error-ink`。 */
+.app-fact-row__value.is-ok {
+  color: var(--status-ok-ink, #1a7431);
+}
+.app-fact-row__value.is-warn {
+  color: var(--status-warn-ink, #944f00);
+}
+.app-fact-row__value.is-bad {
+  /* 【Qoder B1 更正】上一轮 5.58 曾写「--color-danger(#b91c1c) 在白卡上约 5.9:1，
+   * 无需改动」——两处都错：① #b91c1c 只是 CSS fallback，生效值是 tokens.css 的
+   * 浅 #ff3b30（白卡 3.55 / inset 3.12）与深 #ff453a（卡 4.42 / inset 4.08）；
+   * ② 即便按 fallback 算也是 6.47，不是 5.9。现统一改 `--status-error-ink`
+   * （浅 #c91b1b 白卡 5.74 / inset 5.05；深 #ff7875 卡 5.88 / inset 5.43）。 */
+  color: var(--status-error-ink, #c91b1b);
+}
+.app-fact-row__value.is-muted {
+  color: var(--color-text-primary);
+}
+
+/* 图17 延迟趋势 */
+.app-latency-trend svg {
+  width: 100%;
+  height: 96px;
+  color: var(--data-neutral);
+  border: 1px solid var(--color-border-hairline);
+  border-radius: 8px;
+}
+.app-latency-trend__list {
+  margin: 8px 0 0;
+  padding-left: 18px;
+  font-size: var(--text-caption);
+  color: var(--color-text-secondary);
+  max-height: 180px;
+  overflow-y: auto;
+}
+
+/* 表11 三类导入失败提示 */
+.app-import-failure {
+  border: 1px solid var(--color-danger);
+  border-radius: 10px;
+  padding: 10px 12px;
+  display: grid;
+  gap: 6px;
+}
+.app-import-failure__title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  font-weight: 600;
+  /* 【Qoder B1】同 `.app-fact-row__value.is-bad`：生效值 #ff3b30 / #ff453a 当文字色
+   * 低于 4.5:1，改 `--status-error-ink`（浅 5.74/inset 5.05，深 5.88/inset 5.43）。
+   * 该卡片自身的 1px 边框仍是 `--color-danger`，危险语义与视觉强度不变。 */
+  color: var(--status-error-ink, #c91b1b);
+}
+.app-import-failure__reason {
+  margin: 0;
+}
+.app-inline-note {
+  margin: 8px 0 0;
+  font-size: var(--text-caption);
+  color: var(--color-text-tertiary);
+}
+.app-field--span {
+  grid-column: 1 / -1;
+}
+.app-switch-field {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+/* 节点表：两行式节点名需要更高行，固定 34px 会把第二行压出格 */
+.app-table--nodes > .app-table__row,
+.app-table--nodes .app-table__group-block > .app-table__row {
+  height: auto;
+  min-height: 40px;
+  padding-top: 4px;
+  padding-bottom: 4px;
+}
+
+/* 订阅管理表仍按列优先级在窄屏收起次要列（节点表不收列，见上文）。 */
+@media (max-width: 1279px) {
+  .app-table--subs [role='columnheader']:nth-child(5),
+  .app-table--subs [role='row'] [role='cell']:nth-child(5),
+  .app-table--subs [role='columnheader']:nth-child(7),
+  .app-table--subs [role='row'] [role='cell']:nth-child(7) {
+    display: none;
+  }
+}
+
+@media (max-width: 900px) {
+  .app-table--subs [role='columnheader']:nth-child(2),
+  .app-table--subs [role='row'] [role='cell']:nth-child(2),
+  .app-table--subs [role='columnheader']:nth-child(3),
+  .app-table--subs [role='row'] [role='cell']:nth-child(3) {
+    display: none;
+  }
+
+  .app-table--subs {
+    --app-table-cols: minmax(150px, 1.4fr) 88px 72px 160px;
+    gap: 8px;
+  }
+}
+
+@media (max-width: 820px) {
+  .app-table--subs {
+    --app-table-cols: minmax(130px, 1fr) 84px 68px 150px;
+  }
+}
+@media (max-width: 860px) {
+  .app-batchbar {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+  .app-drawer__panel {
+    width: 100vw;
+  }
+}
+
+/* 表2 概览：AI 与流媒体可用矩阵 / 推荐 Top3 */
+.app-matrix,
+.app-top3 {
+  display: grid;
+  gap: 8px;
+}
+.app-top3 {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.app-top3 li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 0;
+  border-bottom: 1px dashed var(--color-border-hairline);
+}
+
+
+/* 详情抽屉：最新结论摘要行（Qoder revise） */
+.app-drawer__summary {
+  margin: 6px 0 0;
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: var(--color-bg-inset);
+  font-size: var(--text-caption);
+  color: var(--color-text-secondary);
+}
+
+
+/* 节点详情抽屉：五行身份摘要（Qoder v2） */
+.app-drawer__identity {
+  margin: 8px 0 0;
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 4px 14px;
+  font-size: var(--text-caption);
+}
+.app-drawer__identity dt {
+  color: var(--color-text-secondary);
+}
+
+/* ------------------------------------------------------------------ *
+ * Stitch 对照审查（2026-11-08）：补齐此前没有样式的块
+ * 依据：docs/evidence/ui-review/20261108-*-before 截图 + DESIGN.md 组件规格。
+ * 只写呈现，不改任何数据口径或业务行为。
+ * ------------------------------------------------------------------ */
+
+/* 待检查节点 / 对比节点：原来直接用浏览器默认 <ul> 项目符号 */
+.app-check-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: 232px;
+  overflow-y: auto;
+}
+
+.app-check-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 8px;
+  border-radius: 7px;
+  font-size: var(--text-body-sm);
+  cursor: pointer;
+}
+
+.app-check-item:hover {
+  background: var(--color-bg-hover);
+}
+
+.app-check-item.is-selected {
+  background: var(--color-accent-soft);
+}
+
+.app-check-item input[type='checkbox'] {
+  width: 14px;
+  height: 14px;
+  accent-color: var(--color-accent);
+  flex: none;
+}
+
+.app-check-item__name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: var(--weight-medium);
+}
+
+/* 首检入口条：描述与按钮组 */
+.app-entry-bar__desc {
+  margin: 0;
+  font-size: var(--text-caption);
+  line-height: var(--leading-normal);
+  color: var(--color-text-secondary);
+}
+
+.app-entry-bar__actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+}
+
+/* 首检步骤序号、运行区、错误条与 Top 3 的旧样式已随全窗引导改版移除：
+ * 步骤条改用 antd Steps（颜色来自 AntThemeProvider 的令牌桥接），其余见文件前部
+ * 「首检引导：全窗容器」段。 */
+
+/* 报告六项 KPI（表15） */
+.app-kpi {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 10px 12px;
+  border: 1px solid var(--color-border-hairline);
+  border-radius: 10px;
+  background: var(--color-bg-inset);
+  min-width: 0;
+}
+
+.app-kpi__label {
+  font-size: var(--text-caption);
+  color: var(--color-text-secondary);
+}
+
+.app-kpi__value {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 20px;
+  font-weight: 600;
+  line-height: 1.25;
+  color: var(--color-text-primary);
+}
+
+.app-kpi__footnote {
+  font-size: var(--text-micro);
+  line-height: 1.4;
+  color: var(--color-text-caption);
+}
+
+.app-kpi.is-ok .app-kpi__value {
+  color: var(--status-ok-ink);
+}
+
+.app-kpi.is-warn .app-kpi__value {
+  color: var(--status-warn-ink);
+}
+
+.app-kpi.is-bad .app-kpi__value {
+  color: var(--status-error-ink);
+}
+
+/* 横向分布条：概览 7 天趋势 / 报告延迟分布 */
+.app-dist {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.app-dist__row {
+  display: grid;
+  grid-template-columns: 52px minmax(0, 1fr) 76px;
+  align-items: center;
+  gap: 10px;
+  font-size: var(--text-caption);
+}
+
+.app-dist__label {
+  color: var(--color-text-secondary);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.app-dist__bar {
+  display: block;
+  height: 8px;
+  border-radius: 999px;
+  background: var(--color-bg-inset-strong);
+  overflow: hidden;
+}
+
+.app-dist__bar > span {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: var(--data-neutral);
+}
+
+/* 健康档位着色：只在页面确实给出 data-health 的条上生效（延迟）；地区分布保持中性蓝。 */
+.app-dist__bar > span[data-health='good'] {
+  background: var(--data-good);
+}
+.app-dist__bar > span[data-health='fair'] {
+  background: var(--data-fair);
+}
+.app-dist__bar > span[data-health='poor'] {
+  background: var(--data-poor);
+}
+
+.app-dist__count {
+  text-align: right;
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  color: var(--color-text-primary);
+  white-space: nowrap;
+}
+
+/* AI / 流媒体可用率行 */
+/* 【Task D 实测修正】名称列 96px 在 15px 正文下装不下最长服务名：真实窗口里三行
+ * `.app-avail-row__name` 的 scrollWidth 分别超出 23 / 9 / 5 px，靠 `text-overflow:
+ * ellipsis` 硬截断（`title` 也没有），属"关键文本被裁切"。96 → 128px 后最长的
+ * 119px 名称仍留 9px 余量；被压缩的只是中间的可伸缩进度条（minmax(0,1fr)），
+ * 右两列 44px / 104px 不动，行结构与语义不变。 */
+.app-avail-row {
+  display: grid;
+  grid-template-columns: 128px minmax(0, 1fr) 44px 104px;
+  align-items: center;
+  gap: 10px;
+  padding: 5px 0;
+}
+
+.app-avail-row__name {
+  font-size: var(--text-body-sm);
+  color: var(--color-text-primary);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.app-avail-row__bar {
+  display: block;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--color-bg-inset-strong);
+  overflow: hidden;
+}
+
+.app-avail-row__bar > span {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: var(--color-success);
+}
+
+.app-avail-row__pct {
+  text-align: right;
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: var(--text-caption);
+  color: var(--color-text-primary);
+}
+
+.app-avail-row .app-kpi__footnote {
+  text-align: right;
+  white-space: nowrap;
+}
+
+/* 报告内容块：两列，窄窗口单列 */
+.app-report-blocks {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px 18px;
+  margin-top: 14px;
+}
+
+/* 对比上次 */
+.app-compare {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.app-compare__cell {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 10px;
+  border-radius: var(--radius-inset);
+  background: var(--color-bg-inset);
+  font-size: var(--text-body-sm);
+  min-width: 0;
+}
+
+.app-compare__delta {
+  font-family: var(--font-mono);
+  font-size: var(--text-caption);
+  color: var(--color-text-secondary);
+}
+
+.app-compare__delta.is-down {
+  color: var(--status-error-ink);
+}
+
+.app-compare__tags {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+/* 未通过明细 */
+.app-failure-group {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--color-border-hairline);
+  font-size: var(--text-caption);
+}
+
+.app-failure-group:last-child {
+  border-bottom: 0;
+}
+
+.app-failure-group__reason {
+  font-weight: 600;
+  color: var(--color-text-primary);
+  flex: none;
+}
+
+.app-failure-group__nodes {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  min-width: 0;
+}
+
+/* 检查任务：进度行 / 操作组 / 展开详情 */
+.app-run-progress {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  font-size: var(--text-body-sm);
+  color: var(--color-text-primary);
+}
+
+.app-run-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.app-run-detail {
+  padding: 8px 12px 10px;
+  background: var(--color-bg-inset);
+  border-top: 1px solid var(--color-border-hairline);
+}
+
+.app-run-detail__list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 4px 18px;
+  margin: 0;
+  font-size: var(--text-caption);
+}
+
+.app-run-detail__list div {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  min-width: 0;
+}
+
+.app-run-detail__list dt {
+  color: var(--color-text-secondary);
+  flex: none;
+}
+
+.app-run-detail__list dd {
+  margin: 0;
+  min-width: 0;
+  text-align: right;
+  word-break: break-word;
+}
+
+.app-run-detail__error {
+  margin: 0;
+  color: var(--status-error-ink);
+}
+
+/* 结果表：每行一个可展开分组 */
+.app-table__row-group {
+  display: block;
+}
+
+/* 导出：已选节点面板 */
+.app-picked-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--color-border-hairline);
+}
+
+.app-picked-list__title {
+  margin: 0;
+  font-size: var(--text-caption);
+  font-weight: 600;
+  color: var(--color-text-secondary);
+}
+
+.app-picked-group {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px 10px;
+  border-radius: var(--radius-inset);
+  background: var(--color-bg-inset);
+  font-size: var(--text-caption);
+}
+
+.app-chip-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+/* 报告：节点明细行 / 筛选 / 分页 */
+.app-report-node {
+  border-bottom: 1px solid var(--color-border-hairline);
+}
+
+.app-report-node .app-table__row {
+  width: 100%;
+  border: 0;
+  background: transparent;
+  text-align: left;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+
+.app-report-node .app-table__row.is-open {
+  background: var(--color-bg-inset);
+}
+
+.app-detail-controls {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.app-detail-pagination {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 8px;
+  font-size: var(--text-caption);
+  color: var(--color-text-secondary);
+}
+
+.app-report-chip--button {
+  border: 1px solid transparent;
+  cursor: pointer;
+  font: inherit;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: var(--color-bg-inset);
+  color: var(--color-text-secondary);
+  font-size: var(--text-caption);
+}
+
+.app-report-chip--button:hover {
+  color: var(--color-text-primary);
+  background: var(--color-bg-hover);
+}
+
+.app-report-chip--button.is-active {
+  background: var(--color-accent-soft);
+  border-color: var(--color-focus-ring);
+  color: var(--color-text-primary);
+}
+
+/* 可点击指标卡：补 hover 与指针反馈 */
+.ui-metric--interactive {
+  cursor: pointer;
+  text-align: left;
+  border: 1px solid var(--color-border-hairline);
+}
+
+.ui-metric--interactive:hover {
+  border-color: var(--color-border-strong);
+}
+
+/* 状态徽标内文字：显式继承，避免个别浏览器把 span 拉成块级 */
+.ui-status__label,
+.ui-engine-pill__label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* 加载中的按钮保持内容宽度，不因 spinner 抖动 */
+.ui-button.is-loading {
+  cursor: progress;
+}
+
+@media (max-width: 1120px) {
+  .app-report-blocks {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .app-compare {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 900px) {
+  .app-avail-row {
+    /* 随基准列 96 → 128px 同步抬到 112px（保持 87.5% 的收缩比例）。
+     * 注意：应用**最小窗口宽度是 1024px**（`minWidth: 1024`，PRD / 验收矩阵点名尺寸），
+     * 不是 1120——1120 是已废弃的方案 A。因此在任何合法窗口下这个 ≤900 断点都不可达，
+     * 只有窗口被系统/调试器压到更窄时才会命中，此处仅留兜底。 */
+    grid-template-columns: 112px minmax(0, 1fr) 40px;
+  }
+
+  .app-avail-row .app-kpi__footnote {
+    display: none;
+  }
+}
+
+/* ---------- Antigravity UI 5/5（Task 16R）：首检 / 系统状态 / 无障碍 ----------
+ * 对照 Antigravity 会话、PRD 与 93 屏映射（屏 02–10 首检三步与入口条、异常/降级/空/加载/
+ * 成功状态、桌面系统反馈）。只做**呈现与无障碍语义**，不改流程、状态、按钮、字段、权限、步骤。
+ *
+ * 【为什么落在全局层】首检遮罩（`.app-guide-overlay`）、入口条、标题栏、侧栏、底部状态条与
+ * 状态位都是**壳层**元素：既不属于任何页面作用域（t13/t14/t15），又会出现在任意页面之上。
+ * 13R 曾用 `body:has(.app-page--t13-text) .app-guide-overlay` 条件式放大首检字号——从检查
+ * 任务页/设置页打开引导时该条件不成立，实测文本仍是 11px（低于 11pt）。这里改用壳层自身的
+ * 作用域，与当前停在哪个页面无关。
+ *
+ * 【焦点环对比度，WCAG 2.1 AA 1.4.11 ≥3:1】`tokens.css` 的 --color-focus-ring 是 45%/50%
+ * 透明蓝：真实窗口实测焦点环与相邻底色 **1.02–2.25 : 1**，且透明环叠在蓝色主按钮上几乎看不见
+ * （1.02 : 1）。tokens.css 不在本任务 allowed_paths，故在本文件按主题覆盖为不透明的
+ * --focus-ink（浅色 = --color-accent，对白底 4.02 : 1；深色 = --color-accent-strong，
+ * 对深底 5.56 : 1），并用 2pt outline + 2pt offset 让环落在底色上而不是按钮自身。
+ */
+
+/* 全局焦点环统一换成不透明语义色（只改颜色，不动宽度/样式/偏移）。 */
+:focus-visible {
+  outline-color: var(--focus-ink);
+}
+
+/* 原本用 --shadow-focus（透明环）表达焦点的控件：改为实心 outline + 2pt 间距，
+   box-shadow 归零避免「半透明环 + 实心环」双层描边；浅深两主题都 ≥3:1。 */
+:is(
+  .ui-button,
+  .ui-button__label,
+  .app-icon-button,
+  .app-link-button,
+  .app-nav__item,
+  .app-context-menu__item,
+  .ui-segmented__item,
+  .app-drawer__tab,
+  .app-skip-link
+):focus-visible {
+  outline: 2px solid var(--focus-ink);
+  outline-offset: 2px;
+  box-shadow: none;
+}
+
+/* 卡片型可点控件（KPI 卡、可点表格行、横幅关闭钮）自带静止投影：只加 outline，不抹投影。 */
+:is(.ui-metric--interactive, .app-table__row--clickable, .ui-banner__dismiss):focus-visible {
+  outline: 2px solid var(--focus-ink);
+  outline-offset: 2px;
+}
+
+/* 输入类：边框本就是 1pt，外扩 1pt 的实心环让「聚焦中」在浅深两主题都清晰。 */
+:is(.app-input, .app-select, .app-textarea):focus-visible {
+  outline: 2px solid var(--focus-ink);
+  outline-offset: 1px;
+}
+
+/* 首检入口条：标题 15px，说明与提示走功能文本档；底色是 accent-soft，次级文字用 caption 色保证 4.5:1。 */
+.app-entry-bar__title {
+  font-size: var(--text-body);
+  line-height: 1.4;
+}
+
+.app-entry-bar__desc,
+.app-entry-bar__hint {
+  font-size: var(--text-body-sm);
+  line-height: 1.5;
+}
+
+.app-entry-bar__desc {
+  color: var(--color-text-caption);
+}
+
+.app-entry-bar .ui-button--ghost {
+  color: var(--color-text-caption);
+}
+
+/* 文字色角色：KPI 脚注与「强调」脚注不用亮色填充色，改用满足 4.5:1 的文字档。 */
+.ui-metric__footnote {
+  color: var(--color-text-caption);
+}
+
+.ui-metric--accent .ui-metric__footnote {
+  color: var(--color-link);
+}
+
+/* 无限循环的装饰动画在「减少动态效果」下直接停掉。 */
+@media (prefers-reduced-motion: reduce) {
+  :is(.ui-spinner, .ui-engine-pill__dot, .ui-skeleton, .app-engine-card__dot) {
+    animation: none;
+  }
+}
+
+/* ---------- 页面作用域：配置导出 / 设置（.app-page--t15-text） ----------
+ * `.ui-card` / `.app-form-grid` / `.app-input` 等类被其他页面复用，本页专属的栅格、
+ * 控件高度与表格密度一律挂在页面根类之下；字号阶梯由 tokens.css 统一提供，这里不再设字号。 */
+.app-page--t15-text {
+  /* 页面节奏 14px → 16px：8pt 栅格。 */
+  gap: 16px;
+}
+
+/* —— 卡片：16pt 内边距 + 0.5pt 发丝线（原 14px 上内边距与 1px 边框） —— */
+.app-page--t15-text .ui-card {
+  border-width: 0.5px;
+}
+
+.app-page--t15-text .ui-card__header {
+  padding: 16px 16px 0;
+}
+
+.app-page--t15-text .ui-card__body {
+  padding: 16px;
+}
+
+/* —— 表单栅格（屏 41–50 全部五个表单 Tab + 导出模板卡）——
+ * 基线：标签列 140pt、行列间距 16pt。原 150px/12px 在 15px 文本下标签列偏宽、
+ * 行间过密；标签允许折行，不裁字、不撑高行。 */
+.app-page--t15-text .app-form-grid {
+  grid-template-columns: 140px minmax(0, 1fr);
+  gap: 16px;
+  align-items: center;
+}
+
+.app-page--t15-text .app-form-label {
+  line-height: 1.35;
+}
+
+.app-page--t15-text .app-form-value {
+  min-width: 0;
+  line-height: 1.45;
+}
+
+/* —— 控件高度对齐（实测缺陷：同一行里 input 34px、select 28px、内联数字框 28px）——
+ * 三者统一到 32pt：既有足够点按面积，也不把 15px 文本挤在 28pt 盒子里。 */
+.app-page--t15-text .app-select {
+  height: 32px;
+  padding: 0 10px;
+}
+
+.app-page--t15-text .app-input {
+  height: 32px;
+  padding: 0 10px;
+}
+
+.app-page--t15-text .app-input--inline {
+  width: 124px;
+  height: 32px;
+}
+
+.app-page--t15-text .app-textarea {
+  padding: 10px;
+}
+
+/* 数字型字段（端口 / 并发 / 超时）不铺满整行：160pt 已能放下 5 位端口，
+ * 右侧留白让「输入框 = 一个值」的语义清楚；路径等文本字段仍可铺满。 */
+.app-page--t15-text .app-form-grid input[type='number'] {
+  max-width: 160px;
+}
+
+/* —— 分区节奏：分隔线、小标题、事实表、堆叠 —— */
+.app-page--t15-text .app-stack {
+  gap: 16px;
+}
+
+.app-page--t15-text .app-divider {
+  height: 0.5px;
+  margin: 16px 0;
+}
+
+.app-page--t15-text .app-subhead {
+  margin-bottom: 8px;
+}
+
+.app-page--t15-text .app-facts {
+  grid-template-columns: 96px minmax(0, 1fr);
+  gap: 8px 16px;
+}
+
+/* —— 状态反馈：内联提示与错误 —— */
+.app-page--t15-text .app-note-inline,
+.app-page--t15-text .app-dev-note,
+.app-page--t15-text .ui-inline-note {
+  margin-top: 8px;
+  line-height: 1.5;
+}
+
+.app-page--t15-text .app-note-inline--warn,
+.app-page--t15-text .ui-inline-note--warning {
+  padding-left: 8px;
+  border-left: 2px solid var(--status-warn-ink);
+}
+
+.app-page--t15-text .app-note-inline--danger {
+  padding-left: 8px;
+  border-left: 2px solid var(--status-error-ink);
+}
+
+/* 禁用态：统一 0.6 不透明度 + 禁用光标，避免「灰得看不清但还能点」。 */
+.app-page--t15-text :is(.app-input, .app-select, .app-textarea):disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+/* 键盘焦点：输入框/按钮/分段控件/开关统一 2pt 强调环（含偏移，深色下也可见）。
+ *
+ * 【A 包修正】这里原本把 outline 写死成 `var(--color-accent)`：本块特异性 (0,3,0)、且在文件中
+ * 位于 16R 全局规则之后，于是设置/导出两页的焦点环被退回 #0066cc（深色）——对卡片 2.71:1、
+ * 对内嵌强底 2.22:1、对选中行 2.03:1，均低于 1.4.11 的 3:1。现改用与全局同一枚主题令牌
+ * `--focus-ink`（浅色 3.60–4.70:1，深色 3.75–5.64:1；真实窗口 Tab 实测浅 4.13–4.70 / 深 4.61–5.00），
+ * 宽度 2pt / 偏移 2pt 与控件行为不变。 */
+.app-page--t15-text :is(.app-input, .app-select, .app-textarea, .app-switch):focus-visible {
+  outline: 2px solid var(--focus-ink);
+  outline-offset: 2px;
+}
+
+.app-page--t15-text .ui-segmented__item:focus-visible,
+.app-page--t15-text .ui-button:focus-visible {
+  outline: 2px solid var(--focus-ink);
+  outline-offset: 2px;
+}
+
+/* —— 分段控件：24pt 胶囊装不下 15px 文本，抬到 30pt（sm 变体 26pt）—— */
+.app-page--t15-text .ui-segmented__item {
+  height: 30px;
+  padding: 0 12px;
+}
+
+.app-page--t15-text .ui-segmented--sm .ui-segmented__item {
+  height: 26px;
+  padding: 0 10px;
+}
+
+/* —— 导出：三张候选/预览/历史卡的表与代码块 —— */
+.app-page--t15-text .app-table__head {
+  height: 32px;
+  border-bottom: 0.5px solid var(--color-border-hairline);
+}
+
+.app-page--t15-text .app-table__row {
+  height: auto;
+  min-height: 40px;
+  padding-top: 6px;
+  padding-bottom: 6px;
+  border-bottom: 0.5px solid var(--color-border-hairline);
+}
+
+.app-page--t15-text .app-table__row:last-child {
+  border-bottom: 0;
+}
+
+.app-page--t15-text .app-code-block {
+  padding: 14px 16px;
+  border-width: 0.5px;
+  line-height: 1.55;
+}
+
+/* 候选清单：行高与勾选框尺寸按 15px 文本对齐，行间 8pt。 */
+.app-page--t15-text .app-pick-list {
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.app-page--t15-text .app-pick-list li {
+  padding: 8px 10px;
+  border-width: 0.5px;
+}
+
+.app-page--t15-text .app-pick-list input[type='checkbox'],
+.app-page--t15-text .app-check-item input[type='checkbox'] {
+  width: 16px;
+  height: 16px;
+}
+
+/* 已选面板：标题与分组之间 8pt，分组内标签不挤压。 */
+.app-page--t15-text .app-picked-list {
+  margin-top: 16px;
+  padding-top: 12px;
+}
+
+.app-page--t15-text .app-picked-list__title {
+  margin-bottom: 8px;
+}
+
+.app-page--t15-text .app-chip-row {
+  gap: 8px;
+}
+
+/* 双列布局：16pt 间距；窗口 ≤1180px 时回落单列，避免 15px 文本把预览挤成窄条。 */
+.app-page--t15-text .app-two-col {
+  gap: 16px;
+}
+
+@media (max-width: 1180px) {
+  .app-page--t15-text .app-two-col {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* —— 设置：统计卡与端点表 —— */
+.app-page--t15-text .app-stat-grid {
+  gap: 12px;
+}
+
+.app-page--t15-text .app-stat-card {
+  padding: 12px 14px;
+  border-width: 0.5px;
+  gap: 6px;
+}
+
+.app-page--t15-text .app-endpoint-row {
+  padding: 12px 2px;
+  border-bottom-width: 0.5px;
+}
+
+/* —— 弹窗（局域网二次确认、真实凭据确认、重置令牌）——
+ * 只调内边距与文本节奏，不动焦点陷阱、按钮语义与关闭路径。 */
+.app-page--t15-text .app-dialog__panel {
+  padding: 0;
+}
+
+.app-page--t15-text .app-dialog__head {
+  padding: 16px 16px 0;
+}
+
+.app-page--t15-text .app-dialog__body {
+  padding: 12px 16px;
+  line-height: 1.55;
+}
+
+.app-page--t15-text .app-dialog__foot {
+  padding: 12px 16px 16px;
+}
+
+/* ---------- 页面作用域：检查任务 / 趋势 / 推荐（.app-page--t14-text） ----------
+ * 同一组共享类（表格、标签、图表）在这三页有更紧的栅格；统计口径、进度、排序规则与权限
+ * 都不在样式层处理。字号阶梯由 tokens.css 统一提供，这里不再设字号。 */
+
+.app-page--t14-text {
+  /* 页面节奏 14px → 14px：8pt 栅格基线，收紧以适配窄窗口（1280×800 a7 证据）。 */
+  gap: 14px;
+}
+
+/* —— 表格（运行历史 21、结果 21、全部候选 28、报告明细 25）——
+ * 行高由固定 34px 改为自适应最小 40px：15px 文本与换行都不会被固定行高裁切；
+ * 表头 28px → 32px；分割线 1px → 0.5pt 发丝线。 */
+.app-page--t14-text .app-table {
+  border: 0.5px solid var(--color-border-hairline);
+}
+
+.app-page--t14-text .app-table__head {
+  height: 32px;
+  border-bottom: 0.5px solid var(--color-border-hairline);
+}
+
+.app-page--t14-text .app-table__row {
+  height: auto;
+  min-height: 40px;
+  padding-top: 6px;
+  padding-bottom: 6px;
+  border-bottom: 0.5px solid var(--color-border-hairline);
+}
+
+.app-page--t14-text .app-table__row:last-child {
+  border-bottom: 0;
+}
+
+/* 运行历史：10 列在 15px 下重排列宽。编号列须放得下 run-live-0001 这类完整 id
+ * （截断后各行都显示成 run-done…，无法区分），超长 id 仍省略并带 title；耗时列
+ * 须放得下 27015.25s 这类极值（原本无 ellipsis，宽度不足会硬裁字形）；开始时间
+ * 允许折两行保住完整时间；范围列最小 80px（有 title 兜底）以便 10 列在默认
+ * 1280 窗口的 958px 可用宽内放下，不出现横向滚动条；更窄窗口才回落到基线的
+ * 「横向滚动 + 操作列贴右」模式。 */
+.app-page--t14-text .app-table--history {
+  --app-table-cols: 128px 52px 108px 72px minmax(80px, 1fr) 84px 44px 40px 76px 148px;
+}
+
+.app-page--t14-text .app-table--history > .app-table__head,
+.app-page--t14-text .app-table--history > .app-table__row {
+  min-width: 946px;
+}
+
+.app-page--t14-text .app-table--history > .app-table__row {
+  min-height: 40px;
+}
+
+.app-page--t14-text .app-cell-actions {
+  /* 中断任务会多出第三个按钮：窄列时换行，不压到前一列，也不被行高裁切。 */
+  flex-wrap: wrap;
+  row-gap: 2px;
+}
+
+/* 检查结果：8 列在 15px 下给判定/纯度留出徽标宽度，出口 IP 收窄后仍足够放下
+ * IPv4；容器保留横向滚动兜底（窄窗口不裁掉「证据」列）。 */
+.app-page--t14-text .app-table--results {
+  --app-table-cols: 104px 76px 128px 56px 64px 72px 60px 56px;
+  overflow-x: auto;
+}
+
+.app-page--t14-text .app-table--results > .app-table__head,
+.app-page--t14-text .app-table--results > .app-table__row {
+  min-width: 700px;
+}
+
+/* 全部候选：排名/节点/四维/综合分/操作用 15px 重新分配，节点列吃掉剩余宽度。 */
+.app-page--t14-text .app-table--recommend {
+  --app-table-cols: 56px minmax(0, 1.4fr) 52px 76px 72px 76px 68px 64px;
+}
+
+.app-page--t14-text .app-table__empty {
+  padding: 12px;
+}
+
+/* —— 运行语义表单（屏 23 页内表单）：压成一条横向参数栏，排在节点列表之上 —— */
+.app-page--t14-text .app-run-semantics {
+  gap: 12px 20px;
+  margin: 0 0 12px;
+  padding: 0 0 12px;
+  border-bottom: 0.5px solid var(--color-border-hairline);
+}
+
+.app-page--t14-text .app-run-field {
+  gap: 4px;
+  min-width: 120px;
+}
+
+.app-page--t14-text .app-run-field legend {
+  margin-bottom: 4px;
+}
+
+.app-page--t14-text .app-run-field select {
+  height: 30px;
+}
+
+/* 检查项 / 地区的勾选项横排，不再每项占一行。 */
+.app-page--t14-text fieldset.app-run-field {
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: 14px;
+}
+
+.app-page--t14-text fieldset.app-run-field legend {
+  float: left;
+  margin: 0 12px 0 0;
+}
+
+.app-page--t14-text .app-run-field .app-check-option {
+  min-height: 26px;
+}
+
+/* —— 待检查节点列表：两列网格 + 固定上限高度，给「当前任务 / 运行历史」让出首屏 —— */
+.app-page--t14-text .app-check-list {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 2px 12px;
+  max-height: 152px;
+}
+
+.app-page--t14-text .app-check-item {
+  padding: 4px 8px;
+}
+
+.app-page--t14-text .app-check-item input[type='checkbox'] {
+  width: 16px;
+  height: 16px;
+}
+
+@media (max-width: 1100px) {
+  .app-page--t14-text .app-check-list {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* —— 状态反馈：当前任务进度条（屏 21）——
+ * 大字百分比 + 进度条只是 completed/total 的可视化（aria-hidden，等价文本仍在
+ * 下方 .app-run-progress 里），不新增数据源、不改进度语义。
+ * 针对 1280×800 窗口优化：减小字号、轨道高度和边距以节约垂直空间，
+ * 让「查看报告」按钮在 a7-window-chain 脚本的滚轮分支中可达。 */
+.app-page--t14-text .app-run-meter {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 8px;
+}
+
+.app-page--t14-text .app-run-meter__pct {
+  flex: none;
+  min-width: 60px;
+  font-family: var(--font-mono);
+  font-size: var(--text-metric);
+  font-weight: var(--weight-semibold);
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+  color: var(--color-text-primary);
+}
+
+.app-page--t14-text .app-run-meter__track {
+  flex: 1;
+  min-width: 0;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--color-bg-inset-strong);
+  overflow: hidden;
+}
+
+.app-page--t14-text .app-run-meter__fill {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--color-accent);
+  transition: width 240ms ease;
+}
+
+/* 进度条过渡由全局 prefers-reduced-motion 规则统一收敛（不在此重复 media query，
+ * 避免覆盖块内出现非页面作用域选择器）。 */
+.app-page--t14-text .app-run-progress {
+  gap: 8px 12px;
+}
+
+.app-page--t14-text .app-run-detail {
+  padding: 12px 16px;
+}
+
+.app-page--t14-text .app-run-detail__list {
+  gap: 8px 24px;
+}
+
+/* —— 单次检查报告（屏 24/25）：KPI 网格、块间距、可用率行、分档条 ——
+ * 针对 1280×800 窗口优化：减小 KPI 间距与内边距，让报告卡在视口内可达。 */
+/* 报告卡锚点：打开报告时由 RunsPage 把这张卡滚入视口（原先点「查看报告」
+ * 后卡片整块落在视口下方，屏幕上没有任何可见变化）。只是定位用的包裹层，
+ * 不改变卡片宽度、间距与页面数；scroll-margin 留 8px 顶部呼吸位。 */
+.app-page--t14-text .app-report-anchor {
+  display: block;
+  min-width: 0;
+  scroll-margin-top: 8px;
+}
+
+.app-page--t14-text .app-kpi-grid {
+  gap: 10px;
+}
+
+.app-page--t14-text .app-kpi {
+  padding: 10px 12px;
+  border-width: 0.5px;
+}
+
+.app-page--t14-text .app-report-blocks {
+  gap: 12px 20px;
+  margin-top: 12px;
+}
+
+.app-page--t14-text .app-report-summary {
+  gap: 8px;
+}
+
+.app-page--t14-text .app-report-chip {
+  height: 28px;
+  padding: 0 12px;
+}
+
+.app-page--t14-text .app-report-section h4 {
+  margin-bottom: 8px;
+}
+
+.app-page--t14-text .app-dist {
+  gap: 8px;
+}
+
+/* 分布行：标签列 52px 在 15px 下放不下「80–150 优」，nowrap 会溢出压到条形上；
+ * 计数列 76px 对个位数是浪费。改为 84/1fr/56，标签与条形不再相撞。 */
+.app-page--t14-text .app-dist__row {
+  grid-template-columns: 84px minmax(0, 1fr) 56px;
+  gap: 12px;
+}
+
+/* 可用率行：15px 下三列一行（名称/条形/百分比），脚注独占第二行右对齐。
+ * 四列并排时「1 可用 · 0 受限 · 1 超时」必然折行且会把「1」与「超时」拆开，
+ * 分行后脚注拿到整行宽度，单行放得下，也不再顶破卡片右缘。 */
+.app-page--t14-text .app-avail-row {
+  grid-template-columns: 132px minmax(0, 1fr) 48px;
+  grid-template-areas:
+    'name bar pct'
+    'name foot foot';
+  align-items: center;
+  gap: 4px 12px;
+  padding: 8px 0;
+}
+
+.app-page--t14-text .app-avail-row__name {
+  grid-area: name;
+}
+
+.app-page--t14-text .app-avail-row__bar {
+  grid-area: bar;
+}
+
+.app-page--t14-text .app-avail-row__pct {
+  grid-area: pct;
+}
+
+.app-page--t14-text .app-avail-row .app-kpi__footnote {
+  /* 基线规则是 nowrap（单行右对齐）且与条形同列；15px 下移到第二行整宽显示。 */
+  grid-area: foot;
+  white-space: normal;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.app-page--t14-text .app-compare__cell {
+  padding: 10px 12px;
+}
+
+.app-page--t14-text .app-detail-controls {
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+.app-page--t14-text .app-detail-pagination {
+  margin-top: 12px;
+}
+
+/* —— 趋势（屏 26/27）：2×2 图表矩阵、图表卡留白、图例、刻度 —— */
+.app-page--t14-text .app-chart-grid {
+  gap: 16px;
+  align-items: stretch;
+}
+
+.app-page--t14-text .app-chart-grid > * {
+  min-width: 0;
+}
+
+.app-page--t14-text .app-chart {
+  gap: 8px;
+}
+
+.app-page--t14-text .app-chart__svg {
+  border-radius: 10px;
+}
+
+/* 图表内文字（SVG 用户单位，随 viewBox 等比缩放；基准 15 单位，不是 CSS px）：
+ * 2 列时字形约 12.5px、单列约 18px；刻度已在 charts.tsx 收敛到 ≤7 个，
+ * 因此放大后不与折线/末端标注重叠。 */
+.app-page--t14-text .app-chart__svg text {
+  font-size: 15px;
+  font-variant-numeric: tabular-nums;
+}
+
+.app-page--t14-text .app-chart__end-label {
+  stroke-width: 4px;
+}
+
+/* 多线折线的图例：颜色 ↔ 节点名，和末端短名互为补充（图例用全名）。 */
+.app-page--t14-text .app-chart-legend {
+  list-style: none;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  margin: 0;
+  padding: 0;
+  font-size: var(--text-body-sm);
+  color: var(--color-text-secondary);
+}
+
+.app-page--t14-text .app-chart-legend li {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.app-page--t14-text .app-chart-legend__swatch {
+  flex: none;
+  width: 14px;
+  height: 3px;
+  border-radius: 999px;
+}
+
+.app-page--t14-text .app-chart-empty {
+  padding: 28px 12px;
+}
+
+.app-page--t14-text .app-bar-chart {
+  gap: 10px;
+}
+
+.app-page--t14-text .app-bar-chart__row {
+  grid-template-columns: 116px minmax(0, 1fr) 96px;
+  gap: 12px;
+}
+
+.app-page--t14-text .app-heatmap {
+  gap: 6px;
+}
+
+.app-page--t14-text .app-heatmap__head,
+.app-page--t14-text .app-heatmap__row {
+  grid-template-columns: 116px repeat(auto-fit, 24px);
+  gap: 4px;
+}
+
+.app-page--t14-text .app-heatmap__cell {
+  width: 20px;
+  height: 20px;
+  border-radius: 5px;
+}
+
+.app-page--t14-text .app-heatmap__legend {
+  gap: 12px;
+  margin-top: 10px;
+}
+
+.app-page--t14-text .app-heatmap__range {
+  margin: 0 0 2px;
+  font-size: var(--text-body-sm);
+  color: var(--color-text-caption);
+}
+
+/* —— 推荐（屏 28）：Top3 卡、四维拆解、候选表、未入选原因 —— */
+.app-page--t14-text .app-recommend-grid {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr));
+  gap: 16px;
+}
+
+.app-page--t14-text .app-dimension-list {
+  gap: 12px 20px;
+}
+
+.app-page--t14-text .app-dimension__track {
+  height: 8px;
+}
+
+.app-page--t14-text .app-chip-row {
+  gap: 8px;
+}
+
+.app-page--t14-text .app-reason-list {
+  gap: 12px;
+  padding-left: 20px;
+}
+
+.app-page--t14-text .app-reason-list ul {
+  margin-top: 6px;
+  padding-left: 20px;
+}
+
+.app-page--t14-text .app-purity {
+  gap: 8px;
+  padding: 12px 14px;
+  border-width: 0.5px;
+}
+
+.app-page--t14-text .app-purity__total {
+  padding-top: 8px;
+}
+
+/* ---------- 页面作用域：概览 / 节点管理（.app-page--t13-text） ----------
+ * 字号阶梯由 tokens.css 统一提供；本块只放这两页专属的栅格、分割线与组件尺寸。 */
+
+.app-page--t13-text {
+  /* 页面节奏 14px → 16px：对齐 8pt 栅格（卡片间距与卡片内边距同频）。 */
+  gap: 16px;
+}
+
+/* —— 概览（屏 01/02/10）：8pt 栅格与 0.5pt 分割线 —— */
+
+.app-page--t13-text .app-top3 li {
+  /* 列表分隔 1px dashed 硬编码 → 0.5pt 发丝线（随主题）。 */
+  border-bottom: 0.5px solid var(--color-border-hairline);
+}
+
+.app-page--t13-text .app-dist {
+  /* 分布行节奏 6px → 8px：8pt 栅格。 */
+  gap: 8px;
+}
+
+.app-page--t13-text .app-avail-row {
+  /* 可用率行高 5px → 8px：行呼吸感与 8pt 栅格对齐。
+   *
+   * 【长脚注修复】列结构必须在概览作用域内改掉，不能只调行高。基线是
+   * `128px minmax(0,1fr) 44px 104px` + 脚注 `white-space: nowrap`：概览的脚注字号是
+   * 15px（见下方 :is(...) 规则），而「受限 2 · 缺证 3 · 均 240 ms」这类长文案远超
+   * 104px，nowrap 之下直接向右溢出、压到卡片边缘乃至被裁掉。这里把脚注从固定第四列
+   * 改成独立第二行，并让它横跨全部三列（foot foot foot），整行宽度足够放下极长文案；
+   * 仍不够时由下面 footnote 规则允许折行——不裁切、不重叠、不挤出卡片，名称/条形/
+   * 百分比三列的位置与语义不变（t14 作用域已有同一手法的先例）。
+   *
+   * 注意第二行必须是三个 foot，不能写成 'name foot foot'：那样 name 会跨两行，foot
+   * 只能落在第 2、3 列，第 1 列（128px 名称列）仍被 name 占着，脚注就不是整行、可用
+   * 宽度也少 128px，长文案依旧会被挤。 */
+  grid-template-columns: 128px minmax(0, 1fr) 44px;
+  grid-template-areas:
+    'name bar pct'
+    'foot foot foot';
+  column-gap: 10px;
+  row-gap: 4px;
+  padding: 8px 0;
+}
+
+.app-page--t13-text .app-avail-row__name {
+  grid-area: name;
+}
+
+.app-page--t13-text .app-avail-row__bar {
+  grid-area: bar;
+}
+
+.app-page--t13-text .app-avail-row__pct {
+  grid-area: pct;
+}
+
+.app-page--t13-text .app-avail-row .app-kpi__footnote {
+  /* 覆盖基线的 nowrap：长文案在整行里按需折行；overflow-wrap 兜住无空格的长串
+   * （例如极端延迟数值），保证任何长度都不会顶破卡片。右对齐沿用基线的视觉锚点。 */
+  grid-area: foot;
+  white-space: normal;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+/* —— 节点管理（屏 11/12/13–17）：发丝线、栅格、字号下限、胶囊 —— */
+
+.app-page--t13-text .app-batchbar {
+  /* 批量条内边距 10px 14px → 12px 16px（8pt 栅格 / 卡片 16pt 内边距基线）；
+   * 边框 1px → 0.5pt 发丝线。 */
+  padding: 12px 16px;
+  border: 0.5px solid var(--color-border-strong);
+}
+
+.app-page--t13-text .app-table {
+  /* 表格容器边框 1px → 0.5pt 发丝线。 */
+  border: 0.5px solid var(--color-border-hairline);
+}
+
+.app-page--t13-text .app-table__head,
+.app-page--t13-text .app-table__row {
+  /* 表头/行分割线 1px → 0.5pt 发丝线。 */
+  border-bottom: 0.5px solid var(--color-border-hairline);
+}
+
+.app-page--t13-text .app-table__group-head {
+  /* 订阅分组头上下分割线 1px → 0.5pt 发丝线。 */
+  border-top: 0.5px solid var(--color-border-hairline);
+  border-bottom: 0.5px solid var(--color-border-hairline);
+}
+
+.app-page--t13-text .app-search {
+  /* 筛选器行：搜索框内图标与输入间距 6px → 8px。 */
+  gap: 8px;
+}
+
+.app-page--t13-text .app-table__empty {
+  /* 空态内边距 6px → 12px：空/加载/错误态留白一致。 */
+  padding: 12px;
+}
+
+.app-page--t13-text .app-tag {
+  /* 状态胶囊 18px → 24px：容纳 15px 文本的上下呼吸（仅视觉，不动语义）。 */
+  height: 24px;
+  padding: 0 8px;
+}
+
+.app-page--t13-text .app-ai-badge {
+  /* AI 徽标随 15px 文本收紧内边距，保持胶囊比例。 */
+  padding: 3px 6px;
+}
+
+.app-page--t13-text .app-fact-row {
+  /* 详情键值行分隔 1px dashed → 0.5pt 发丝线。 */
+  border-bottom: 0.5px solid var(--color-border-hairline);
+}
+
+.app-page--t13-text .app-drawer {
+  border-left: 0.5px solid var(--color-border-strong);
+}
+
+.app-page--t13-text .app-context-menu {
+  border: 0.5px solid var(--color-border-strong);
+}
+
+.app-page--t13-text .app-context-menu__divider {
+  border-top: 0.5px solid var(--color-border-hairline);
+}

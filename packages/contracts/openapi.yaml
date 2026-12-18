@@ -1,0 +1,241 @@
+openapi: 3.1.0
+info:
+  title: IPCheck Engine API
+  version: 0.1.0
+  description: |
+    IPCheck 引擎本地 HTTP API。仅监听 127.0.0.1，除 /healthz 外均要求 Bearer 令牌。
+    该文件是 Go handler 与 TypeScript 客户端之间的唯一契约来源；M0 阶段只包含健康检查与元信息。
+servers:
+  - url: http://127.0.0.1:{port}
+    description: 本机回环地址，端口由系统分配
+    variables:
+      port:
+        default: "0"
+security:
+  - bearerAuth: []
+paths:
+  /healthz:
+    get:
+      operationId: getHealthz
+      summary: 存活检查（免鉴权）
+      security: []
+      responses:
+        "200":
+          description: 引擎存活
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Healthz"
+        "403":
+          $ref: "#/components/responses/ForbiddenHost"
+  /api/v1/meta:
+    get:
+      operationId: getMeta
+      summary: 引擎版本、平台、能力与计数
+      responses:
+        "200":
+          description: 引擎元信息
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EngineMeta"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/ForbiddenHost"
+  /internal/shutdown:
+    post:
+      operationId: postShutdown
+      summary: 壳层请求引擎优雅退出
+      responses:
+        "202":
+          description: 已接受退出请求
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [ok]
+                properties:
+                  ok:
+                    type: boolean
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/ForbiddenHost"
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      description: 32 字节随机令牌，仅经环境变量传入，不落盘、不进 URL。
+  responses:
+    Unauthorized:
+      description: 令牌缺失或错误
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ApiError"
+    ForbiddenHost:
+      description: Host 不在回环白名单
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ApiError"
+  schemas:
+    Healthz:
+      type: object
+      additionalProperties: false
+      required: [ok, version, uptimeMs]
+      properties:
+        ok:
+          type: boolean
+        version:
+          type: string
+        uptimeMs:
+          type: integer
+          minimum: 0
+    ApiError:
+      type: object
+      additionalProperties: false
+      required: [error]
+      properties:
+        error:
+          type: object
+          additionalProperties: false
+          required: [code, message]
+          properties:
+            code:
+              type: string
+              enum:
+                - BAD_REQUEST
+                - UNAUTHORIZED
+                - FORBIDDEN_HOST
+                - NOT_FOUND
+                - METHOD_NOT_ALLOWED
+                - TASK_RUNNING
+                - SUBSCRIPTION_FETCH_FAILED
+                - SUBSCRIPTION_PARSE_FAILED
+                - SUBSCRIPTION_EMPTY
+                - SUBSCRIPTION_TOO_LARGE
+                - MIHOMO_START_FAILED
+                - MIHOMO_VALIDATE_FAILED
+                - RATE_LIMITED
+                - DISK_FULL
+                - DB_MIGRATION_FAILED
+                - INTERNAL
+            message:
+              type: string
+            details:
+              type: object
+              additionalProperties: true
+    Capabilities:
+      type: object
+      additionalProperties: false
+      required:
+        - subscriptions
+        - checks
+        - trends
+        - recommendations
+        - exports
+        - scheduler
+        - distribution
+      properties:
+        subscriptions:
+          type: boolean
+        checks:
+          type: boolean
+        trends:
+          type: boolean
+        recommendations:
+          type: boolean
+        exports:
+          type: boolean
+        scheduler:
+          type: boolean
+        distribution:
+          type: boolean
+    Counts:
+      type: object
+      additionalProperties: false
+      required: [subscriptions, nodes, runs]
+      properties:
+        subscriptions:
+          type: integer
+          minimum: 0
+        nodes:
+          type: integer
+          minimum: 0
+        runs:
+          type: integer
+          minimum: 0
+    Thresholds:
+      type: object
+      additionalProperties: false
+      required: [aiMinAvailable, aiTotal, maxLatencyMs, minPurity, minSpeedMbps]
+      properties:
+        aiMinAvailable:
+          type: integer
+        aiTotal:
+          type: integer
+        maxLatencyMs:
+          type: integer
+        minPurity:
+          type: integer
+        minSpeedMbps:
+          type: number
+    EngineMeta:
+      type: object
+      additionalProperties: false
+      required:
+        - version
+        - apiVersion
+        - platform
+        - arch
+        - goVersion
+        - dev
+        - startedAt
+        - uptimeMs
+        - state
+        - capabilities
+        - counts
+        - thresholds
+        - runtime
+      properties:
+        version:
+          type: string
+        apiVersion:
+          type: string
+        platform:
+          type: string
+        arch:
+          type: string
+        goVersion:
+          type: string
+        dev:
+          type: boolean
+        startedAt:
+          type: string
+          format: date-time
+        uptimeMs:
+          type: integer
+        state:
+          type: string
+          enum: [ready, degraded]
+        capabilities:
+          $ref: "#/components/schemas/Capabilities"
+        counts:
+          $ref: "#/components/schemas/Counts"
+        thresholds:
+          $ref: "#/components/schemas/Thresholds"
+        runtime:
+          type: object
+          additionalProperties: false
+          required: [dataDir, logLevel, maxNodeConcurrency]
+          properties:
+            dataDir:
+              type: string
+            logLevel:
+              type: string
+            maxNodeConcurrency:
+              type: integer

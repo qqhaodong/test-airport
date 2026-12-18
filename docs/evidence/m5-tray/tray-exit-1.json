@@ -1,0 +1,130 @@
+{
+  "capturedAt": "2026-12-17T20:26:30.410Z",
+  "platform": "darwin",
+  "arch": "arm64",
+  "appVersion": "0.1.0",
+  "electronArgs": [
+    "--no-sandbox",
+    "--disable-gpu"
+  ],
+  "engine": {
+    "status": "ready",
+    "restarts": 0,
+    "canRetry": false
+  },
+  "runKnown": true,
+  "run": null,
+  "distribution": {
+    "running": false,
+    "port": 0
+  },
+  "lastRun": null,
+  "menuEntries": [
+    {
+      "label": "引擎空闲",
+      "enabled": false,
+      "type": "normal"
+    },
+    {
+      "label": "",
+      "enabled": true,
+      "type": "separator"
+    },
+    {
+      "label": "打开 IPCheck 体检台",
+      "enabled": true,
+      "accelerator": "CmdOrCtrl+O",
+      "type": "normal"
+    },
+    {
+      "label": "新建检查",
+      "enabled": true,
+      "accelerator": "CmdOrCtrl+N",
+      "type": "normal"
+    },
+    {
+      "label": "",
+      "enabled": true,
+      "type": "separator"
+    },
+    {
+      "label": "导出分发服务 · 已停止",
+      "enabled": true,
+      "type": "normal"
+    },
+    {
+      "label": "最近一次报告 · 暂无",
+      "enabled": false,
+      "type": "normal"
+    },
+    {
+      "label": "",
+      "enabled": true,
+      "type": "separator"
+    },
+    {
+      "label": "偏好设置…",
+      "enabled": true,
+      "accelerator": "CmdOrCtrl+,",
+      "type": "normal"
+    },
+    {
+      "label": "退出 IPCheck",
+      "enabled": true,
+      "accelerator": "CmdOrCtrl+Q",
+      "type": "normal"
+    }
+  ],
+  "exitDialog": {
+    "title": "退出 IPCheck 体检台？",
+    "message": "当前没有正在运行的检查任务。退出会停止引擎并释放测试端口，已完成的结果会保留。",
+    "buttons": [
+      "取消",
+      "保留在托盘",
+      "退出并中止"
+    ],
+    "defaultId": 0,
+    "cancelId": 0,
+    "actions": [
+      "cancel",
+      "stay-in-tray",
+      "quit"
+    ]
+  },
+  "runEvidence": null,
+  "cancelFinal": null,
+  "exitTrace": {
+    "dialog": {
+      "type": "warning",
+      "title": "退出 IPCheck 体检台？",
+      "message": "当前没有正在运行的检查任务。退出会停止引擎并释放测试端口，已完成的结果会保留。",
+      "buttons": [
+        "取消",
+        "保留在托盘",
+        "退出并中止"
+      ],
+      "defaultId": 0,
+      "cancelId": 0,
+      "actions": [
+        "cancel",
+        "stay-in-tray",
+        "quit"
+      ]
+    },
+    "response": 1,
+    "action": "stay-in-tray",
+    "scripted": true,
+    "runAtDialog": null,
+    "runKnownAtDialog": true,
+    "runAtQuit": null,
+    "runKnownAtQuit": null,
+    "cancelled": [],
+    "dialogOpenMs": 1
+  },
+  "engineAfterDialog": {
+    "status": "ready",
+    "restarts": 0,
+    "canRetry": false
+  },
+  "appKeptRunningMs": 1202
+}

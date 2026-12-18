@@ -1,0 +1,30 @@
+{
+  "name": "IPCheck macOS HIG Aqua System",
+  "theme": {
+    "primaryColor": "#007aff",
+    "neutralColor": "#1c1c1e",
+    "backgroundColorLight": "#f5f5f7",
+    "backgroundColorDark": "#1c1c1e",
+    "roundness": "ROUND_TEN",
+    "spacingScale": 1,
+    "fonts": {
+      "titleFont": "SF Pro Display",
+      "bodyFont": "SF Pro Text",
+      "monoFont": "SF Mono"
+    },
+    "colors": {
+      "primary": "#007aff",
+      "primaryDark": "#0066cc",
+      "success": "#28cd41",
+      "successDark": "#30d158",
+      "warning": "#ff9500",
+      "warningDark": "#ff9f0a",
+      "error": "#ff3b30",
+      "errorDark": "#ff453a",
+      "info": "#32ade6",
+      "infoDark": "#64d2ff",
+      "borderLight": "#8c8c8c",
+      "borderDark": "#6e6e73"
+    }
+  }
+}

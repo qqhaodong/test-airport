@@ -1,0 +1,19 @@
+{
+  "capturedAt": "2026-12-17T20:25:31.663Z",
+  "appPid": 28268,
+  "platform": "darwin",
+  "arch": "arm64",
+  "appVersion": "0.1.0",
+  "electronArgs": [
+    "--no-sandbox",
+    "--disable-gpu"
+  ],
+  "runBeforeDialog": {
+    "id": "run_1797539133538466000_1",
+    "total": 4000,
+    "completed": 0
+  },
+  "runKnownBeforeDialog": true,
+  "seeded": 12000,
+  "runId": "run_1797539133538466000_1"
+}
